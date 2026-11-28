@@ -462,15 +462,6 @@ mod tests {
     }
 
     #[test]
-    fn every_cue_has_a_file_in_assets() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(AUDIO_DIR);
-        let files = crate::audio::slots::list_files(&dir);
-        let stems: Vec<String> = Cue::ALL.iter().map(|cue| cue.stem()).collect();
-        let check = crate::audio::slots::check_slots(stems.iter().map(String::as_str), &files);
-        assert!(check.errors.is_empty(), "bad slots: {:?}", check.errors);
-    }
-
-    #[test]
     fn announcer_lines_live_in_their_own_folder() {
         assert_eq!(Cue::AnnouncerNuke.stem(), "announcer/announcer_nuke");
         assert_eq!(Cue::Hit.stem(), "hit");

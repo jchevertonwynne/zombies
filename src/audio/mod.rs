@@ -1114,3 +1114,19 @@ fn flat_loops(
             }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Here rather than in cues.rs: gen-sounds compiles cues.rs too, and there `CARGO_MANIFEST_DIR`
+    // is tools/gen-sounds, which has no assets.
+    #[test]
+    fn every_cue_has_a_file_in_assets() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(AUDIO_DIR);
+        let files = slots::list_files(&dir);
+        let stems: Vec<String> = Cue::ALL.iter().map(|cue| cue.stem()).collect();
+        let check = slots::check_slots(stems.iter().map(String::as_str), &files);
+        assert!(check.errors.is_empty(), "bad slots: {:?}", check.errors);
+    }
+}
