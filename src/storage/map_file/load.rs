@@ -205,7 +205,7 @@ fn check_footprints<'a>(what: &str, footprints: impl Iterator<Item = &'a Footpri
 }
 
 /// The checks every Map File passes however it arrived: sizes and names. Whether the Map can be
-/// played is the validator's (#550), not this.
+/// played is `maps::validate`'s, asked before it is played or shared.
 pub fn check(map: &MapFile) -> Result<(), MapFileError> {
     if map.format != FORMAT {
         return Err(MapFileError::UnknownFormat(map.format));

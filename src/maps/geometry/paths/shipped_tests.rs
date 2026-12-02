@@ -34,7 +34,7 @@ fn add_block(file: &mut MapFile, size: Vec3, at: Vec3) {
 
 /// `map` as a Map File, with what the converter leaves to the ports put in: the blocks its `build`
 /// lays by hand, its Props, and its Pieces standing where a Run starts them.
-fn converted(map: MapId) -> MapFile {
+pub(crate) fn converted(map: MapId) -> MapFile {
     let layout = map.layout();
     let mut file = from_layout(map);
     for (size, at) in porting::hand_blocks(map) {

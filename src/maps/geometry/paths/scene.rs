@@ -14,6 +14,10 @@ use crate::tuning::*;
 use super::super::footprint::{Triangle, flat, sensible};
 use super::super::{Geometry, Piece, Run};
 
+/// How far apart a line of sight is sampled, and how far round each sample anything solid blocks
+/// it: more than half the stride, so nothing slips between two.
+const SIGHT_STRIDE: f32 = 0.3;
+const SIGHT_WIDTH: f32 = 0.16;
 /// How tall a Zombie's body is.
 const BODY: f32 = 2.0 * ZOMBIE_RADIUS + ZOMBIE_CAPSULE_LENGTH;
 /// How far apart a walk is sampled. Less than a body is across, so nothing slips between two.
@@ -329,6 +333,20 @@ impl Scene {
             // On a slope the body's front rides up over what is level with the floor ahead.
             let low = low + clear * grade;
             solid.top.at(near) <= low || solid.bottom.at(near) >= high
+        })
+    }
+
+    /// Whether nothing solid (a shut Door included) stands on the straight line from `from` to
+    /// `to`: a look, not a walk.
+    pub fn sight(&self, from: Vec3, to: Vec3) -> bool {
+        let length = from.distance(to);
+        if length.is_nan() || length > 4.0 * super::super::footprint::LIMIT {
+            return false;
+        }
+        let steps = (length / SIGHT_STRIDE).ceil().max(1.0) as usize;
+        (0..=steps).all(|i| {
+            let at = from.lerp(to, i as f32 / steps as f32);
+            self.room(flat(at), at.y - SIGHT_WIDTH, at.y + SIGHT_WIDTH, SIGHT_WIDTH, 0.0, None)
         })
     }
 

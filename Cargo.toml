@@ -22,16 +22,14 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
+# A custom model's glTF, to count its triangles (see `maps::validate`).
+serde_json = "1"
 # A Map File's content hash (see `storage::map_file`); already in the tree through iroh.
 sha2 = "0.11"
 # A Map's id.
 uuid = { version = "1", features = ["serde", "v4"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
-
-[dev-dependencies]
-# Reads `assets/manifest.json` in the provenance check.
-serde_json = "1"
 
 [features]
 # Faster incremental builds while iterating: `cargo run --features dev`
