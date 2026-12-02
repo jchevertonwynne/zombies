@@ -502,14 +502,47 @@ mod tests {
         NavGraph::new(MapId::Greybox)
     }
 
-    fn node(name: &str) -> usize {
-        greybox().node(name).unwrap()
+    /// Spots on the Greybox the route tests go between. Its graph is generated from its Map
+    /// File, so only the nodes at a window have names to go by.
+    const SPOTS: [(&str, Vec3); 8] = [
+        ("start", Vec3::new(0.0, 0.0, 20.0)),
+        ("west_ne", Vec3::new(-20.0, 0.0, 20.0)),
+        ("ramp_mid", Vec3::new(-15.7, 2.0, 4.0)),
+        ("ramp_top", Vec3::new(-15.7, 4.0, -2.0)),
+        ("bal_w", Vec3::new(-12.5, 4.0, -2.0)),
+        ("yard_c", Vec3::new(0.0, 0.0, 0.0)),
+        ("east_ne", Vec3::new(20.0, 0.0, 20.0)),
+        ("dining_c", Vec3::new(-13.0, 0.0, -20.0)),
+    ];
+
+    fn spot(name: &str) -> Vec3 {
+        SPOTS.iter().find(|(known, _)| *known == name).expect("a spot").1
     }
 
-    fn route(from: &str, to: &str, open_doors: &[(ZoneId, ZoneId)]) -> Option<Vec<&'static str>> {
+    /// The node called `name`, or the one nearest the spot called that.
+    fn node(name: &str) -> usize {
         let graph = greybox();
-        let path = graph.plan(node(from), node(to), NavState::new(open_doors, &windows_open))?;
-        Some(path.into_iter().map(|i| graph.nodes[i].name).collect())
+        graph.node(name).unwrap_or_else(|| graph.nearest(spot(name)))
+    }
+
+    fn route(from: &str, to: &str, open_doors: &[(ZoneId, ZoneId)]) -> Option<Vec<usize>> {
+        greybox().plan(node(from), node(to), NavState::new(open_doors, &windows_open))
+    }
+
+    /// Whether `path` passes within `reach` of `at`.
+    fn passes(path: &[usize], at: Vec3, reach: f32) -> bool {
+        let graph = greybox();
+        path.iter().any(|&i| graph.nodes[i].at.distance(at) <= reach)
+    }
+
+    /// Whether `path` drops off the Balcony into the Yard.
+    fn takes_the_drop(path: &[usize]) -> bool {
+        let graph = greybox();
+        path.windows(2).any(|step| {
+            let (from, to) = (&graph.nodes[step[0]], &graph.nodes[step[1]]);
+            (from.zone, to.zone) == (Some(zones::greybox::BALCONY), Some(zones::greybox::YARD))
+                && graph.edges.iter().any(|edge| (edge.from, edge.to, edge.gate) == (step[0], step[1], Gate::OneWay))
+        })
     }
 
     #[test]
@@ -739,8 +772,8 @@ mod tests {
     #[test]
     fn west_hall_reaches_the_yard_up_the_ramp_and_down_the_drop() {
         let path = route("west_ne", "yard_c", &[]).expect("the drop is always open");
-        assert!(path.contains(&"ramp_mid"));
-        assert!(path.windows(2).any(|w| w == ["drop_top", "drop_bottom"]));
+        assert!(passes(&path, spot("ramp_mid"), 1.5));
+        assert!(takes_the_drop(&path));
     }
 
     #[test]
@@ -748,7 +781,9 @@ mod tests {
         assert_eq!(route("yard_c", "bal_w", &[]), None);
         // With the Start Room's Doors bought, the way up is round through West Hall and the ramp.
         let path = route("yard_c", "bal_w", &[(zones::greybox::START_ROOM, zones::greybox::YARD), (zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]).unwrap();
-        assert!(path.contains(&"start") && path.contains(&"ramp_top"));
+        let graph = greybox();
+        assert!(path.iter().any(|&i| graph.nodes[i].zone == Some(zones::greybox::START_ROOM)));
+        assert!(passes(&path, spot("ramp_top"), 1.5) && !takes_the_drop(&path));
     }
 
     #[test]
@@ -757,26 +792,33 @@ mod tests {
         let open = [(zones::greybox::START_ROOM, zones::greybox::WEST_HALL), (zones::greybox::WEST_HALL, zones::greybox::DINING_ROOM), (zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM), (zones::greybox::EAST_HALL, zones::greybox::POWER_ROOM)];
         let path = route("start", "east_ne", &open).unwrap();
         let graph = greybox();
-        let zones: Vec<_> = path.iter().filter_map(|name| graph.nodes[node(name)].zone).collect();
+        let zones: Vec<_> = path.iter().filter_map(|&i| graph.nodes[i].zone).collect();
         for on_the_way in [zones::greybox::WEST_HALL, zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM] {
-            assert!(zones.contains(&on_the_way), "{path:?}");
+            assert!(zones.contains(&on_the_way), "{zones:?}");
         }
-        assert!(path.contains(&"east_pd"), "{path:?}");
+        // In at the Power Room's Door.
+        let by = Gate::Door(zones::greybox::EAST_HALL, zones::greybox::POWER_ROOM);
+        let reversed = Gate::Door(zones::greybox::POWER_ROOM, zones::greybox::EAST_HALL);
+        assert!(path.windows(2).any(|step| graph.edges.iter().any(|edge| (edge.gate == by || edge.gate == reversed) && [(edge.from, edge.to), (edge.to, edge.from)].contains(&(step[0], step[1])))), "{zones:?}");
     }
 
     #[test]
     fn the_nearest_node_stays_on_the_same_floor_and_zone() {
         let graph = greybox();
-        let name = |at: Vec3| graph.nodes[graph.nearest(at)].name;
-        assert_eq!(name(Vec3::new(1.0, 0.0, 19.0)), "start");
-        assert_eq!(name(Vec3::new(-12.0, 4.0, 3.0)), "drop_top");
-        // Right under the drop, in the Yard.
-        assert_eq!(name(Vec3::new(-9.5, 0.0, 4.0)), "drop_bottom");
-        // Halfway up the ramp.
-        assert_eq!(name(Vec3::new(-15.7, 2.0, 4.0)), "ramp_mid");
-        assert_eq!(name(Vec3::new(-28.0, 0.0, 4.5)), "w3_out");
-        // Just inside the Start Room's side of the Start–Yard Door, not the Yard's.
-        assert_eq!(name(Vec3::new(0.0, 0.0, 14.5)), "start_s");
+        // On the Start Room's floor, up on the Balcony, under it in the Yard, halfway up the ramp
+        // and just inside the Start Room's side of the Start-Yard Door.
+        for (at, zone) in [
+            (Vec3::new(1.0, 0.0, 19.0), zones::greybox::START_ROOM),
+            (Vec3::new(-12.0, 4.0, 3.0), zones::greybox::BALCONY),
+            (Vec3::new(-9.5, 0.0, 4.0), zones::greybox::YARD),
+            (Vec3::new(-15.7, 2.0, 4.0), zones::greybox::WEST_HALL),
+            (Vec3::new(0.0, 0.0, 14.5), zones::greybox::START_ROOM),
+        ] {
+            let node = &graph.nodes[graph.nearest(at)];
+            assert_eq!(node.zone, Some(zone), "by {at}: {} at {}", node.name, node.at);
+            assert!((node.at.y - at.y).abs() < 0.7 && node.at.distance(at) < 2.0, "by {at}: {} at {}", node.name, node.at);
+        }
+        assert_eq!(graph.nodes[graph.nearest(Vec3::new(-28.0, 0.0, 4.5))].name, "w3_out");
     }
 
     #[test]
@@ -820,6 +862,9 @@ mod tests {
     fn a_vent_is_never_the_nearest_node() {
         let graph = greybox();
         // Up by the Dining Room's Vent, as a Player mid-jump might be.
-        assert_eq!(graph.nodes[graph.nearest(Vec3::new(-13.0, 3.0, -20.0))].name, "dining_c");
+        let node = &graph.nodes[graph.nearest(Vec3::new(-13.0, 3.0, -20.0))];
+        assert!(!node.vent, "{}", node.name);
+        assert_eq!(node.zone, Some(zones::greybox::DINING_ROOM));
+        assert!(node.at.y < 0.5, "{}", node.at);
     }
 }

@@ -332,7 +332,7 @@ fn flip_switch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maps::map::greybox::setup::{SWITCH_AT, SWITCH_FACING};
+    use crate::maps::map::greybox::{CONTROL_PLATFORM_HEIGHT, SWITCH_AT, SWITCH_FACING};
     use crate::players::player::Stance;
 
     /// Whether a Player standing with their feet at `feet`, looking at the switch, can use it.
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn the_power_switch_is_thrown_from_up_on_the_control_platform() {
-        let platform = crate::maps::map::CONTROL_PLATFORM;
+        let platform = *MapId::Greybox.layout().raised_floors.iter().find(|raised| raised.zone == zones::greybox::POWER_ROOM && raised.height == CONTROL_PLATFORM_HEIGHT).expect("the control platform");
         assert!(platform.min.x < SWITCH_AT.x && SWITCH_AT.x < platform.max.x + 0.3, "the switch isn't over the platform");
         // Up on it, in front of the switch.
         assert!(in_use_range(Vec3::new(SWITCH_AT.x - 0.6, platform.height, SWITCH_AT.z)));

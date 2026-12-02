@@ -94,13 +94,13 @@ pub fn placement(map: MapId) -> Option<&'static TeleporterPlacement> {
 }
 
 #[cfg(test)]
-pub(crate) use crate::maps::map::greybox::setup::{ARRIVAL_AT, HOLDING_AT, HOUNDS_AROUND, MAINFRAME_AT};
+pub(crate) use crate::maps::map::greybox::{ARRIVAL_AT, HOLDING_AT, HOUNDS_AROUND, MAINFRAME_AT};
 
 #[cfg(test)]
 impl PadId {
     /// Where the Greybox's Pad is, on the floor.
     pub fn at(self) -> Vec3 {
-        crate::maps::map::greybox::setup::TELEPORTER.pad(self)
+        placement(MapId::Greybox).expect("the Greybox has a Teleporter").pad(self)
     }
 }
 

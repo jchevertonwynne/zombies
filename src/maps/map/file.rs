@@ -721,9 +721,26 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
     }
 }
 
+/// The folders of `assets/maps/` the game plays its Shipped Maps from.
+const SHIPPED_FOLDERS: [&str; 1] = ["greybox"];
+
+fn shipped_dir(folder: &str) -> PathBuf {
+    assets_root().join("maps").join(folder)
+}
+
+/// Loads every Shipped Map File, for the release smoke check: the first that can't be played, and
+/// why.
+pub fn check_shipped() -> Result<usize, String> {
+    for folder in SHIPPED_FOLDERS {
+        let dir = shipped_dir(folder);
+        load(&dir, MapSource::Shipped).map_err(|why| format!("{}: {why}", dir.display()))?;
+    }
+    Ok(SHIPPED_FOLDERS.len())
+}
+
 /// The Shipped Map in `assets/maps/<folder>/`. The game can't start without it, so one that is
 /// missing or can't be played stops the game, saying why.
 pub(super) fn shipped(folder: &str) -> &'static Layout {
-    let dir = assets_root().join("maps").join(folder);
+    let dir = shipped_dir(folder);
     load(&dir, MapSource::Shipped).unwrap_or_else(|why| panic!("the Shipped Map in {} can't be played (is assets/ beside the game, or BEVY_ASSET_ROOT set?): {why}", dir.display()))
 }

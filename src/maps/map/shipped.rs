@@ -6,7 +6,7 @@ use super::{Layout, MapId};
 use super::{file, quarry, village, dam, cove, polder, sanatorium, archive, refinery};
 
 /// The Greybox, from `assets/maps/greybox/`.
-static GREYBOX: LazyLock<&'static Layout> = LazyLock::new(|| &super::greybox::GREYBOX);
+static GREYBOX: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("greybox"));
 
 /// The Maps still written in Rust, from the second on.
 const BUILT_IN: [&Layout; 8] = [&quarry::QUARRY, &village::VILLAGE, &dam::DAM, &cove::COVE, &polder::POLDER, &sanatorium::SANATORIUM, &archive::ARCHIVE, &refinery::REFINERY];

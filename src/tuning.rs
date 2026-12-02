@@ -1658,20 +1658,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors
-pub const DOOR_PRICE_START_WEST: u64 = 750;
-pub const DOOR_PRICE_START_EAST: u64 = 750;
-pub const DOOR_PRICE_WEST_DINING: u64 = 1000;
-pub const DOOR_PRICE_EAST_POWER: u64 = 1000;
-pub const DOOR_PRICE_DINING_POWER: u64 = 1250;
-pub const DOOR_PRICE_START_YARD: u64 = 1000;
-pub const DOOR_PRICE_YARD_DINING: u64 = 1250;
-/// The south wing: into the Passage and the Tunnel from the rooms above, and through the
-/// Storeroom between the Workshop and the Generator Room.
-pub const DOOR_PRICE_DINING_PASSAGE: u64 = 1000;
-pub const DOOR_PRICE_POWER_TUNNEL: u64 = 1000;
-pub const DOOR_PRICE_WORKSHOP_STOREROOM: u64 = 1250;
-pub const DOOR_PRICE_STOREROOM_GENERATOR: u64 = 1250;
+// Doors. The Greybox's prices are in its Map File.
 /// The Quarry's Doors, dearer the higher the climb: out of the Pump House, up the ramp to the
 /// Rail Yard, into the Crusher Shed, up the steps to the Winding House, through to the Offices,
 /// and out to the Headframe.

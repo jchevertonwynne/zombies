@@ -382,10 +382,13 @@ impl Scene {
         })
     }
 
-    /// Whether a body can stand at `at`, `clear` from anything solid.
+    /// Whether a body can stand at `at`, `clear` from anything solid. Not under a floor less than
+    /// a step above, such as the foot of a ramp laid over the floor it climbs from: a body there
+    /// is stood on the upper one.
     pub fn stands(&self, at: Vec3, clear: f32) -> bool {
         let p = flat(at);
-        self.floor_below(p, at.y + 0.05).is_some_and(|(height, floor)| height >= at.y - 0.05 && self.room(p, at.y + ZOMBIE_STEP_UP + 0.02, at.y + BODY, clear, floor.grade, None))
+        self.floor_below(p, at.y + ZOMBIE_STEP_UP)
+            .is_some_and(|(height, floor)| (height - at.y).abs() <= 0.05 && self.room(p, at.y + ZOMBIE_STEP_UP + 0.02, at.y + BODY, clear, floor.grade, None))
     }
 
     /// Whether the straight walk from `from` to `to` (feet) can be made.

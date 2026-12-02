@@ -41,6 +41,9 @@ const INSET: f32 = 0.8;
 const LINK: f32 = 5.6;
 /// The furthest a drop reaches across the ground.
 const DROP_LINK: f32 = 4.0;
+/// How far out from a Ledge's lip a drop lands: further than a Zombie stops to swing from, so
+/// one after a Player standing there walks off the lip instead of swinging down from it.
+const DROP_OUT: f32 = 1.35;
 /// How far a node placed for something (a Door, a window, a stair) looks for others when none
 /// are within `LINK`.
 const FAR_LINK: f32 = 12.0;
@@ -250,7 +253,7 @@ impl<'a> Making<'a> {
             for k in 0..count {
                 let share = (k as f32 + 0.5) / count as f32;
                 let lip = a.lerp(b, share);
-                let (top, foot) = (flat(lip) + inward * 0.7, flat(lip) - inward * 0.9);
+                let (top, foot) = (flat(lip) + inward * 0.7, flat(lip) - inward * DROP_OUT);
                 let top = Vec3::new(top.x, lip.y, top.y);
                 let Some(y) = self.scene.floor_under(foot, lip.y) else { continue };
                 let foot = Vec3::new(foot.x, y, foot.y);

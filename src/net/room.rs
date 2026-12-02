@@ -6,7 +6,7 @@
 
 use super::link::{Event, Link};
 use super::protocol::{
-    BUILD, HOST, PROTOCOL, Peer, Refusal, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer,
+    BUILD, HOST, PROTOCOL, Peer, Refusal, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer, map_hash,
     clean_name, decode, encode,
 };
 use crate::maps::map::MapId;
@@ -330,6 +330,7 @@ impl Room {
             code: self.code.clone(),
             mode: self.mode,
             map: self.map,
+            map_hash: map_hash(self.map),
             heat: self.heat,
             dev: self.dev,
             locked: self.has_password(),
@@ -580,6 +581,9 @@ impl<L: Link> Joining<L> {
                 *state = Joined::In { seat, view: None }
             }
             (ToPlayer::Refused(why), state) => *state = Joined::Refused(why),
+            (ToPlayer::Room(room) | ToPlayer::Start(room), state @ Joined::In { .. }) if room.map_hash != map_hash(room.map) => {
+                *state = Joined::Refused(Refusal::Map(room.map.name().to_string()));
+            }
             (ToPlayer::Room(room), Joined::In { view, .. }) => *view = Some(room),
             (ToPlayer::Kicked, state) => *state = Joined::Kicked,
             (ToPlayer::Closed, state) => *state = Joined::Closed,
@@ -730,6 +734,31 @@ mod tests {
         let mut long = join(&hub, "Bartholomew The Third", "");
         settle(&hub, &mut host, &mut [&mut long]);
         assert_eq!(view_of(&long).seats[1].as_ref().unwrap().name, "Bartholomew");
+    }
+
+    #[test]
+    fn a_player_whose_copy_of_the_map_differs_from_the_hosts_leaves_the_room() {
+        use crate::net::link::Link;
+        let (hub, host) = open();
+        let mut view = host.room.view();
+        assert!(view.map_hash.is_some(), "the Greybox is a Map File");
+        view.map_hash = Some([7; 32]);
+        for message in [ToPlayer::Room(view.clone()), ToPlayer::Start(view)] {
+            let hub = Hub::new(1, 0.0);
+            let mut host = hub.host();
+            let mut joiner = join(&hub, "Ada", "");
+            for step in 0..12 {
+                hub.step();
+                joiner.poll();
+                while host.poll().is_some() {}
+                if step == 4 {
+                    host.send(1, encode(&ToPlayer::Welcome { token: 1, seat: 1 }));
+                    host.send(1, encode(&message));
+                }
+            }
+            assert_eq!(joiner.state, Joined::Refused(Refusal::Map("Greybox".into())));
+        }
+        drop(hub);
     }
 
     #[test]

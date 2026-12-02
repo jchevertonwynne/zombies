@@ -35,9 +35,8 @@ pub(crate) mod archive;
 pub(crate) mod refinery;
 mod fitting;
 pub mod file;
-#[cfg(test)]
-mod greybox_port;
 mod garnish;
+#[cfg(test)]
 pub(crate) mod greybox;
 pub(crate) mod polder;
 pub(crate) mod quarry;
@@ -64,8 +63,6 @@ pub(crate) mod zones {
     pub(crate) use super::refinery::zones as refinery;
 }
 
-#[cfg(test)]
-pub use greybox::CONTROL_PLATFORM;
 #[cfg(test)]
 pub use greybox::PLAYER_START;
 
@@ -1088,10 +1085,6 @@ impl Plugin for MapPlugin {
     }
 }
 
-const fn v(x: f32, z: f32) -> Vec2 {
-    Vec2::new(x, z)
-}
-
 fn door(a: ZoneId, b: ZoneId, price: u64) -> Gap {
     Gap::Door(Some((a, b)), Some(price))
 }
@@ -1976,7 +1969,9 @@ pub(crate) mod tests {
             }
             assert!(layout.outdoor.len() < layout.ids().len(), "{map:?} has an indoor Zone");
         }
-        assert_eq!(MapId::Greybox.layout().outdoor, &[zones::greybox::YARD, zones::greybox::BALCONY]);
+        let mut outdoor = MapId::Greybox.layout().outdoor.to_vec();
+        outdoor.sort_unstable();
+        assert_eq!(outdoor, [zones::greybox::BALCONY, zones::greybox::YARD]);
         assert!(MapId::Greybox.layout().roofed);
     }
 

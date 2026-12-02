@@ -140,7 +140,15 @@ fn spot(list: MachineList, index: usize, machine: &Machine, geometry: &Geometry)
         _ => &[],
     };
     if machine.mount.is_none() || !matches!(list, MachineList::WallWeapon | MachineList::EquipmentWall) {
-        return Some((Vec3::from(machine.at.at), REACH_SHORT));
+        // One that stands solid on the floor is looked at as far as its own sides.
+        let body = match list {
+            MachineList::PerkMachine => Some(PERK_MACHINE_SIZE),
+            MachineList::PackAPunch => Some(PACK_A_PUNCH_SIZE),
+            MachineList::BoxLocation => Some(MYSTERY_BOX_SIZE),
+            _ => None,
+        };
+        let own = body.map_or(0.0, |size| size.x.max(size.z) / 2.0);
+        return Some((Vec3::from(machine.at.at), own + REACH_SHORT));
     }
     let mount = mounts.iter().find(|mount| mount.index == index)?;
     let out = mount.facing * REACH_SHORT;
