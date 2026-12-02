@@ -1660,22 +1660,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors. The Greybox's and the Village's prices are in their Map Files.
-/// The Quarry's Doors, dearer the higher the climb: out of the Pump House, up the ramp to the
-/// Rail Yard, into the Crusher Shed, up the steps to the Winding House, through to the Offices,
-/// and out to the Headframe.
-pub const DOOR_PRICE_PUMP_FLOOR: u64 = 750;
-pub const DOOR_PRICE_FLOOR_RAIL_YARD: u64 = 1000;
-pub const DOOR_PRICE_RAIL_YARD_CRUSHER: u64 = 1000;
-pub const DOOR_PRICE_RAIL_YARD_WINDING: u64 = 1250;
-pub const DOOR_PRICE_WINDING_OFFICES: u64 = 1000;
-pub const DOOR_PRICE_WINDING_HEADFRAME: u64 = 1500;
-/// The Quarry's side ways: into the Loading Dock off the pit, into the foot of the Incline, and
-/// off its landings into the Crusher Shed and the Offices.
-pub const DOOR_PRICE_FLOOR_DOCK: u64 = 750;
-pub const DOOR_PRICE_FLOOR_INCLINE: u64 = 1000;
-pub const DOOR_PRICE_INCLINE_CRUSHER: u64 = 1000;
-pub const DOOR_PRICE_INCLINE_OFFICES: u64 = 1250;
+// Doors. The Greybox's, the Quarry's and the Village's prices are in their Map Files.
 /// The Dam's Doors: off the Crest Road either way, down into the dark, round the two loops of the
 /// Control Room, and the foot ring along the toe that closes them.
 pub const DOOR_PRICE_CREST_TOWER_HEAD: u64 = 750;

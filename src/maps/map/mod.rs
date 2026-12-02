@@ -40,9 +40,8 @@ mod garnish;
 #[cfg(test)]
 pub(crate) mod greybox;
 pub(crate) mod polder;
-pub(crate) mod quarry;
 #[cfg(test)]
-mod quarry_port;
+pub(crate) mod quarry;
 pub(crate) mod sanatorium;
 pub mod textures;
 #[cfg(test)]
@@ -88,9 +87,6 @@ const OUTDOOR_LAMP_RANGE: f32 = 14.0;
 pub(crate) const WALL_THICKNESS: f32 = 0.4;
 pub(crate) const DOOR_WIDTH: f32 = 2.4;
 pub(crate) const DOOR_HEIGHT: f32 = 3.0;
-const RAIL_HEIGHT: f32 = 1.1;
-/// How thick a roof's parapet is. It stands as high as a rail.
-const PARAPET_THICKNESS: f32 = 0.3;
 
 /// Which Map a Run is played on: a handle to a loaded Map, by its place among them. As a resource,
 /// it's the Map of the current (or just-ended) Run. Saves write its name and the wire its number.

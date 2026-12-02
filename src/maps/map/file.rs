@@ -727,7 +727,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 2] = ["greybox", "village"];
+const SHIPPED_FOLDERS: [&str; 3] = ["greybox", "quarry", "village"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)

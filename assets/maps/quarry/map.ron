@@ -2976,10 +2976,26 @@
     ),
     nav: (
         pinned_nodes: [],
-        added_nodes: [],
-        removed_nodes: [],
-        added_edges: [],
-        removed_edges: [],
+        added_nodes: [
+            // The ramp's top, just short of the lip the terrace's face makes there.
+            (18.3, 3.6, 1.2),
+            // Across the Headframe's deck, which is blocks, so the grid isn't laid over it.
+            (-1.0, 12.0, 38.8),
+            (1.5, 12.0, 37.5),
+            (4.6, 12.0, 36.5),
+        ],
+        removed_nodes: [
+            // Short of the ramp's top: from the lip, a Zombie turned back for it for ever.
+            (18.3, 3.3, 0.6),
+        ],
+        added_edges: [
+            // From the ramp's top through the Rail Yard's Door.
+            ((18.3, 3.6, 1.2), (18.3, 4.0, 3.4)),
+        ],
+        removed_edges: [
+            // A drop off the side of the Incline's ramp, slantwise: a Zombie rests on its edge.
+            ((-28.5, 2.0, 4.0), (-26.4, 0.0, 5.633334)),
+        ],
     ),
     look: (
         sky: None,

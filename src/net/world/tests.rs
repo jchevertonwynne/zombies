@@ -319,6 +319,63 @@ fn a_custom_map_is_played_in_classic_and_gauntlet_alone_and_as_host() {
     }
 }
 
+/// A two-Player Run on the Quarry, each machine having built it from the Map File for itself:
+/// they number its Doors and path nodes alike, the client buys two Doors, the Power goes on in
+/// both games, and the Jump Pad on the pit floor throws the client up to the Rail Yard.
+#[test]
+fn a_two_player_run_on_the_quarry_throws_a_client_up_to_the_rail_yard() {
+    use crate::enemies::nav::NavGraph;
+    use crate::maps::map::{MapId, STOREY, zones::quarry};
+    use crate::maps::power::{Power, PowerSwitch};
+
+    let mut run = Run::on(MapId::Quarry, 1, &|_| {});
+    run.give_points(1, 20_000);
+    let built: Vec<(Vec<u16>, usize, usize)> = (0..2)
+        .map(|on| {
+            let world = run.world(on);
+            let mut doors: Vec<u16> = world.query::<(&NetId, &Door)>().iter(world).map(|(id, _)| id.0).collect();
+            doors.sort_unstable();
+            let graph = NavGraph::new(*world.resource::<MapId>());
+            (doors, graph.nodes.len(), graph.edges.len())
+        })
+        .collect();
+    assert_eq!(built[0], built[1], "both games build the file alike");
+    assert_eq!(built[0].0.len(), 11);
+
+    for (a, b) in [(quarry::PUMP_HOUSE, quarry::QUARRY_FLOOR), (quarry::QUARRY_FLOOR, quarry::RAIL_YARD)] {
+        let door = run.find::<Door>(1, |door| door.route().is_some_and(|joins| joins == (a, b) || joins == (b, a)));
+        let id = *run.world(1).get::<NetId>(door).unwrap();
+        run.use_buyable(1, door, false);
+        run.step(20);
+        for on in 0..2 {
+            let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+            assert!(run.world(on).get::<Door>(door).unwrap().open, "game {on} still has the Door shut");
+        }
+    }
+
+    let switch = run.find::<PowerSwitch>(0, |_| true);
+    let player = run.player(0, 0);
+    run.world(0).write_message(crate::economy::buy::Purchased { player, buyable: switch });
+    run.step(400);
+    for on in 0..2 {
+        assert!(run.world(on).resource::<Power>().is_on(), "game {on} didn't see the Power go on");
+    }
+
+    let pad = MapId::Quarry.layout().jump_pads[0];
+    let half = PLAYER_RADIUS + PLAYER_CAPSULE_LENGTH / 2.0;
+    for on in 0..2 {
+        let player = run.player(on, 1);
+        run.world(on).get_mut::<Transform>(player).unwrap().translation = pad.at + Vec3::Y * half;
+        run.world(on).entity_mut(player).insert(avian3d::prelude::Position(pad.at + Vec3::Y * half));
+    }
+    run.step(FIXED_HZ * 4);
+    for on in 0..2 {
+        let player = run.player(on, 1);
+        let feet = run.world(on).get::<Transform>(player).unwrap().translation - Vec3::Y * half;
+        assert!((feet.y - STOREY).abs() < 0.3 && feet.distance(pad.to) < 1.5, "game {on} has the client's feet at {feet}");
+    }
+}
+
 /// Every peer builds the Sanatorium from the same `Layout`: a client buys one of its Doors, and the
 /// Power Switch (in the Boiler House) is thrown, and both reach the Host and the other client alike,
 /// each of whom has the same Doors by `NetId`.

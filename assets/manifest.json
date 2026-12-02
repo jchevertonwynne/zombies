@@ -3369,6 +3369,13 @@
       "notes": "1K atlas of the gun finishes, gloves and sleeves, plus the shared purple camo; layout in src/weapons/atlas.rs"
     },
     {
+      "path": "maps/quarry",
+      "name": "The Quarry's Map File",
+      "source": "made in this repo: converted from the Quarry's former Rust Map data (#552)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
+    },
+    {
       "path": "maps/greybox",
       "name": "The Greybox's Map File",
       "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
