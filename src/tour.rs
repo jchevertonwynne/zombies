@@ -614,7 +614,7 @@ impl Plugin for TourPlugin {
 /// Holds the Tide at the phase `ZOMBIES_TOUR_TIDE` asks for, so a shot shows the water there.
 fn hold_tide(tour: Res<Tour>, mut tide: ResMut<crate::maps::tide::Tide>) {
     if let Some(phase) = tour.tide {
-        *tide = crate::maps::tide::Tide { phase, turn: crate::maps::tide::TurnState::Still };
+        *tide = crate::maps::tide::Tide { phase, turn: crate::maps::tide::TurnState::Still, ..Default::default() };
     }
 }
 

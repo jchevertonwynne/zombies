@@ -105,12 +105,12 @@ pub(super) const ARCHIVE: Layout = Layout {
     slopes: &SLOPES,
     sunken: &data::SUNKEN,
     water: &POOLS,
-    canals: &[],
+    tide: None,
     props: &PROPS,
     lamps: &data::LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &SHIFTING,
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: data::NODES,
@@ -120,7 +120,9 @@ pub(super) const ARCHIVE: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[],
     roofed: true,
     // Under a university, so there is no outside: the plan's edge is its walls.
@@ -690,9 +692,9 @@ mod tests {
         assert_eq!(archive().start_zone(), zones::CATALOGUE_HALL);
         assert_eq!(archive().plan, (Vec2::new(-36.0, 0.0), Vec2::new(36.0, 36.0)));
         assert!(archive().outdoor.is_empty() && archive().roofed && archive().outside.is_none());
-        assert!(archive().sections.is_empty() && archive().generators.is_empty() && !archive().darkness);
+        assert!(archive().sections.is_empty() && archive().generators.is_empty() && !archive().dark());
         assert_eq!(archive().shifting.len(), 5);
-        assert!(archive().wings.is_empty());
+        assert!(archive().wings().is_empty());
         for zone in [zones::CATALOGUE_HALL, zones::READING_ROOM, zones::MAP_ROOM] {
             assert_eq!(crate::maps::map::MapId::Archive.layout().floor(zone), READING, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
@@ -854,7 +856,7 @@ mod tests {
         assert_eq!(layout.water.len(), 1, "one Still Pool");
         let pool = layout.water[0];
         assert_eq!((pool.zone, pool.bed, pool.level), (zones::FLOODED_CELLAR, 0.0, Level::Still(0.5)));
-        assert!(pool.depth(layout.canals, TideLevel::Low) < crate::tuning::DEEP_WATER_DEPTH);
+        assert!(pool.depth(layout.canals(), TideLevel::Low) < crate::tuning::DEEP_WATER_DEPTH);
         for i in 0..=20 {
             for j in 0..=10 {
                 let at = Vec3::new(pool.min.x + (pool.max.x - pool.min.x) * i as f32 / 20.0, 0.0, pool.min.y + (pool.max.y - pool.min.y) * j as f32 / 10.0);

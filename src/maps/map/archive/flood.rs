@@ -129,7 +129,7 @@ pub fn pages(layout: &Layout) -> Vec<FloatingPage> {
     let Some(pool) = layout.water.first() else { return Vec::new() };
     let keep_out = page_keep_out(layout, pool.zone);
     let reach = PAGE_SIZE.length() / 2.0;
-    let surface = pool.surface(layout.canals, Default::default());
+    let surface = pool.surface(layout.canals(), Default::default());
     drifters(pool, &keep_out, reach, PAGES).into_iter().map(|drifter| FloatingPage { drifter, surface }).collect()
 }
 
@@ -318,7 +318,7 @@ mod tests {
         let causeway = layout.raised_floors.iter().find(|raised| raised.zone == pool.zone).expect("a Causeway");
         let reach = PAGE_SIZE.length() / 2.0;
         let keep_out = page_keep_out(layout, pool.zone);
-        let surface = pool.surface(layout.canals, Default::default());
+        let surface = pool.surface(layout.canals(), Default::default());
         for page in &pages {
             for step in 0..400 {
                 let now = step as f32 * 7.3;
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!((count(zones::FLOODED_CELLAR), count(zones::UNDERCROFT), count(zones::WELL_STAIR)), (3, 2, 1));
         let layout = archive();
         let keep_out = page_keep_out(layout, zones::FLOODED_CELLAR);
-        let surface = layout.water[0].surface(layout.canals, Default::default());
+        let surface = layout.water[0].surface(layout.canals(), Default::default());
         for (point, spot) in DRIPS.iter().enumerate() {
             let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(spot.zone);
             assert!(spot.at.cmpgt(lo).all() && spot.at.cmplt(hi).all(), "{spot:?} is outside {:?}", spot.zone);
@@ -415,7 +415,7 @@ mod tests {
     fn the_tide_mark_is_a_band_at_the_water_line_round_walls_piers_and_causeway() {
         let layout = archive();
         let bands = tide_bands(layout);
-        let surface = layout.water[0].surface(layout.canals, Default::default());
+        let surface = layout.water[0].surface(layout.canals(), Default::default());
         for (size, at) in &bands {
             let (low, high) = (at.y - size.y / 2.0, at.y + size.y / 2.0);
             assert!((low - surface).abs() < 1e-5, "{at}");

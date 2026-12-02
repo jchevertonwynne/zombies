@@ -115,12 +115,12 @@ pub(super) const REFINERY: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[],
     water: &[],
-    canals: &[],
+    tide: None,
     props: &data::ALL,
     lamps: &data::LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &FUEL_LINES,
     floods: &data::FLOODS,
     nav_nodes: data::NODES,
@@ -130,7 +130,9 @@ pub(super) const REFINERY: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     // Twelve of the 15 Zones are out of doors: only the three sheds (the Fitting Shop, the Compressor House and the Control House) have roofs.
     outdoor: &[
         zones::GATEHOUSE,
@@ -569,7 +571,7 @@ mod tests {
             assert!(!refinery().indoor(*zone), "{}", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
         }
         assert!(refinery().roofed && refinery().outside.is_some());
-        assert!(refinery().sections.is_empty() && refinery().generators.is_empty() && !refinery().darkness && refinery().shifting.is_empty());
+        assert!(refinery().sections.is_empty() && refinery().generators.is_empty() && !refinery().dark() && refinery().shifting.is_empty());
         assert_eq!(refinery().zones.len(), 15);
         assert_eq!(MapId::Refinery.barriers().count(), 29);
     }

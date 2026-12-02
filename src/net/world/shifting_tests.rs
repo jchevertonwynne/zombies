@@ -111,7 +111,7 @@ fn polder_with_tide(clients: u8) -> Run {
 }
 
 fn set_tide(run: &mut Run, on: usize, phase: crate::maps::tide::TidePhase, turn: crate::maps::tide::TurnState) {
-    *run.world(on).resource_mut::<crate::maps::tide::Tide>() = crate::maps::tide::Tide { phase, turn };
+    *run.world(on).resource_mut::<crate::maps::tide::Tide>() = crate::maps::tide::Tide { phase, turn, ..Default::default() };
 }
 
 /// The Lock Gates swing on the Host's Tide and a client sees them swing and come to Rest, its

@@ -4,7 +4,6 @@
 //! change once, when the Tide lands. Only the Polder has Canals; on any other Map the Tide stays
 //! Low and never turns.
 
-use crate::maps::map::zones;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +12,7 @@ use crate::audio::cues::Cue;
 use crate::authority::HostSimulation;
 use crate::maps::map::{Layout, MapId};
 use crate::maps::water::{Canal, CanalId, Level, TideLevel};
+use crate::maps::zone::ZoneId;
 use crate::run::round::{Round, RoundEnded, RoundStarted};
 use crate::state::{GameState, world_runs};
 use crate::tuning::*;
@@ -118,12 +118,39 @@ pub fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How long the two halves of a Turn take: the bells, then the water.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TideTimes {
+    pub bell_secs: f32,
+    pub turn_secs: f32,
+}
+
+impl TideTimes {
+    pub const DEFAULT: TideTimes = TideTimes { bell_secs: TIDE_BELL_SECS, turn_secs: TIDE_TURN_SECS };
+}
+
+impl Default for TideTimes {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// A Map's Tide: its Canals, the Zone whose bell tolls before a Turn, and the Turn's times.
+#[derive(Debug, Clone, Copy)]
+pub struct Tidal {
+    pub canals: &'static [Canal],
+    pub bell: ZoneId,
+    pub times: TideTimes,
+}
+
 /// The Tide. Its `phase` is the one the rules stand at; during a Turn the water is drawn on its way
 /// to the next.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
 pub struct Tide {
     pub phase: TidePhase,
     pub turn: TurnState,
+    /// This Map's times, which both machines read from it: not on the wire.
+    pub times: TideTimes,
 }
 
 impl Tide {
@@ -138,7 +165,7 @@ impl Tide {
         match self.turn {
             TurnState::Turning { elapsed } => {
                 let to = canal.at(self.phase.next().level());
-                from + (to - from) * ease(elapsed / TIDE_TURN_SECS)
+                from + (to - from) * ease(elapsed / self.times.turn_secs)
             }
             _ => from,
         }
@@ -150,7 +177,7 @@ impl Tide {
         let now = self.phase.level();
         match self.turn {
             TurnState::Turning { elapsed } => {
-                let e = ease(elapsed / TIDE_TURN_SECS);
+                let e = ease(elapsed / self.times.turn_secs);
                 let to = self.phase.next().level();
                 (if level == now { 1.0 - e } else { 0.0 }) + (if level == to { e } else { 0.0 })
             }
@@ -179,8 +206,9 @@ fn land(tide: &mut Tide, phase: TidePhase, landed: &mut MessageWriter<TideLanded
 
 /// Where the Pumping Station's bell tolls: its centre, if the Map has one.
 pub fn bell_at(map: MapId) -> Option<Vec3> {
-    (map == MapId::Polder).then(|| {
-        let (lo, hi) = map.layout().volume(zones::polder::PUMPING_STATION);
+    let layout = map.layout();
+    layout.tide.map(|tide| {
+        let (lo, hi) = layout.volume(tide.bell);
         (lo + hi) / 2.0
     })
 }
@@ -196,27 +224,30 @@ pub fn canal_centre(layout: &Layout, id: CanalId, y: f32) -> Vec3 {
     Vec3::new(middle.x, y, middle.y)
 }
 
-/// Back to Low and Still as a Run begins.
-fn reset_tide(mut tide: ResMut<Tide>) {
-    *tide = Tide::default();
+/// Back to Low and Still as a Run begins, at the Map's times.
+fn reset_tide(mut tide: ResMut<Tide>, map: Option<Res<MapId>>) {
+    let times = map.and_then(|map| map.layout().tide).map_or_else(TideTimes::default, |tide| tide.times);
+    *tide = Tide { times, ..default() };
 }
 
 /// Runs the Turn's clock on every machine; a client's stops at the end of what it is told until
 /// the Host says the next.
 fn advance_turn(mut tide: ResMut<Tide>, time: Res<Time>) {
     let dt = time.delta_secs();
+    let times = tide.times;
     match tide.turn {
         TurnState::Still => {}
-        TurnState::Bells { elapsed } => tide.turn = TurnState::Bells { elapsed: (elapsed + dt).min(TIDE_BELL_SECS) },
-        TurnState::Turning { elapsed } => tide.turn = TurnState::Turning { elapsed: (elapsed + dt).min(TIDE_TURN_SECS) },
+        TurnState::Bells { elapsed } => tide.turn = TurnState::Bells { elapsed: (elapsed + dt).min(times.bell_secs) },
+        TurnState::Turning { elapsed } => tide.turn = TurnState::Turning { elapsed: (elapsed + dt).min(times.turn_secs) },
     }
 }
 
 /// The Host moves the Turn on: the bells give way to the water, and the water to the landing.
 fn step_turn(mut tide: ResMut<Tide>, mut landed: MessageWriter<TideLanded>) {
+    let times = tide.times;
     match tide.turn {
-        TurnState::Bells { elapsed } if elapsed >= TIDE_BELL_SECS => tide.turn = TurnState::Turning { elapsed: 0.0 },
-        TurnState::Turning { elapsed } if elapsed >= TIDE_TURN_SECS => {
+        TurnState::Bells { elapsed } if elapsed >= times.bell_secs => tide.turn = TurnState::Turning { elapsed: 0.0 },
+        TurnState::Turning { elapsed } if elapsed >= times.turn_secs => {
             let next = tide.phase.next();
             land(&mut tide, next, &mut landed);
         }
@@ -226,7 +257,7 @@ fn step_turn(mut tide: ResMut<Tide>, mut landed: MessageWriter<TideLanded>) {
 
 /// A Round's end starts the Turn with the bells, on a Map with Canals.
 fn begin_turn(mut ended: MessageReader<RoundEnded>, mut tide: ResMut<Tide>, map: Option<Res<MapId>>) {
-    if ended.read().count() == 0 || tide.turning() || map.is_none_or(|map| map.layout().canals.is_empty()) {
+    if ended.read().count() == 0 || tide.turning() || map.is_none_or(|map| map.layout().canals().is_empty()) {
         return;
     }
     tide.turn = TurnState::Bells { elapsed: 0.0 };
@@ -240,7 +271,7 @@ fn settle_on_round_start(
     map: Option<Res<MapId>>,
     mut landed: MessageWriter<TideLanded>,
 ) {
-    if started.read().count() == 0 || map.is_none_or(|map| map.layout().canals.is_empty()) {
+    if started.read().count() == 0 || map.is_none_or(|map| map.layout().canals().is_empty()) {
         return;
     }
     let Some(round) = round else { return };
@@ -259,7 +290,7 @@ fn turn_now(mut asked: MessageReader<TurnTide>, mut tide: ResMut<Tide>, map: Opt
     if asked.read().count() == 0 {
         return;
     }
-    if map.is_some_and(|map| !map.layout().canals.is_empty()) && !tide.turning() {
+    if map.is_some_and(|map| !map.layout().canals().is_empty()) && !tide.turning() {
         tide.turn = TurnState::Turning { elapsed: 0.0 };
     }
 }
@@ -272,13 +303,13 @@ fn tide_cues(
     mut last: Local<(u8, i32)>,
     mut cues: MessageWriter<PlayCue>,
 ) {
-    let Some(map) = map.map(|map| *map).filter(|map| !map.layout().canals.is_empty()) else { return };
+    let Some(map) = map.map(|map| *map).filter(|map| !map.layout().canals().is_empty()) else { return };
     let layout = map.layout();
     let kind = tide.turn.kind();
     if kind != last.0 {
         *last = (kind, -1);
         if kind == 2 {
-            for (index, canal) in layout.canals.iter().enumerate() {
+            for (index, canal) in layout.canals().iter().enumerate() {
                 let at = canal_centre(layout, CanalId(index as u8), canal.at(tide.level()));
                 cues.write(PlayCue::new(Cue::TideRush, Some(at)));
             }
@@ -286,7 +317,7 @@ fn tide_cues(
     }
     if let TurnState::Bells { elapsed } = tide.turn {
         let toll = elapsed.floor() as i32;
-        if toll > last.1 && toll < TIDE_BELL_SECS as i32 {
+        if toll > last.1 && toll < tide.times.bell_secs as i32 {
             last.1 = toll;
             cues.write(PlayCue::new(Cue::TideBell, bell_at(map)));
         }
@@ -378,6 +409,7 @@ impl Plugin for TidePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::map::zones;
     use crate::maps::map::{Layout, MapId};
 
     #[test]
@@ -402,13 +434,13 @@ mod tests {
     fn the_drawn_ease_ends_on_each_level() {
         let canal = Canal { name: "T", low: -1.7, mid: -1.1, high: -0.4 };
         for phase in [TidePhase::Low, TidePhase::Rising, TidePhase::High, TidePhase::Falling] {
-            let still = Tide { phase, turn: TurnState::Still };
+            let still = Tide { phase, turn: TurnState::Still, times: TideTimes::DEFAULT };
             assert_eq!(still.drawn(&canal), canal.at(phase.level()));
-            let start = Tide { phase, turn: TurnState::Turning { elapsed: 0.0 } };
-            let end = Tide { phase, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS } };
+            let start = Tide { phase, turn: TurnState::Turning { elapsed: 0.0 }, times: TideTimes::DEFAULT };
+            let end = Tide { phase, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS }, times: TideTimes::DEFAULT };
             assert_eq!(start.drawn(&canal), canal.at(phase.level()));
             assert!((end.drawn(&canal) - canal.at(phase.next().level())).abs() < 1e-6);
-            let half = Tide { phase, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS / 2.0 } };
+            let half = Tide { phase, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS / 2.0 }, times: TideTimes::DEFAULT };
             let mid = (canal.at(phase.level()) + canal.at(phase.next().level())) / 2.0;
             assert!((half.drawn(&canal) - mid).abs() < 1e-6);
             assert_eq!(start.foam_weight(phase.level()), 1.0);
@@ -488,7 +520,7 @@ mod tests {
                     let touch = a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y;
                     if touch && a.bed == b.bed {
                         for level in TideLevel::ALL {
-                            assert_eq!(a.surface(layout.canals, level), b.surface(layout.canals, level), "{} and {} touch at {level:?}", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
+                            assert_eq!(a.surface(layout.canals(), level), b.surface(layout.canals(), level), "{} and {} touch at {level:?}", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
                         }
                     }
                 }
@@ -652,7 +684,7 @@ mod tests {
         assert!(matches!(tide_of(&mut sim).turn, TurnState::Turning { .. }), "{:?}", tide_of(&mut sim));
         assert_eq!(tide_of(&mut sim).level(), TideLevel::Low, "the rules hold through the Turn");
         sim.run(sim.frames(TIDE_TURN_SECS) + 2);
-        assert_eq!(tide_of(&mut sim), Tide { phase: TidePhase::Rising, turn: TurnState::Still });
+        assert_eq!(tide_of(&mut sim), Tide { phase: TidePhase::Rising, turn: TurnState::Still, times: TideTimes::DEFAULT });
 
         // The next Round starting mid-Turn finishes it at once, at the Round's phase.
         sim.world_mut().insert_resource(Round::in_progress(3));
@@ -661,7 +693,7 @@ mod tests {
         assert!(sim.world_mut().resource::<Tide>().turning());
         sim.send(RoundStarted);
         sim.run(3);
-        assert_eq!(tide_of(&mut sim), Tide { phase: TidePhase::High, turn: TurnState::Still });
+        assert_eq!(tide_of(&mut sim), Tide { phase: TidePhase::High, turn: TurnState::Still, times: TideTimes::DEFAULT });
     }
 
     /// The debug key's Turn has no bells; a Map with no Canals never turns.
@@ -704,7 +736,7 @@ mod tests {
             sim.run(2);
             assert!(!layout.out_of_bounds(TideLevel::Low, channel));
             let health = sim.world_mut().get::<Health>(player).unwrap().current;
-            sim.world_mut().insert_resource(Tide { phase: TidePhase::Low, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS } });
+            sim.world_mut().insert_resource(Tide { phase: TidePhase::Low, turn: TurnState::Turning { elapsed: TIDE_TURN_SECS }, times: TideTimes::DEFAULT });
             sim.run(3);
             let world = sim.world_mut();
             assert_eq!(world.resource::<Tide>().phase, TidePhase::Rising);
@@ -732,7 +764,7 @@ mod tests {
             let layout = MapId::Polder.layout();
             let half = crate::tuning::PLAYER_RADIUS + crate::tuning::PLAYER_CAPSULE_LENGTH / 2.0;
             let channel = Vec3::new(-47.0, -2.2, -6.0);
-            sim.world_mut().insert_resource(Tide { phase: TidePhase::Rising, turn: TurnState::Still });
+            sim.world_mut().insert_resource(Tide { phase: TidePhase::Rising, turn: TurnState::Still, times: TideTimes::DEFAULT });
             let player = {
                 let world = sim.world_mut();
                 let player = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();

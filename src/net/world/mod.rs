@@ -1085,7 +1085,7 @@ fn hear_tide(mut heard: MessageReader<Heard>, tide: Option<ResMut<Tide>>) {
     let Some(mut tide) = tide else { return };
     for Heard(event) in heard.read() {
         if let WorldEvent::Tide { phase, turn } = *event {
-            *tide = Tide { phase, turn };
+            (tide.phase, tide.turn) = (phase, turn);
         }
     }
 }

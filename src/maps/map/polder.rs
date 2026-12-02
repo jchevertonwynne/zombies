@@ -35,6 +35,8 @@ use crate::maps::zone::ZoneId;
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
 
+use crate::maps::tide::{Tidal, TideTimes};
+
 use super::build::{Builder, Gap};
 use super::{Canal, Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, Sunken, infill, palette, prop};
 
@@ -99,12 +101,12 @@ pub(super) const POLDER: Layout = Layout {
     slopes: &SLOPES,
     sunken: &data::SUNKEN,
     water: &data::POOLS,
-    canals: &CANALS,
+    tide: Some(Tidal { canals: &CANALS, bell: zones::PUMPING_STATION, times: TideTimes::DEFAULT }),
     props: PROPS,
     lamps: &data::LAMPS,
     fixed_joins: &[],
     shifting: &SHIFTING,
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: data::NODES,
@@ -114,7 +116,9 @@ pub(super) const POLDER: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[
         zones::TOWN_SQUARE,
         zones::CHEESE_MARKET,
@@ -935,7 +939,7 @@ mod tests {
     fn thirty_barriers_no_risers_or_vents_and_a_hellhound_spawn_in_every_zone() {
         assert_eq!(MapId::Polder.barriers().count(), 30);
         assert!(polder().risers.is_empty() && polder().vents.is_empty());
-        assert!(polder().sections.is_empty() && polder().generators.is_empty() && !polder().darkness);
+        assert!(polder().sections.is_empty() && polder().generators.is_empty() && !polder().dark());
         assert_eq!(polder().hellhound_spawns.len(), 19);
         for &zone in polder().ids() {
             let want = if matches!(zone, zones::TOWN_SQUARE | zones::HERRING_QUAY | zones::SHIPYARD) { 2 } else { 1 };
@@ -983,7 +987,7 @@ mod tests {
             }
         }
         assert!(polder().water.iter().all(|pool| matches!(pool.level, crate::maps::map::Level::Canal(_))));
-        assert_eq!(polder().canals.len(), 3);
+        assert_eq!(polder().canals().len(), 3);
     }
 
     /// Every dry point of an indoor Zone's floor, clear of walls, is within reach of a lamp.

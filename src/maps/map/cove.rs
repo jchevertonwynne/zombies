@@ -94,12 +94,12 @@ pub(super) const COVE: Layout = Layout {
     slopes: &SLOPES,
     sunken: &SUNKEN,
     water: &POOLS,
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &[],
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -109,7 +109,9 @@ pub(super) const COVE: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::STRAND, zones::SHINGLE, zones::LOWER_LANE, zones::FISH_MARKET, zones::PIAZZA, zones::UPPER_LANE, zones::LIGHTHOUSE_YARD, zones::BATTERY],
     roofed: true,
     // The sun low over the sea to the south-west (the sky's lines up with it), lighting the town's faces.
@@ -1481,7 +1483,7 @@ mod tests {
             assert_eq!(count, want, "{} has {count} Barriers", crate::maps::map::MapId::Cove.layout().zone_name(zone));
         }
         assert_eq!(cove().sapper.first, SapperTiming::DEFAULT.first);
-        assert!(cove().sections.is_empty() && cove().generators.is_empty() && !cove().darkness);
+        assert!(cove().sections.is_empty() && cove().generators.is_empty() && !cove().dark());
     }
 
     /// A Hellhound Spawn Point in every Zone, two each on the Strand, the Piazza and the Lighthouse

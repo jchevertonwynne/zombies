@@ -11,6 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::weapons::arsenal::WeaponId;
 use crate::economy::buy::{Buyable, Offers};
 use crate::audio::ambience::Soundscape;
+use crate::maps::darkness::Darkness;
+use crate::maps::generator::ChargeRules;
+use crate::maps::quarantine::Isolation;
+use crate::maps::surge::SurgeRules;
+use crate::maps::tide::Tidal;
 use crate::economy::perk::Perk;
 use crate::maps::teleporter::TeleporterPlacement;
 use crate::maps::trap::TrapSpot;
@@ -307,8 +312,8 @@ pub struct Layout {
     pub sunken: &'static [Sunken],
     /// The pools of still water, empty on a Map without any (see `water`).
     pub water: &'static [Pool],
-    /// The Canals that pools can follow the Tide with, empty on every Map until the Tide exists.
-    pub canals: &'static [Canal],
+    /// The Tide and its Canals, on a Map with them.
+    pub tide: Option<Tidal>,
     /// The Props. Low ones (up to about 0.8 m) can be jumped onto and anything up to about 1.2 m
     /// clambered onto with a running jump; nothing a Player gets on top of lifts them out of a
     /// Zombie's reach. Tall ones are walls to weave round.
@@ -321,10 +326,8 @@ pub struct Layout {
     /// The Pieces that Shift (turn about hinges between Rests): the Swing Bridges. Empty on every
     /// Map but the Polder. A Piece's `PieceId` is its place in this list.
     pub shifting: &'static [crate::maps::shifting::Piece],
-    /// The Wings the Quarantine seals, in the order it takes them: groups of Zones joined to the
-    /// rest of the Map only through Quarantine Doors. A `WingId` is its place in this list. Empty
-    /// on every Map but the Sanatorium.
-    pub wings: &'static [Wing],
+    /// The Quarantine and its Wings, on a Map with it.
+    pub quarantine: Option<Isolation>,
     /// The Fuel Lines: groups of Blazes that the Valves Shut and relight, in order (a `FuelLineId` is its place in this list, at
     /// most 8). Empty on every Map but the Refinery.
     pub fuel_lines: &'static [crate::maps::fire::FuelLine],
@@ -349,9 +352,12 @@ pub struct Layout {
     /// The Generators, one per Section. A Map with any never turns its `Power` on and has no
     /// Power Switch.
     pub generators: &'static [Generator],
-    /// Whether the Map has Darkness: no ambient light, close black fog, and a Zone's lamps on
-    /// only while its Section is Powered (see `darkness`).
-    pub darkness: bool,
+    /// Darkness, on a Map that has it (see `maps::darkness`).
+    pub darkness: Option<Darkness>,
+    /// The Surge that comes with a Generator's Charge, on a Map that has it.
+    pub surge: Option<SurgeRules>,
+    /// How long a Generator takes to Charge.
+    pub charging: ChargeRules,
     /// The Zones out of doors: open to the sky, with no ceiling, light probe or dim fog. Every
     /// other Zone is indoors.
     pub outdoor: &'static [ZoneId],
@@ -453,6 +459,21 @@ impl Layout {
             Some(roof) if floor == 0.0 => roof,
             _ => (high / STOREY).ceil() * STOREY,
         }
+    }
+
+    /// Whether the Map has Darkness.
+    pub fn dark(&self) -> bool {
+        self.darkness.is_some()
+    }
+
+    /// The Map's Canals: none on a Map without the Tide.
+    pub fn canals(&self) -> &'static [Canal] {
+        self.tide.map_or(&[], |tide| tide.canals)
+    }
+
+    /// The Map's Quarantine Wings: none on a Map without the Quarantine.
+    pub fn wings(&self) -> &'static [Wing] {
+        self.quarantine.map_or(&[], |quarantine| quarantine.wings)
     }
 
     /// Where the Player in Seat `seat` starts.
@@ -1117,7 +1138,7 @@ pub fn spawn_map(
 
     // Ceilings over the indoor Zones.
     // (A Map with Darkness builds its own, solid ones.)
-    if layout.roofed && !layout.darkness {
+    if layout.roofed && !layout.dark() {
         for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
             b.ceiling(zone, layout.sunken);
         }
@@ -1364,7 +1385,7 @@ pub fn spawn_map(
             } else {
                 commands.spawn(light).with_child((Mesh3d(bulb.clone()), MeshMaterial3d(glow), NotShadowCaster));
             }
-            if out_of_doors && !layout.darkness && style != LampStyle::Sodium {
+            if out_of_doors && !layout.dark() && style != LampStyle::Sodium {
                 let height = at.y - layout.floor(zone) - 0.15;
                 commands.spawn((
                     InRun,
@@ -1378,7 +1399,7 @@ pub fn spawn_map(
         // A light probe in each indoor Zone, so the room is lit by its own dim constant colour and
         // not the sky's, however bright the Yard through its Door.
         // (None under Darkness, whose ambient light is zero.)
-        if let (Some(mut images), false) = (images, layout.darkness) {
+        if let (Some(mut images), false) = (images, layout.dark()) {
             for spec in probes(*map) {
                 let probe = EnvironmentMapLight::solid_color(&mut images, spec.colour).with_intensity(spec.brightness);
                 commands.spawn((
@@ -2073,7 +2094,7 @@ pub(crate) mod tests {
             let layout = map.layout();
             for pool in layout.water.iter().filter(|pool| matches!(pool.level, Level::Still(_))) {
                 let (lo, hi) = map.layout().volume(pool.zone);
-                let surface = pool.surface(layout.canals, TideLevel::Low);
+                let surface = pool.surface(layout.canals(), TideLevel::Low);
                 assert!(surface <= map.layout().floor(pool.zone), "{}'s pool at {} stands {surface} over a floor at {}", map.layout().zone_name(pool.zone), pool.min, map.layout().floor(pool.zone));
                 let (mid, half) = ((pool.min + pool.max) / 2.0, (pool.max - pool.min) / 2.0);
                 for i in 0..=8 {
@@ -2145,7 +2166,7 @@ pub(crate) mod tests {
                 for b in &layout.water[i + 1..] {
                     let touch = a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y;
                     if touch && a.bed == b.bed {
-                        assert_eq!(a.surface(layout.canals, TideLevel::Low), b.surface(layout.canals, TideLevel::Low), "{} and {} touch", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
+                        assert_eq!(a.surface(layout.canals(), TideLevel::Low), b.surface(layout.canals(), TideLevel::Low), "{} and {} touch", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
                     }
                 }
             }
@@ -2153,8 +2174,8 @@ pub(crate) mod tests {
         let cove = MapId::Cove.layout();
         let (mut sea, mut shallow) = (0, 0);
         for pool in cove.water {
-            let depth = pool.depth(cove.canals, TideLevel::Low);
-            match pool.kind(cove.canals, TideLevel::Low) {
+            let depth = pool.depth(cove.canals(), TideLevel::Low);
+            match pool.kind(cove.canals(), TideLevel::Low) {
                 Some(Wading::Shallow) => {
                     shallow += 1;
                     assert!((depth - cove::FILM).abs() < 1e-4, "a pool in {} is {depth} m deep", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone));

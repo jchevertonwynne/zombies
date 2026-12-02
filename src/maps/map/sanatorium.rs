@@ -42,6 +42,8 @@ use crate::weapons::arsenal::WeaponId;
 use crate::maps::quarantine::WingId;
 use crate::maps::shifting::{Driver, Leaf, Motion, Piece, Rest};
 
+use crate::maps::quarantine::{Isolation, QuarantineTimes};
+
 use super::build::{Builder, Gap};
 use super::{DOOR_HEIGHT, Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, Wing, palette, prop};
 
@@ -124,12 +126,12 @@ pub(super) const SANATORIUM: Layout = Layout {
     slopes: &SLOPES,
     sunken: &data::SUNKEN,
     water: &[],
-    canals: &[],
+    tide: None,
     props: &PROPS,
     lamps: &data::LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &SHIFTING,
-    wings: &WINGS,
+    quarantine: Some(Isolation { wings: &WINGS, times: QuarantineTimes::DEFAULT }),
     fuel_lines: &[],
     floods: &[],
     nav_nodes: data::NODES,
@@ -139,7 +141,9 @@ pub(super) const SANATORIUM: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::FORECOURT, zones::GARDEN_COURT, zones::SUN_ROOF],
     roofed: true,
     sun: Vec3::new(0.3, -1.0, 0.5),
@@ -822,7 +826,7 @@ mod tests {
         assert_eq!(sanatorium().risers.len(), 5);
         assert_eq!(sanatorium().vents.len(), 4);
         assert_eq!(sanatorium().hellhound_spawns.len(), 20);
-        assert!(sanatorium().sections.is_empty() && sanatorium().generators.is_empty() && !sanatorium().darkness);
+        assert!(sanatorium().sections.is_empty() && sanatorium().generators.is_empty() && !sanatorium().dark());
         for &zone in sanatorium().ids() {
             let want = if matches!(zone, zones::FORECOURT | zones::GARDEN_COURT | zones::REFECTORY) { 2 } else { 1 };
             assert_eq!(sanatorium().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
@@ -1105,21 +1109,21 @@ mod tests {
     }
 
     fn wing_of(zone: ZoneId) -> Option<usize> {
-        sanatorium().wings.iter().position(|wing| wing.zones.contains(&zone))
+        sanatorium().wings().iter().position(|wing| wing.zones.contains(&zone))
     }
 
     #[test]
     fn only_the_sanatorium_has_wings_three_of_two_zones_in_the_order_west_east_isolation() {
         for map in MapId::ALL {
-            assert_eq!(map.layout().wings.len(), if map == MapId::Sanatorium { 3 } else { 0 }, "{}", map.name());
+            assert_eq!(map.layout().wings().len(), if map == MapId::Sanatorium { 3 } else { 0 }, "{}", map.name());
         }
-        let names: Vec<&str> = sanatorium().wings.iter().map(|wing| wing.name).collect();
+        let names: Vec<&str> = sanatorium().wings().iter().map(|wing| wing.name).collect();
         assert_eq!(names, ["West Wing", "East Wing", "Isolation Wing"]);
-        for wing in sanatorium().wings {
+        for wing in sanatorium().wings() {
             assert_eq!(wing.zones.len(), 2, "{}", wing.name);
             assert!(wing.zones.iter().all(|zone| sanatorium().ids().contains(zone)));
         }
-        let all: Vec<ZoneId> = sanatorium().wings.iter().flat_map(|wing| wing.zones.iter().copied()).collect();
+        let all: Vec<ZoneId> = sanatorium().wings().iter().flat_map(|wing| wing.zones.iter().copied()).collect();
         assert_eq!(all.len(), all.iter().collect::<std::collections::HashSet<_>>().len(), "no Zone is in two Wings");
     }
 
@@ -1152,7 +1156,7 @@ mod tests {
     fn each_wings_zones_join_outside_only_through_its_own_quarantine_doors() {
         let layout = sanatorium();
         let open = joins_at(&[0; 6]);
-        for (index, wing) in layout.wings.iter().enumerate() {
+        for (index, wing) in layout.wings().iter().enumerate() {
             let own: Vec<(ZoneId, ZoneId)> =
                 pieces(layout).filter(|(_, piece)| piece.wing() == Some(WingId(index as u8))).map(|(_, piece)| piece.door.unwrap()).collect();
             assert!(own.len() >= 2, "{} has only {} doorways", wing.name, own.len());
@@ -1217,7 +1221,7 @@ mod tests {
         doors.extend(pieces(layout).filter_map(|(_, piece)| piece.door));
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(layout.seat_start(0));
-        for (sealed, sealed_wing) in layout.wings.iter().enumerate() {
+        for (sealed, sealed_wing) in layout.wings().iter().enumerate() {
             let rests: Vec<u8> = pieces(layout).map(|(_, piece)| u8::from(piece.wing() == Some(WingId(sealed as u8)))).collect();
             let reached = reach(&joins_at(&rests));
             let standing: Vec<Option<u8>> = rests.iter().map(|&rest| Some(rest)).collect();

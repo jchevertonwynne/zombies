@@ -31,6 +31,9 @@ use crate::maps::zone::ZoneId;
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
 
+use crate::maps::darkness::Darkness;
+use crate::maps::surge::SurgeRules;
+
 use super::build::{Builder, Gap};
 use super::textures::Material;
 use super::{Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, door, infill, materials, palette, prop};
@@ -116,12 +119,12 @@ pub(super) const DAM: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[],
     water: &[],
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &[],
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -131,7 +134,9 @@ pub(super) const DAM: Layout = Layout {
     sapper: SapperTiming { first: DAM_SAPPER_FIRST_ROUNDS, gaps: DAM_SAPPER_ROUND_GAPS },
     sections: &SECTIONS,
     generators: &GENERATORS,
-    darkness: true,
+    darkness: Some(Darkness::DEFAULT),
+    surge: Some(SurgeRules::DEFAULT),
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::CREST_ROAD],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::AsphaltFloor, wall: super::textures::Material::ConcreteWall006 }),
@@ -1042,13 +1047,13 @@ mod tests {
     #[test]
     fn the_dam_is_roofed_dressed_and_under_its_own_night_sky() {
         let layout = dam();
-        assert!(layout.roofed && layout.darkness);
+        assert!(layout.roofed && layout.dark());
         assert_eq!(layout.outdoor, &[zones::CREST_ROAD]);
         for &zone in layout.ids() {
             assert!(materials(MapId::Dam, Some(zone)).is_some(), "{zone:?} has no Material Set");
         }
         assert!(layout.look.sky_map.is_some());
-        assert_eq!(layout.look.ambient(layout.darkness), 0.0);
+        assert_eq!(layout.look.ambient(layout.dark()), 0.0);
     }
 
     /// The 14 Doors are all bought, at the layout's prices, and none waits for the Power.

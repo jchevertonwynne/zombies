@@ -6,6 +6,7 @@
 //! bodies, the lightning, the fog, and `SpawnHellhounds` for anything that calls hounds in.
 
 #[cfg(test)]
+use crate::maps::darkness::Darkness;
 use crate::maps::map::zones;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -162,11 +163,11 @@ pub fn hellhound_spawn_candidates(
 
 /// The fog's linear falloff (start, end) to head for: pulled in while a Hellhound Round is under
 /// way, and otherwise normal, or closer on a Map with Darkness.
-pub fn fog_target(hellhound_round: bool, darkness: bool, look_range: (f32, f32)) -> (f32, f32) {
+pub fn fog_target(hellhound_round: bool, darkness: Option<Darkness>, look_range: (f32, f32)) -> (f32, f32) {
     match (hellhound_round, darkness) {
         (true, _) => (HELLHOUND_FOG_START, HELLHOUND_FOG_END),
-        (false, false) => look_range,
-        (false, true) => (DARK_FOG_START, DARK_FOG_END),
+        (false, None) => look_range,
+        (false, Some(darkness)) => (darkness.fog_start, darkness.fog_end),
     }
 }
 
@@ -751,10 +752,10 @@ mod tests {
     #[test]
     fn the_fog_pulls_in_for_a_hellhound_round() {
         let normal = (FOG_START, FOG_END);
-        let (start, end) = fog_target(true, false, normal);
+        let (start, end) = fog_target(true, None, normal);
         assert!(start < FOG_START && end < FOG_END);
-        assert_eq!(fog_target(false, false, normal), (FOG_START, FOG_END));
-        let (dark_start, dark_end) = fog_target(true, true, normal);
+        assert_eq!(fog_target(false, None, normal), (FOG_START, FOG_END));
+        let (dark_start, dark_end) = fog_target(true, Some(Darkness::DEFAULT), normal);
         assert!(dark_start < DARK_FOG_START && dark_end < DARK_FOG_END, "and in on a dark Map too");
         assert_eq!(approach(45.0, 20.0, 5.0), 40.0);
         assert_eq!(approach(21.0, 20.0, 5.0), 20.0);
@@ -782,12 +783,12 @@ mod tests {
         // After the Round it clears to the Map's own range, not the constants.
         assert_eq!(fog_after(MapId::Sanatorium, pulled, 10.0), (5.0, 34.0));
         assert_eq!(fog_after(MapId::Greybox, pulled, 10.0), (FOG_START, FOG_END));
-        assert_eq!(fog_target(true, false, (5.0, 34.0)), pulled);
+        assert_eq!(fog_target(true, None, (5.0, 34.0)), pulled);
     }
 
     #[test]
     fn on_a_dark_map_the_fog_rests_closer() {
-        assert_eq!(fog_target(false, true, (FOG_START, FOG_END)), (DARK_FOG_START, DARK_FOG_END));
+        assert_eq!(fog_target(false, Some(Darkness::DEFAULT), (FOG_START, FOG_END)), (DARK_FOG_START, DARK_FOG_END));
     }
 
     /// A hound Out of Bounds isn't cleaned up but moved at once to a Hellhound Spawn Point, on

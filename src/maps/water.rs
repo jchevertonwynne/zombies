@@ -140,7 +140,7 @@ impl Pool {
 /// surface, and no more than `WATER_BED_SLACK` under its bed. Deep wins where pools overlap. This
 /// is the only reader of `Pool`.
 pub fn water_at(layout: &Layout, tide: TideLevel, feet: Vec3) -> Option<Wading> {
-    water_in(layout.water, layout.canals, tide, feet)
+    water_in(layout.water, layout.canals(), tide, feet)
 }
 
 /// `water_at` over a Map's pools and Canals themselves.
@@ -174,8 +174,8 @@ pub fn swamped(layout: &Layout, tide: TideLevel, feet: Vec3) -> bool {
     let at = Vec2::new(feet.x, feet.z);
     layout.water.iter().any(|pool| {
         pool.covers(at)
-            && pool.kind(layout.canals, tide) == Some(Wading::Deep)
-            && (0.0..=WASHED_UP_AIR_REACH).contains(&(feet.y - pool.surface(layout.canals, tide)))
+            && pool.kind(layout.canals(), tide) == Some(Wading::Deep)
+            && (0.0..=WASHED_UP_AIR_REACH).contains(&(feet.y - pool.surface(layout.canals(), tide)))
     })
 }
 
@@ -188,8 +188,8 @@ pub fn surface_at(layout: &Layout, tide: TideLevel, feet: Vec3) -> Option<f32> {
     layout
         .water
         .iter()
-        .filter(|pool| pool.covers(at) && pool.kind(layout.canals, tide) == Some(Wading::Shallow))
-        .map(|pool| pool.surface(layout.canals, tide))
+        .filter(|pool| pool.covers(at) && pool.kind(layout.canals(), tide) == Some(Wading::Shallow))
+        .map(|pool| pool.surface(layout.canals(), tide))
         .find(|&surface| feet.y < surface)
 }
 
@@ -238,7 +238,7 @@ pub fn shallow_zone_at(layout: &Layout, tide: TideLevel, feet: Vec3) -> Option<c
         .water
         .iter()
         .find(|pool| {
-            pool.covers(at) && feet.y < pool.surface(layout.canals, tide) && pool.kind(layout.canals, tide) == Some(Wading::Shallow)
+            pool.covers(at) && feet.y < pool.surface(layout.canals(), tide) && pool.kind(layout.canals(), tide) == Some(Wading::Shallow)
         })
         .map(|pool| pool.zone)
 }
@@ -296,7 +296,7 @@ fn depth_colour(depth: f32) -> Color {
 /// meets a Deep one, as wide as `WATER_FOAM_WIDTH` and as long as the two share. `of` picks the
 /// Shallow pools: the Still ones (`None`) or one Canal's.
 fn foam(layout: &Layout, tide: TideLevel, of: Option<CanalId>) -> Vec<Rect> {
-    let canals = layout.canals;
+    let canals = layout.canals();
     let wanted = |pool: &Pool| match (pool.level, of) {
         (Level::Still(_), None) => true,
         (Level::Canal(canal), Some(id)) => canal == id,
@@ -336,7 +336,7 @@ fn foam(layout: &Layout, tide: TideLevel, of: Option<CanalId>) -> Vec<Rect> {
 /// reaches it. Not along a side that runs into other water (Deep, or Shallow, which has its own
 /// foam), or the plan's edge (the open sea to the horizon).
 fn bank_foam(layout: &Layout, tide: TideLevel, wanted: &dyn Fn(&Pool) -> bool) -> Vec<Rect> {
-    let canals = layout.canals;
+    let canals = layout.canals();
     let (plan_min, plan_max) = layout.plan;
     let mut strips = Vec::new();
     for pool in layout.water.iter().filter(|pool| wanted(pool) && pool.kind(canals, tide) == Some(Wading::Deep)) {
@@ -511,7 +511,7 @@ pub fn spawn_water(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials
         return;
     }
     let tide = TideLevel::default();
-    let canals = layout.canals;
+    let canals = layout.canals();
     let mut shallow = Vec::new();
     let mut deep = Vec::new();
     let mut deeps = Vec::new();
@@ -668,7 +668,7 @@ fn pose_canals(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Some(map) = map else { return };
-    let canals = map.layout().canals;
+    let canals = map.layout().canals();
     if canals.is_empty() {
         return;
     }
@@ -1029,7 +1029,7 @@ mod tests {
             if matches!(map, crate::maps::map::MapId::Cove | crate::maps::map::MapId::Polder | crate::maps::map::MapId::Archive) {
                 continue;
             }
-            assert!(map.layout().water.is_empty() && map.layout().canals.is_empty(), "{}", map.name());
+            assert!(map.layout().water.is_empty() && map.layout().canals().is_empty(), "{}", map.name());
             assert_eq!(water_at(map.layout(), TideLevel::Low, Vec3::ZERO), None);
         }
     }
@@ -1192,7 +1192,7 @@ mod tests {
         assert!(total.iter().all(|&n| n > 0), "a set for each level: {total:?}");
         assert_eq!(on_now, [total[0], 0, 0]);
         for (phase, level) in [(TidePhase::Rising, 1), (TidePhase::High, 2), (TidePhase::Falling, 1), (TidePhase::Low, 0)] {
-            *sim.world_mut().resource_mut::<Tide>() = Tide { phase, turn: TurnState::Still };
+            *sim.world_mut().resource_mut::<Tide>() = Tide { phase, turn: TurnState::Still, ..Default::default() };
             sim.run(3);
             let (on_now, total) = on(&mut sim);
             let mut want = [0; 3];
