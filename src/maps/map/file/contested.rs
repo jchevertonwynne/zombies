@@ -147,3 +147,55 @@ impl Resolve<'_> {
         Contested { sections: leak(sections), generators: leak(generators), charging, darkness, surge, sapper }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::storage::map_file::load::{self, MapSource};
+    use crate::storage::map_file::model::{MapFile, Mechanic};
+
+    use super::*;
+
+    /// Why the Dam's file, with `change` made to it, is refused for its contested Power.
+    fn refused(change: impl FnOnce(&mut MapFile)) -> Vec<String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/maps/dam");
+        let loaded = load::load_dir(&dir, MapSource::Shipped).unwrap();
+        let (_, built) = crate::maps::validate::inspect(&loaded.map, loaded.source, &loaded.dir);
+        let (geometry, _) = built.unwrap();
+        let mut map = loaded.map;
+        change(&mut map);
+        let mut resolve = Resolve { map: &map, wrong: Vec::new() };
+        resolve.contested(&geometry);
+        resolve.wrong
+    }
+
+    fn set(mechanic: &mut Option<Mechanic>, key: &str, value: f32) {
+        let numbers = &mut mechanic.as_mut().unwrap().numbers;
+        numbers.iter_mut().find(|(known, _)| known == key).unwrap().1 = value;
+    }
+
+    /// The file says what a Section is and holds, and the loader gives the game the same.
+    #[test]
+    fn the_dams_contested_power_is_taken_as_it_stands() {
+        assert_eq!(refused(|_| {}), Vec::<String>::new());
+    }
+
+    #[test]
+    fn contested_power_that_cant_be_played_is_refused() {
+        type Change = fn(&mut MapFile);
+        let cases: [(&str, Change); 9] = [
+            ("come together", |map| map.mechanics.sections = None),
+            ("name of its Section", |map| map.machines.generators[0].kind.clear()),
+            ("two Generators Power", |map| map.machines.generators[1].kind = map.machines.generators[0].kind.clone()),
+            ("needs its Section's Zones", |map| map.machines.generators[0].settings.clear()),
+            ("listed twice, or in another", |map| map.machines.generators[1].settings = map.machines.generators[0].settings.clone()),
+            ("can't be set", |map| map.mechanics.sections.as_mut().unwrap().numbers.push(("speed".into(), 1.0))),
+            ("end past where it starts", |map| set(&mut map.mechanics.darkness, "fog_end", 0.0)),
+            ("gap between its Zombies", |map| set(&mut map.mechanics.surge, "gap_secs", 0.0)),
+            ("none of them 0", |map| set(&mut map.mechanics.sapper, "gap_from", 0.0)),
+        ];
+        for (why, change) in cases {
+            let wrong = refused(change);
+            assert!(wrong.iter().any(|said| said.contains(why)), "{why}: {wrong:?}");
+        }
+    }
+}

@@ -148,8 +148,6 @@ pub(super) struct Builder<'a, 'w, 's> {
     /// Every solid box laid, as (size, centre).
     #[cfg(test)]
     blocks: Vec<(Vec3, Vec3)>,
-    #[cfg(test)]
-    pub(super) laid: Vec<(Vec3, Vec3, Color, Option<Material>)>,
 }
 
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {
@@ -164,7 +162,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let cylinder = meshes.add(Cylinder::new(0.5, 1.0));
         let door = materials.add(Color::srgb(0.85, 0.45, 0.1));
         let power_door = materials.add(Color::srgb(0.5, 0.3, 0.8));
-        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None, #[cfg(test)] log: Vec::new(), #[cfg(test)] blocks: Vec::new(), #[cfg(test)] laid: Vec::new() }
+        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None, #[cfg(test)] log: Vec::new(), #[cfg(test)] blocks: Vec::new() }
     }
 
     /// The material for a flat colour.
@@ -289,8 +287,6 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     pub fn block_in(&mut self, size: Vec3, at: Vec3, colour: Color, material: Option<Material>) -> Entity {
         #[cfg(test)]
         self.blocks.push((size, at));
-        #[cfg(test)]
-        self.laid.push((size, at, colour, material));
         self.shape_in(size, at, Quat::IDENTITY, colour, material);
         self.bare(Collider::cuboid(size.x, size.y, size.z), at, Quat::IDENTITY)
     }

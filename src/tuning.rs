@@ -1479,10 +1479,6 @@ pub const SHRIEKER_IDLE_SECS: std::ops::RangeInclusive<f32> = 2.0..=4.0;
 /// due this many Rounds later, drawn uniformly.
 pub const SAPPER_FIRST_ROUNDS: std::ops::RangeInclusive<u32> = 8..=10;
 pub const SAPPER_ROUND_GAPS: std::ops::RangeInclusive<u32> = 4..=6;
-/// The Dam brings its Sappers sooner and more often: the first in one of these Rounds, the rest
-/// this many Rounds apart.
-pub const DAM_SAPPER_FIRST_ROUNDS: std::ops::RangeInclusive<u32> = 6..=8;
-pub const DAM_SAPPER_ROUND_GAPS: std::ops::RangeInclusive<u32> = 3..=5;
 /// The announcer's warning plays this long before the Sapper comes through its window.
 pub const SAPPER_WARNING_SECS: f32 = 2.0;
 /// Health as a multiple of the Round's Zombie health, with no cap.
@@ -1660,23 +1656,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors. The Greybox's, the Quarry's and the Village's prices are in their Map Files.
-/// The Dam's Doors: off the Crest Road either way, down into the dark, round the two loops of the
-/// Control Room, and the foot ring along the toe that closes them.
-pub const DOOR_PRICE_CREST_TOWER_HEAD: u64 = 750;
-pub const DOOR_PRICE_CREST_GATEHOUSE: u64 = 750;
-pub const DOOR_PRICE_TOWER_HEAD_GATE_SHAFT: u64 = 1000;
-pub const DOOR_PRICE_GATE_SHAFT_INTAKE: u64 = 1000;
-pub const DOOR_PRICE_GATEHOUSE_SPILLWAY_GALLERY: u64 = 1000;
-pub const DOOR_PRICE_SPILLWAY_GALLERY_STAIR: u64 = 1000;
-pub const DOOR_PRICE_INTAKE_CONTROL: u64 = 1250;
-pub const DOOR_PRICE_SPILLWAY_GALLERY_CONTROL: u64 = 1250;
-pub const DOOR_PRICE_CONTROL_PENSTOCK: u64 = 1000;
-pub const DOOR_PRICE_PENSTOCK_TURBINE_HALL: u64 = 1250;
-pub const DOOR_PRICE_TURBINE_HALL_SWITCHGEAR: u64 = 1000;
-pub const DOOR_PRICE_TURBINE_HALL_DRAINAGE: u64 = 1000;
-pub const DOOR_PRICE_DRAINAGE_INTAKE: u64 = 1250;
-pub const DOOR_PRICE_SPILLWAY_STAIR_DRAINAGE: u64 = 1000;
+// Doors. The Greybox's, the Quarry's, the Village's and the Dam's prices are in their Map Files.
 /// The Cove's Doors, by the Zones they join: the shore's three, the stairs up through the town
 /// and the Headland's. The Power Door into the Sea Cave has no price. The cheapest way to the Power
 /// is Strand, Fish Market, Piazza, Chapel, Lighthouse Yard, Lighthouse: 5500.
@@ -1921,11 +1901,6 @@ pub const SURGE_ALIVE_MAX: u32 = 6;
 pub const SURGE_ALIVE_PER_EXTRA_PLAYER: u32 = 2;
 
 // Contested Power: Generators
-/// The Dam's Generators' Claim prices. No Co-op scaling; Gold Rush applies as to any price.
-pub const GENERATOR_PRICE_INTAKE_TOWER: u64 = 1500;
-pub const GENERATOR_PRICE_SPILLWAY_GALLERY: u64 = 1500;
-/// Deeper in: two more Doors, and the main Train space.
-pub const GENERATOR_PRICE_TURBINE_HALL: u64 = 2000;
 /// Seconds of Charge a Claim takes, however many Players stand on the plate.
 pub const GENERATOR_CLAIM_CHARGE_SECS: f32 = 20.0;
 /// Seconds of Charge a Reclaim of a Lost Generator takes. It's free.
