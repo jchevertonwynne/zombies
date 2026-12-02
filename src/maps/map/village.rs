@@ -49,6 +49,7 @@ pub(super) const VILLAGE: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the middle of the Inn, clear of its tables, its bar and the Doors.
     seats: [at(0.0, 0.0, 14.0), at(-3.0, 0.0, 14.0), at(3.0, 0.0, 14.0), at(0.0, 0.0, 17.0)],
     wall_weapons: &WALL_WEAPONS,

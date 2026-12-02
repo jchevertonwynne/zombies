@@ -26,7 +26,6 @@
 //! squeaks and the lamp bursts' timing are local and cosmetic by design. The pure rules are here
 //! and tested without an `App`.
 
-use crate::maps::map::zones;
 use std::ops::RangeInclusive;
 
 use bevy::audio::Volume;
@@ -35,7 +34,7 @@ use bevy::prelude::*;
 use super::Sounds;
 use super::cues::Cue;
 use crate::maps::darkness::lamp_flicker::LampBurst;
-use crate::maps::map::archive::flood::{DRIPS, DripLanded};
+use crate::maps::map::archive::flood::{DripLanded, DripPoint};
 use crate::maps::map::{Layout, MapId, PropKind};
 use crate::maps::power::Power;
 use crate::maps::zone::{PlayerZone, ZoneId};
@@ -50,9 +49,7 @@ pub const HUM_VOICES: usize = 4;
 pub const LAMP_FLICKER_GAP_SECS: f32 = 1.5;
 /// The seconds between one phantom trolley squeak and the next.
 pub const SQUEAK_EVERY_SECS: RangeInclusive<f32> = 30.0..=90.0;
-/// The Zones a phantom trolley squeaks in, and how high above a lamp's floor it sounds.
-const SQUEAK_ZONES: [ZoneId; 5] =
-    [zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::EAST_CORRIDOR, zones::sanatorium::LONG_WARD, zones::sanatorium::ISOLATION_WARD, zones::sanatorium::CHILDRENS_WARD];
+/// How high above a lamp's floor a phantom trolley squeaks.
 const SQUEAK_HEIGHT: f32 = 0.6;
 /// A lamp hangs this far over its floor.
 const LAMP_HEIGHT: f32 = 3.85;
@@ -65,63 +62,103 @@ pub const FALL_EVERY: RangeInclusive<f32> = 120.0..=300.0;
 /// The seconds between one phantom steel groan and the next, and one phantom pipe clank and the next.
 pub const GROAN_EVERY: RangeInclusive<f32> = 20.0..=60.0;
 pub const CLANK_EVERY: RangeInclusive<f32> = 30.0..=90.0;
-/// The catwalk Zones a phantom groan sounds in, over their lamps.
-const GROAN_ZONES: [ZoneId; 5] = [zones::refinery::RACK_WALK, zones::refinery::TANK_WALK, zones::refinery::PIPE_BRIDGE, zones::refinery::COLUMN_PLATFORM, zones::refinery::TOWER_DECK];
-/// Where a phantom clank sounds off the pipe rack: along the Rack Road's middle, at the height of the rack's runs under the Rack Walk.
-const RACK_CLANK_AT: [f32; 6] = [23.0, 29.0, 35.0, 41.0, 47.0, 53.0];
-const RACK_CLANK_HEIGHT: f32 = 3.0;
-/// The Control House's fans sound this high above its floor, at each end of the room.
+/// How high a phantom clank sounds: at the height of the pipe rack's runs.
+const CLANK_HEIGHT: f32 = 3.0;
+/// A room's fans sound this high above its floor, at each end of it.
 const FAN_HEIGHT: f32 = 2.5;
 const FAN_ENDS: [f32; 2] = [0.25, 0.75];
-/// The Zones a phantom page turn sounds in: the four stack halls and the Reading Room.
-const RUSTLE_ZONES: [ZoneId; 5] = [zones::archive::OLD_STACKS, zones::archive::FOLIO_STACKS, zones::archive::PERIODICAL_STACKS, zones::archive::NEW_STACKS, zones::archive::READING_ROOM];
 /// How high above a floor a phantom page turn sounds, and how high up a fixed stack its creak or fallen book does (a share of its height).
 const RUSTLE_HEIGHT: f32 = 1.4;
 const STACK_HEIGHT_SHARE: f32 = 0.5;
-/// The five Zones below the stacks: the cellar, where the bed plays in place of the tone.
-const CELLAR_ZONES: [ZoneId; 5] = [zones::archive::WELL_STAIR, zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT, zones::archive::STRONG_ROOM, zones::archive::PUMP_ROOM];
 
-/// Whether `zone` is one of the Archive's five cellar Zones.
-pub fn cellar(zone: ZoneId) -> bool {
-    CELLAR_ZONES.contains(&zone)
+/// Where a flat loop plays.
+#[derive(Debug, Clone, Copy)]
+pub enum BedRule {
+    Everywhere,
+    Indoors,
+    Outdoors,
+    /// Only in these Zones.
+    In(&'static [ZoneId]),
+    /// Anywhere but these Zones.
+    NotIn(&'static [ZoneId]),
 }
 
-/// The flat loops `map` keeps under it (see `Ambient`), if it has any: the Sanatorium's room tone and wind, the Archive's tone and bed, the
-/// Refinery's one hum.
-pub fn ambient_cues(map: MapId) -> Option<&'static [Cue]> {
-    match map {
-        MapId::Sanatorium => Some(&[Cue::RoomTone, Cue::FogWind]),
-        MapId::Archive => Some(&[Cue::ArchiveTone, Cue::CellarBed]),
-        MapId::Refinery => Some(&[Cue::RefineryHum]),
-        _ => None,
-    }
+/// A Map's ambient sound: the flat loops under it, and where its other sounds come from.
+/// `Soundscape::SILENT` is a Map without any.
+#[derive(Debug, Clone, Copy)]
+pub struct Soundscape {
+    /// The flat loops, and where each plays. A Map with none has no ambience at all.
+    pub beds: &'static [(Cue, BedRule)],
+    /// A fluorescent hum in each indoor Zone, from one of its lamps.
+    pub hums: bool,
+    /// The Zone whose Machine Props drone while the Power is on, each from its foot.
+    pub boilers: Option<ZoneId>,
+    /// The Zone whose Machine Props are engines that drone while the Power is on, each from its middle.
+    pub engines: Option<ZoneId>,
+    /// The Zone whose Machine Props beep like a heart monitor while the Power is on.
+    pub monitors: Option<ZoneId>,
+    /// The Zone whose Machine Props are pump sets that drone while the Power is on, each from its middle.
+    pub pump_sets: Option<ZoneId>,
+    /// The Zones a phantom trolley squeaks in, under their lamps.
+    pub squeaks: &'static [ZoneId],
+    /// The Zones a phantom page turn sounds in, under their lamps.
+    pub rustles: &'static [ZoneId],
+    /// Whether the fixed stacks creak and drop books.
+    pub stack_creaks: bool,
+    /// The flares that roar, always.
+    pub flares: &'static [Vec3],
+    /// The room whose fans sound, at each end of it, heard only with the eye in it.
+    pub fans: Option<ZoneId>,
+    /// The Zones a phantom steel groan sounds in, over their lamps.
+    pub groans: &'static [ZoneId],
+    /// A pipe run a phantom clank sounds off: along the middle of a Zone, at these z.
+    pub clanks: Option<(ZoneId, &'static [f32])>,
+    /// Where water drips (see `maps::map::archive::flood`).
+    pub drips: &'static [DripPoint],
 }
 
-/// How loud the flat ambience `cue` wants to be with the eye in `zone` of `layout`, from 0 to 1: the Sanatorium's by indoors or out, the
-/// Archive's tone above the cellar and its bed in it, the Refinery's hum everywhere.
+impl Soundscape {
+    pub const SILENT: Soundscape = Soundscape {
+        beds: &[],
+        hums: false,
+        boilers: None,
+        engines: None,
+        monitors: None,
+        pump_sets: None,
+        squeaks: &[],
+        rustles: &[],
+        stack_creaks: false,
+        flares: &[],
+        fans: None,
+        groans: &[],
+        clanks: None,
+        drips: &[],
+    };
+}
+
+/// The flat loops `map` keeps under it (see `Ambient`), if it has any.
+pub fn ambient_cues(map: MapId) -> Option<Vec<Cue>> {
+    let beds = map.layout().sound.beds;
+    (!beds.is_empty()).then(|| beds.iter().map(|&(cue, _)| cue).collect())
+}
+
+/// How loud the flat ambience `cue` wants to be with the eye in `zone` of `layout`, from 0 to 1: as the Map's rule for it says, and
+/// silent on a Map that doesn't play it.
 pub fn zone_target(cue: Cue, layout: &Layout, zone: ZoneId) -> f32 {
-    match cue {
-        Cue::ArchiveTone => (!cellar(zone)).into(),
-        Cue::CellarBed => cellar(zone).into(),
-        Cue::RefineryHum => 1.0,
-        _ => ambience_target(cue, layout.indoor(zone)),
+    let Some(&(_, rule)) = layout.sound.beds.iter().find(|&&(bed, _)| bed == cue) else { return 0.0 };
+    match rule {
+        BedRule::Everywhere => 1.0,
+        BedRule::Indoors => layout.indoor(zone).into(),
+        BedRule::Outdoors => (!layout.indoor(zone)).into(),
+        BedRule::In(zones) => zones.contains(&zone).into(),
+        BedRule::NotIn(zones) => (!zones.contains(&zone)).into(),
     }
 }
 
-/// Whether the drip that has landed at `at` plays for an eye at `eye`: only the `DRIP_VOICES` drip points nearest it do.
-pub fn drip_plays(eye: Vec3, at: Vec3) -> bool {
-    let points: Vec<Vec3> = DRIPS.iter().map(|drip| drip.at).collect();
+/// Whether the drip of `points` that has landed at `at` plays for an eye at `eye`: only the `DRIP_VOICES` drip points nearest it do.
+pub fn drip_plays(points: &[DripPoint], eye: Vec3, at: Vec3) -> bool {
+    let points: Vec<Vec3> = points.iter().map(|drip| drip.at).collect();
     nearest(eye, &points, DRIP_VOICES).into_iter().any(|i| points[i] == at)
-}
-
-/// How loud the flat ambience `cue` wants to be, from 0 to 1, with the eye indoors or out: the room
-/// tone only indoors, the wind only out of doors.
-pub fn ambience_target(cue: Cue, indoors: bool) -> f32 {
-    match cue {
-        Cue::RoomTone if indoors => 1.0,
-        Cue::FogWind if !indoors => 1.0,
-        _ => 0.0,
-    }
 }
 
 /// `level` moved towards `target` by `dt` seconds of a fade that takes `AMBIENCE_FADE_SECS` end to end.
@@ -143,93 +180,80 @@ pub fn lamp_flicker_due(last: Option<f32>, now: f32) -> bool {
     last.is_none_or(|last| now - last >= LAMP_FLICKER_GAP_SECS)
 }
 
-/// Where the Sanatorium's looping sounds come from, found once from its layout.
-#[derive(Debug, Default)]
+/// Where a Map's point sounds come from, found once from its layout.
+#[derive(Default)]
 pub struct Emitters {
     /// One per indoor Zone, from its first lamp.
     pub hums: Vec<(ZoneId, Vec3)>,
-    /// The Boiler House's boilers.
+    /// Boilers and engines, which drone while the Power is on.
     pub boilers: Vec<Vec3>,
-    /// The Treatment Room's electrotherapy machine.
+    /// Heart monitors.
     pub monitors: Vec<Vec3>,
     /// Where a phantom trolley may squeak.
     pub squeaks: Vec<Vec3>,
-    /// Where a phantom page turn may sound: over the stack halls' and the Reading Room's floors.
+    /// Where a phantom page turn may sound.
     pub rustles: Vec<Vec3>,
     /// Where a phantom shelf creak or fallen book may sound: the middles of the fixed stacks.
     pub stacks: Vec<Vec3>,
-    /// The Refinery's flare, where its roar comes from: the tip.
+    /// Flares, where their roar comes from: the tip.
     pub flares: Vec<Vec3>,
-    /// The Refinery's pump sets, where the drone comes from while the Power is on.
+    /// Pump sets, where the drone comes from while the Power is on.
     pub pumps: Vec<Vec3>,
-    /// The Refinery's Control House fans, each with its Zone: heard only with the eye in it.
+    /// Fans, each with its Zone: heard only with the eye in it.
     pub fans: Vec<(ZoneId, Vec3)>,
-    /// Where a phantom steel groan may sound: over the catwalks' lamps.
+    /// Where a phantom steel groan may sound.
     pub groans: Vec<Vec3>,
-    /// Where a phantom pipe clank may sound: off the rack.
+    /// Where a phantom pipe clank may sound.
     pub clanks: Vec<Vec3>,
+    /// The Map they're from, for telling whether the eye is in a fan's Zone.
+    pub layout: Option<&'static Layout>,
 }
 
-/// The emitters of `map`: on the Sanatorium a hum in each indoor Zone, the boilers and the electrotherapy machine (the Machine Props of
-/// the Boiler House and the Treatment Room), and the squeak points; on the Archive its pump engines, and the points a page turn, a
-/// creak or a fallen book may sound from. Every other Map has none.
+/// The emitters of `map`, as its `Soundscape` places them in its layout. A silent Map has none.
 pub fn emitters(map: MapId) -> Emitters {
     let layout = map.layout();
-    match map {
-        MapId::Sanatorium => {
-            let machines = |zone: ZoneId| -> Vec<Vec3> {
-                layout.props.iter().filter(|prop| prop.zone == zone && prop.kind == PropKind::Machine).map(|prop| prop.at).collect()
-            };
-            Emitters {
-                hums: layout
-                    .zone_ids()
-                    .filter(|&zone| layout.indoor(zone))
-                    .filter_map(|zone| layout.lamps.iter().find(|(lamp_zone, _)| *lamp_zone == zone).map(|&(_, at)| (zone, at)))
-                    .collect(),
-                boilers: machines(zones::sanatorium::BOILER_HOUSE),
-                monitors: machines(zones::sanatorium::TREATMENT_ROOM),
-                squeaks: layout
-                    .lamps
-                    .iter()
-                    .filter(|(zone, _)| SQUEAK_ZONES.contains(zone))
-                    .map(|&(_, at)| Vec3::new(at.x, at.y - LAMP_HEIGHT + SQUEAK_HEIGHT, at.z))
-                    .collect(),
-                ..default()
-            }
-        }
-        MapId::Archive => Emitters {
-            boilers: map.pump_engines().collect(),
-            rustles: layout
-                .lamps
-                .iter()
-                .filter(|(zone, _)| RUSTLE_ZONES.contains(zone))
-                .map(|&(zone, at)| Vec3::new(at.x, layout.floor(zone) + RUSTLE_HEIGHT, at.z))
-                .collect(),
-            stacks: layout
-                .props
-                .iter()
-                .filter(|prop| prop.kind == PropKind::Stack)
-                .map(|prop| prop.at + Vec3::Y * prop.size.y * STACK_HEIGHT_SHARE)
-                .collect(),
-            ..default()
-        },
-        MapId::Refinery => {
-            let (low, high) = layout.volume(zones::refinery::CONTROL_HOUSE);
-            let floor = layout.floor(zones::refinery::CONTROL_HOUSE);
-            let (rack_low, rack_high) = layout.volume(zones::refinery::RACK_ROAD);
-            Emitters {
-                flares: vec![crate::maps::map::refinery::sky::FLARE_LIGHT_AT],
-                pumps: map.pump_sets().collect(),
-                fans: FAN_ENDS
-                    .iter()
-                    .map(|&share| (zones::refinery::CONTROL_HOUSE, Vec3::new(low.x + (high.x - low.x) * share, floor + FAN_HEIGHT, (low.z + high.z) / 2.0)))
-                    .collect(),
-                groans: layout.lamps.iter().filter(|(zone, _)| GROAN_ZONES.contains(zone)).map(|&(_, at)| at).collect(),
-                clanks: RACK_CLANK_AT.iter().map(|&z| Vec3::new((rack_low.x + rack_high.x) / 2.0, RACK_CLANK_HEIGHT, z)).collect(),
-                ..default()
-            }
-        }
-        _ => Emitters::default(),
+    let sound = &layout.sound;
+    let machines = |zone: Option<ZoneId>| {
+        layout.props.iter().filter(move |prop| Some(prop.zone) == zone && prop.kind == PropKind::Machine)
+    };
+    let lamps = |zones: &'static [ZoneId]| layout.lamps.iter().filter(move |(zone, _)| zones.contains(zone));
+    Emitters {
+        hums: layout
+            .zone_ids()
+            .filter(|&zone| sound.hums && layout.indoor(zone))
+            .filter_map(|zone| layout.lamps.iter().find(|(lamp_zone, _)| *lamp_zone == zone).map(|&(_, at)| (zone, at)))
+            .collect(),
+        boilers: machines(sound.boilers).map(|prop| prop.at).chain(map.pump_engines()).collect(),
+        monitors: machines(sound.monitors).map(|prop| prop.at).collect(),
+        squeaks: lamps(sound.squeaks).map(|&(_, at)| Vec3::new(at.x, at.y - LAMP_HEIGHT + SQUEAK_HEIGHT, at.z)).collect(),
+        rustles: lamps(sound.rustles).map(|&(zone, at)| Vec3::new(at.x, layout.floor(zone) + RUSTLE_HEIGHT, at.z)).collect(),
+        stacks: layout
+            .props
+            .iter()
+            .filter(|prop| sound.stack_creaks && prop.kind == PropKind::Stack)
+            .map(|prop| prop.at + Vec3::Y * prop.size.y * STACK_HEIGHT_SHARE)
+            .collect(),
+        flares: sound.flares.to_vec(),
+        pumps: map.pump_sets().collect(),
+        fans: sound
+            .fans
+            .into_iter()
+            .flat_map(|zone| {
+                let (low, high) = layout.volume(zone);
+                let floor = layout.floor(zone);
+                FAN_ENDS.map(|share| (zone, Vec3::new(low.x + (high.x - low.x) * share, floor + FAN_HEIGHT, (low.z + high.z) / 2.0)))
+            })
+            .collect(),
+        groans: lamps(sound.groans).map(|&(_, at)| at).collect(),
+        clanks: sound
+            .clanks
+            .into_iter()
+            .flat_map(|(zone, along)| {
+                let (low, high) = layout.volume(zone);
+                along.iter().map(move |&z| Vec3::new((low.x + high.x) / 2.0, CLANK_HEIGHT, z))
+            })
+            .collect(),
+        layout: Some(layout),
     }
 }
 
@@ -244,7 +268,7 @@ pub fn wanted_loops(emitters: &Emitters, eye: Option<Vec3>, power_on: bool) -> V
     }
     wanted.extend(emitters.flares.iter().enumerate().map(|(i, &at)| (Cue::FlareRoar, i, at)));
     if let Some(eye) = eye {
-        wanted.extend(emitters.fans.iter().enumerate().filter(|(_, (zone, _))| MapId::Refinery.layout().has(*zone, eye)).map(|(i, &(_, at))| (Cue::ControlFans, i, at)));
+        wanted.extend(emitters.fans.iter().enumerate().filter(|(_, (zone, _))| emitters.layout.is_some_and(|layout| layout.has(*zone, eye))).map(|(i, &(_, at))| (Cue::ControlFans, i, at)));
     }
     if power_on {
         wanted.extend(emitters.pumps.iter().enumerate().map(|(i, &at)| (Cue::PumpDrone, i, at)));
@@ -293,7 +317,7 @@ pub(super) fn ambience(
     let layout = map.layout();
     // Before the eye has a Zone it is where the Run begins.
     let zone = zones.iter().next().map_or_else(|| layout.start_zone(), |zone| zone.0);
-    for &cue in ambient_cues(map).into_iter().flatten() {
+    for cue in ambient_cues(map).into_iter().flatten() {
         if !playing.iter().any(|(_, ambient, _)| ambient.cue == cue)
             && let Some(sound) = sounds.looping(cue, 0.0)
         {
@@ -420,10 +444,12 @@ pub(super) fn drips(
     mut sounds: ResMut<Sounds>,
     mut landed: MessageReader<DripLanded>,
     eyes: Query<&GlobalTransform, With<PlayerCamera>>,
+    map: Option<Res<MapId>>,
 ) {
+    let points = map.map_or(&[][..], |map| map.layout().sound.drips);
     let eye = eyes.iter().next().map(GlobalTransform::translation);
     for drip in landed.read() {
-        if eye.is_some_and(|eye| drip_plays(eye, drip.at)) {
+        if eye.is_some_and(|eye| drip_plays(points, eye, drip.at)) {
             sounds.play(&mut commands, Cue::Drip, Some(drip.at));
         }
     }
@@ -433,6 +459,15 @@ pub(super) fn drips(
 mod tests {
     use super::super::mix;
     use super::*;
+    use crate::maps::map::archive::flood::DRIPS;
+    use crate::maps::map::zones;
+
+    /// What `cue` wants in a Sanatorium Zone that is indoors, or isn't.
+    fn ambience_target(cue: Cue, indoor: bool) -> f32 {
+        let layout = MapId::Sanatorium.layout();
+        let zone = layout.zone_ids().find(|&zone| layout.indoor(zone) == indoor).expect("the Sanatorium has Zones indoors and out");
+        zone_target(cue, layout, zone)
+    }
 
     fn sanatorium() -> Emitters {
         emitters(MapId::Sanatorium)
@@ -601,8 +636,8 @@ mod tests {
             assert_eq!(zone_target(Cue::ArchiveTone, layout, zone), 1.0, "{zone:?} is a reading or stack Zone");
         }
         // Each Map keeps its own pair, and nothing else keeps any.
-        assert_eq!(ambient_cues(MapId::Archive), Some(&[Cue::ArchiveTone, Cue::CellarBed][..]));
-        assert_eq!(ambient_cues(MapId::Sanatorium), Some(&[Cue::RoomTone, Cue::FogWind][..]));
+        assert_eq!(ambient_cues(MapId::Archive), Some(vec![Cue::ArchiveTone, Cue::CellarBed]));
+        assert_eq!(ambient_cues(MapId::Sanatorium), Some(vec![Cue::RoomTone, Cue::FogWind]));
         assert_eq!(ambient_cues(MapId::Cove), None);
         // The crossfade between them takes the same half second.
         let mut level = 0.0;
@@ -626,14 +661,14 @@ mod tests {
         let mut eyes: Vec<Vec3> = points.iter().map(|&at| at + Vec3::Y * 1.6).collect();
         eyes.extend([Vec3::new(0.0, 2.0, 10.0), Vec3::new(-30.0, 8.0, 2.0), Vec3::new(30.0, 8.0, 30.0), Vec3::new(-12.0, 1.6, 28.0)]);
         for eye in eyes {
-            let playing: Vec<usize> = (0..points.len()).filter(|&i| drip_plays(eye, points[i])).collect();
+            let playing: Vec<usize> = (0..points.len()).filter(|&i| drip_plays(&DRIPS, eye, points[i])).collect();
             assert_eq!(playing.len(), DRIP_VOICES, "eye {eye}: {playing:?}");
             let reach = playing.iter().map(|&i| points[i].distance(eye)).fold(0.0, f32::max);
             assert!((0..points.len()).filter(|i| !playing.contains(i)).all(|i| points[i].distance(eye) >= reach), "eye {eye}: a nearer drip is silent");
         }
         // Standing at the foot of the Well Stair its own drip is heard, and the Pool's far one is not.
         let stair = Vec3::new(-22.5, 1.6, 1.0);
-        assert!(drip_plays(stair, DRIPS[5].at) && !drip_plays(stair, DRIPS[2].at));
+        assert!(drip_plays(&DRIPS, stair, DRIPS[5].at) && !drip_plays(&DRIPS, stair, DRIPS[2].at));
     }
 
     #[test]
@@ -729,7 +764,7 @@ mod tests {
     #[test]
     fn the_refinery_hum_is_flat_under_every_zone() {
         let layout = MapId::Refinery.layout();
-        assert_eq!(ambient_cues(MapId::Refinery), Some(&[Cue::RefineryHum][..]));
+        assert_eq!(ambient_cues(MapId::Refinery), Some(vec![Cue::RefineryHum]));
         assert_eq!(Cue::RefineryHum.spec().mix, super::super::cues::Mix::Flat);
         assert_eq!(Cue::RefineryHum.spec().gain, 0.2);
         for &zone in layout.ids() {

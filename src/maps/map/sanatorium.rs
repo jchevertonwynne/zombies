@@ -108,6 +108,7 @@ pub(super) const SANATORIUM: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: setup::SOUND,
     // In a row across the Hall, between its front doors and Quick Revive.
     seats: [at(-4.5, GROUND, 8.0), at(-1.5, GROUND, 8.0), at(1.5, GROUND, 8.0), at(4.5, GROUND, 8.0)],
     wall_weapons: &WALL_WEAPONS,

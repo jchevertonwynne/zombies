@@ -83,6 +83,7 @@ pub(super) const POLDER: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In a row across the Square's south side, facing the Canal.
     seats: [at(-10.0, GROUND, -32.0), at(-6.5, GROUND, -32.0), at(-3.0, GROUND, -32.0), at(0.5, GROUND, -32.0)],
     wall_weapons: &WALL_WEAPONS,

@@ -99,6 +99,7 @@ pub(super) const REFINERY: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: setup::SOUND,
     // In a row across the Gatehouse, between its south wall's chalk and the weighbridge island.
     seats: [at(-4.5, GROUND, 3.5), at(-1.5, GROUND, 3.5), at(1.5, GROUND, 3.5), at(4.5, GROUND, 3.5)],
     wall_weapons: &WALL_WEAPONS,

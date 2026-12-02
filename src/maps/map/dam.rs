@@ -100,6 +100,7 @@ pub(super) const DAM: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the middle of the Crest Road, in a row facing Quick Revive.
     seats: [at(-4.5, CREST, 25.0), at(-1.5, CREST, 25.0), at(1.5, CREST, 25.0), at(4.5, CREST, 25.0)],
     wall_weapons: &WALL_WEAPONS,

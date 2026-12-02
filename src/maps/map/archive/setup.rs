@@ -17,6 +17,9 @@ use crate::tuning::*;
 use std::f32::consts::FRAC_PI_2;
 use crate::maps::zone::ZoneId;
 
+use crate::audio::ambience::{BedRule, Soundscape};
+use crate::audio::cues::Cue;
+
 use super::zones;
 
 /// Where each Perk Machine stands, against a wall of its Zone, and the way it faces.
@@ -211,4 +214,19 @@ pub(super) const DRESSING: Dressing = Dressing {
     extra_probe: Some(lantern),
     scenery: Some(scenery),
     ..Dressing::PLAIN
+};
+
+/// The five Zones below the stacks: the cellar, where the bed plays in place of the tone.
+pub(crate) const CELLAR_ZONES: &[ZoneId] = &[zones::WELL_STAIR, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM];
+/// The Zones a phantom page turn sounds in: the four stack halls and the Reading Room.
+const STACK_HALLS: &[ZoneId] = &[zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS, zones::READING_ROOM];
+
+/// A tone above and a bed in the cellar, the cellar's drips, the Pump Room's engines, and pages and books that move on their own (#542).
+pub(super) const SOUND: Soundscape = Soundscape {
+    beds: &[(Cue::ArchiveTone, BedRule::NotIn(CELLAR_ZONES)), (Cue::CellarBed, BedRule::In(CELLAR_ZONES))],
+    engines: Some(zones::PUMP_ROOM),
+    rustles: STACK_HALLS,
+    stack_creaks: true,
+    drips: &super::flood::DRIPS,
+    ..Soundscape::SILENT
 };

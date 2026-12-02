@@ -78,6 +78,7 @@ pub(super) const COVE: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // Along the Strand, on the dry sand above the surf, in a row facing Quick Revive.
     seats: [at(-5.5, SHORE, -5.0), at(-2.5, SHORE, -5.0), at(0.5, SHORE, -5.0), at(3.5, SHORE, -5.0)],
     wall_weapons: &WALL_WEAPONS,

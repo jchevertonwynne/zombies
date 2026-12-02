@@ -33,6 +33,7 @@ pub(super) const GREYBOX: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // Seats beside the first, in the Start Room clear of the Box, the Wall Weapons and the Yard
     // Door.
     seats: [PLAYER_START, Vec3::new(-3.0, 0.0, 20.0), Vec3::new(3.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 17.0)],

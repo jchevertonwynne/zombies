@@ -70,6 +70,7 @@ pub(super) const QUARRY: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the Pump House, clear of its Box, its windows and the Door out.
     seats: [at(0.0, 0.0, -26.0), at(-3.0, 0.0, -26.0), at(3.0, 0.0, -26.0), at(0.0, 0.0, -23.0)],
     wall_weapons: &WALL_WEAPONS,

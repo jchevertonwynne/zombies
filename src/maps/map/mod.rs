@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::weapons::arsenal::WeaponId;
 use crate::economy::buy::{Buyable, Offers};
+use crate::audio::ambience::Soundscape;
 use crate::economy::perk::Perk;
 use crate::maps::teleporter::TeleporterPlacement;
 use crate::maps::trap::TrapSpot;
@@ -262,6 +263,8 @@ impl Dressing {
 
 /// What one Map is made of: everything placed in it that the rest of the game reads, as data.
 pub struct Layout {
+    /// Its ambient sound.
+    pub sound: Soundscape,
     /// What its Zones wear, and the touches that are its own.
     pub dressing: Dressing,
     /// The machines and Buyables.
@@ -501,22 +504,21 @@ impl MapId {
         (0..self.layout().windows.len()).map(|i| BarrierId(i as u8))
     }
 
-    /// Where the Map's pump engines run, each the middle of its box: the Archive's Pump Room's two Machines (#541), for `BoilerDrone` (`audio::ambience`)
-    /// to play from. Every other Map has none. Built from the Layout, so every machine has the same.
+    /// Where the Map's engines run, each the middle of its box (see `Soundscape::engines`), for `BoilerDrone` (`audio::ambience`) to play
+    /// from. Built from the Layout, so every machine has the same.
     pub fn pump_engines(self) -> impl Iterator<Item = Vec3> {
-        self.machines_in(MapId::Archive, zones::archive::PUMP_ROOM)
+        self.machine_middles(self.layout().sound.engines)
     }
 
-    /// Where the Refinery's pump sets run, each the middle of its box: the Compressor House's Machines (#574), for the sound ticket's `PumpDrone` to play from
-    /// while the Power is on. Every other Map has none. Built from the Layout, so every machine has the same.
+    /// Where the Map's pump sets run, each the middle of its box (see `Soundscape::pump_sets`), for `PumpDrone` to play from while the
+    /// Power is on.
     pub fn pump_sets(self) -> impl Iterator<Item = Vec3> {
-        self.machines_in(MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE)
+        self.machine_middles(self.layout().sound.pump_sets)
     }
 
-    /// The middles of the Machine Props in `zone` of `of`, if this is that Map.
-    fn machines_in(self, of: MapId, zone: ZoneId) -> impl Iterator<Item = Vec3> {
-        let props = if self == of { self.layout().props } else { &[] };
-        props.iter().filter(move |prop| prop.zone == zone && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
+    /// The middles of the Machine Props in `zone`, if there is one.
+    fn machine_middles(self, zone: Option<ZoneId>) -> impl Iterator<Item = Vec3> {
+        self.layout().props.iter().filter(move |prop| Some(prop.zone) == zone && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
     }
 
     /// The Map's Box Locations, as their places in `Layout::box_locations`; the first is where every

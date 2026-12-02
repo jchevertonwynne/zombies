@@ -6,7 +6,7 @@
 //! stop when it goes, or flat loops that last while their trigger does. The mix rules live in
 //! [`mix`].
 
-mod ambience;
+pub mod ambience;
 pub mod fire;
 pub mod range;
 pub mod cues;

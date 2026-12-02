@@ -13,6 +13,9 @@ use crate::maps::map::textures::Material;
 use crate::maps::map::decals::DecalFamily;
 use crate::maps::zone::ZoneId;
 
+use crate::audio::ambience::{BedRule, Soundscape};
+use crate::audio::cues::Cue;
+
 use super::zones;
 
 /// Where each Perk Machine stands, against a wall of its Zone, and the way it faces.
@@ -126,4 +129,20 @@ pub(super) const DRESSING: Dressing = Dressing {
     grated_fires: &[zones::COLUMN_YARD],
     scenery: Some(scenery),
     ..Dressing::PLAIN
+};
+
+/// The catwalk Zones a phantom groan sounds in.
+const CATWALKS: &[ZoneId] = &[zones::RACK_WALK, zones::TANK_WALK, zones::PIPE_BRIDGE, zones::COLUMN_PLATFORM, zones::TOWER_DECK];
+
+/// One hum under everything, the flare's roar, the Compressor House's pumps, the Control House's fans, and the steel and the pipes
+/// complaining (#575).
+pub(super) const SOUND: Soundscape = Soundscape {
+    beds: &[(Cue::RefineryHum, BedRule::Everywhere)],
+    pump_sets: Some(zones::COMPRESSOR_HOUSE),
+    flares: &[super::sky::FLARE_LIGHT_AT],
+    fans: Some(zones::CONTROL_HOUSE),
+    groans: CATWALKS,
+    // Off the pipe rack, along the Rack Road's middle.
+    clanks: Some((zones::RACK_ROAD, &[23.0, 29.0, 35.0, 41.0, 47.0, 53.0])),
+    ..Soundscape::SILENT
 };

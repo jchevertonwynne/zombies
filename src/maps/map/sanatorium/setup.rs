@@ -13,6 +13,9 @@ use crate::maps::map::textures::Material;
 use crate::maps::map::decals::DecalFamily;
 use crate::maps::zone::ZoneId;
 
+use crate::audio::ambience::{BedRule, Soundscape};
+use crate::audio::cues::Cue;
+
 use super::zones;
 
 /// Where each Perk Machine stands, against a wall of its Zone, and the way it faces.
@@ -132,4 +135,18 @@ pub(super) const DRESSING: Dressing = Dressing {
     bare_trees: true,
     steady_lamps: &[zones::OPERATING_THEATRE],
     ..Dressing::PLAIN
+};
+
+/// The corridors and wards, where a phantom trolley squeaks.
+const WARDS: &[ZoneId] = &[zones::WEST_CORRIDOR, zones::EAST_CORRIDOR, zones::LONG_WARD, zones::ISOLATION_WARD, zones::CHILDRENS_WARD];
+
+/// A room tone indoors and the wind out of doors; strip lights humming, the boilers, the electrotherapy machine and a trolley no one
+/// pushes (#505 section 8).
+pub(super) const SOUND: Soundscape = Soundscape {
+    beds: &[(Cue::RoomTone, BedRule::Indoors), (Cue::FogWind, BedRule::Outdoors)],
+    hums: true,
+    boilers: Some(zones::BOILER_HOUSE),
+    monitors: Some(zones::TREATMENT_ROOM),
+    squeaks: WARDS,
+    ..Soundscape::SILENT
 };
