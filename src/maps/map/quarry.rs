@@ -117,6 +117,7 @@ pub(super) const QUARRY: Layout = Layout {
     bulb_zones: &[],
     plan: (Vec2::new(-36.0, -38.0), Vec2::new(38.0, 44.0)),
     build,
+    file: None,
 };
 
 /// The chalk outlines. The Quarry has all five Wall Weapons, the dearer the higher up.

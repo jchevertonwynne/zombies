@@ -168,7 +168,7 @@ fn zones_touching_or_with_an_opening_between_them_are_joined() {
 /// Steps up to the Raised Floor of `ledge_room`, near its north end.
 fn steps() -> model::Ramp {
     let footprint = Footprint::quad([Vec3::new(9.0, 0.0, 1.0), Vec3::new(9.0, 0.0, 3.0), Vec3::new(6.0, 1.2, 3.0), Vec3::new(6.0, 1.2, 1.0)]);
-    model::Ramp { footprint, steps: true, material: None }
+    model::Ramp { footprint, steps: true, material: None, paint: None }
 }
 
 /// A room with a Raised Floor across its west end, its east side a Ledge.
@@ -222,7 +222,7 @@ fn a_drop_beside_a_door_waits_for_the_door() {
     // south of that a Ledge with nothing built on it.
     let mut west = room(v(0.0, 0.0), v(10.0, 12.0), 0.0);
     west.raised = vec![Footprint::rect(v(6.0, 0.0), v(10.0, 6.0), 1.2)];
-    west.ramps = vec![model::Ramp { footprint: Footprint::quad([Vec3::new(3.0, 0.0, 1.0), Vec3::new(3.0, 0.0, 3.0), Vec3::new(6.0, 1.2, 3.0), Vec3::new(6.0, 1.2, 1.0)]), steps: true, material: None }];
+    west.ramps = vec![model::Ramp { footprint: Footprint::quad([Vec3::new(3.0, 0.0, 1.0), Vec3::new(3.0, 0.0, 3.0), Vec3::new(6.0, 1.2, 3.0), Vec3::new(6.0, 1.2, 1.0)]), steps: true, material: None, paint: None }];
     let mut map = map_of(vec![west, room(v(10.0, 0.0), v(20.0, 12.0), 1.2)]);
     map.walls = vec![Wall { base: [1.2; 2], ..wall(v(10.0, 0.0), v(10.0, 6.0)) }];
     map.doors = vec![model::Door { on: on(0, 3.0), cost: 750, kind: DoorKind::Bought, joins: None }];

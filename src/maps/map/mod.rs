@@ -34,7 +34,9 @@ pub(crate) mod dam;
 pub(crate) mod archive;
 pub(crate) mod refinery;
 mod fitting;
+pub mod file;
 mod garnish;
+#[cfg(test)]
 pub(crate) mod greybox;
 pub(crate) mod polder;
 pub(crate) mod quarry;
@@ -61,8 +63,6 @@ pub(crate) mod zones {
     pub(crate) use super::refinery::zones as refinery;
 }
 
-#[cfg(test)]
-pub use greybox::CONTROL_PLATFORM;
 #[cfg(test)]
 pub use greybox::PLAYER_START;
 
@@ -102,9 +102,9 @@ impl MapId {
         self.layout().blurb
     }
 
-    /// What the Map is made of.
-    pub const fn layout(self) -> &'static Layout {
-        shipped::LAYOUTS[self.0 as usize]
+    /// What the Map is made of. A Map File is read the first time it is asked for.
+    pub fn layout(self) -> &'static Layout {
+        shipped::layout(self.0)
     }
 }
 
@@ -405,6 +405,19 @@ pub struct Layout {
     pub plan: (Vec2, Vec2),
     /// Builds the walls, the Doors and everything else the data above doesn't cover.
     build: fn(&mut Builder),
+    /// The Map File it was loaded from, which says its walls, ground and blocks; `None` for a
+    /// Map still written in Rust.
+    pub file: Option<&'static file::FileMap>,
+}
+
+impl Layout {
+    /// Lays everything of the Map's that its lists don't say: its walls, and what is cut in them.
+    fn lay(&self, b: &mut Builder) {
+        (self.build)(b);
+        if let Some(file) = self.file {
+            file.build(b);
+        }
+    }
 }
 
 /// What a lamp looks like: a glowing bulb, a fluorescent tube in a housing (the Sanatorium's), a
@@ -646,6 +659,24 @@ pub struct PropVariant {
     /// A unit glTF under `assets/` and its size as modelled, if there's a model yet.
     pub model: Option<(&'static str, Vec3)>,
     pub material: textures::Material,
+}
+
+/// The Prop variants a Map File can name, besides a textured box of any material.
+pub(crate) const NAMED_VARIANTS: [(&str, PropVariant); 10] = [
+    ("barrel_01", BARREL_01),
+    ("barrel_03", BARREL_03),
+    ("bookshelf", BOOKSHELF),
+    ("cabinet", CABINET),
+    ("drawer", DRAWER),
+    ("metal_rack", METAL_RACK),
+    ("office_desk", OFFICE_DESK),
+    ("painted_table", PAINTED_TABLE),
+    ("wine_barrel", WINE_BARREL),
+    ("wooden_table", WOODEN_TABLE),
+];
+
+fn named_variant(name: &str) -> Option<PropVariant> {
+    NAMED_VARIANTS.iter().find(|(known, _)| *known == name).map(|&(_, variant)| variant)
 }
 
 const fn boxed(material: textures::Material) -> PropVariant {
@@ -978,6 +1009,11 @@ pub enum PropKind {
     Vehicle,
 }
 
+impl PropKind {
+    /// Every kind, for a Map File to name one.
+    pub const ALL: [PropKind; 26] = [PropKind::Crate, PropKind::Table, PropKind::Bench, PropKind::Counter, PropKind::Altar, PropKind::Pillar, PropKind::Shelf, PropKind::Rubble, PropKind::Sandbags, PropKind::Barrel, PropKind::Machine, PropKind::Tree, PropKind::Headstone, PropKind::Bed, PropKind::Trolley, PropKind::Locker, PropKind::Tub, PropKind::Sign, PropKind::Stack, PropKind::Catalogue, PropKind::Ladder, PropKind::Globe, PropKind::Case, PropKind::Safe, PropKind::Pipe, PropKind::Vehicle];
+}
+
 /// Something standing on a floor, for the Player to weave round or jump onto and for Zombies to
 /// path round. `at` is the middle of its foot, on the floor it stands on; `size` is how wide (x),
 /// tall and deep (z) it is.
@@ -1047,10 +1083,6 @@ impl Plugin for MapPlugin {
         .init_resource::<MapId>()
         .add_systems(OnEnter(GameState::Playing), spawn_map);
     }
-}
-
-const fn v(x: f32, z: f32) -> Vec2 {
-    Vec2::new(x, z)
 }
 
 fn door(a: ZoneId, b: ZoneId, price: u64) -> Gap {
@@ -1123,7 +1155,7 @@ pub fn spawn_map(
         let holes: Vec<Sunken> = layout.sunken.iter().copied().filter(|sunken| sunken.zone == zone).collect();
         b.floor(zone, &holes);
     }
-    (layout.build)(&mut b);
+    layout.lay(&mut b);
 
     // Raised and sunken floors, and the steps and ramps between floors.
     for raised in layout.raised_floors {
@@ -1937,7 +1969,9 @@ pub(crate) mod tests {
             }
             assert!(layout.outdoor.len() < layout.ids().len(), "{map:?} has an indoor Zone");
         }
-        assert_eq!(MapId::Greybox.layout().outdoor, &[zones::greybox::YARD, zones::greybox::BALCONY]);
+        let mut outdoor = MapId::Greybox.layout().outdoor.to_vec();
+        outdoor.sort_unstable();
+        assert_eq!(outdoor, [zones::greybox::BALCONY, zones::greybox::YARD]);
         assert!(MapId::Greybox.layout().roofed);
     }
 

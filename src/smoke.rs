@@ -1,5 +1,5 @@
-//! The release smoke check: `ZOMBIES_SMOKE=1` starts the game as normal, loads one file of each
-//! kind from each asset folder through the game's own asset server, and quits with exit code 0
+//! The release smoke check: `ZOMBIES_SMOKE=1` starts the game as normal, loads the Shipped Map
+//! Files and one file of each kind from each asset folder through the game's own asset server, and quits with exit code 0
 //! once all of them have loaded, or 1 if one is missing, fails or is still loading after
 //! `TIMEOUT_SECS`. The release workflow runs it from the unzipped package, so it proves the
 //! packaged exe starts and finds the `assets/` beside it. It doesn't prove every file is sound: a
@@ -131,6 +131,10 @@ fn finish(exit: &mut MessageWriter<AppExit>, verdict: Result<String, String>) {
 fn start(mut samples: ResMut<Samples>, asset_server: Res<AssetServer>) {
     let root = FileAssetReader::get_base_path().join("assets");
     println!("smoke: build {}, looking for assets in {}", crate::net::protocol::BUILD, root.display());
+    if let Err(why) = crate::maps::map::file::check_shipped() {
+        samples.0 = Err(format!("a Shipped Map can't be played: {why}"));
+        return;
+    }
     samples.0 = match pick_samples(&files_under(&root)) {
         Ok(picked) => Ok(picked.into_iter().map(|file| (file.clone(), asset_server.load_builder().load_untyped(file))).collect()),
         Err(empty) => Err(format!("nothing to load in {}", empty.join(", "))),

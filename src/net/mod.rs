@@ -120,8 +120,18 @@ mod tests {
     /// window than it did on the version before, 23, which is refused.
     #[test]
     fn a_player_on_the_version_before_barriers_were_numbered_per_map_is_refused() {
-        assert_eq!(PROTOCOL, 24);
         let ToPlayer::Refused(why) = join_with(23) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
+    /// The Room now carries the hash of the Map File it plays (#551), which broke the wire format, so
+    /// a game on the version before it, 24, is refused.
+    #[test]
+    fn a_player_on_the_version_before_the_map_hash_is_refused() {
+        assert_eq!(PROTOCOL, 25);
+        let ToPlayer::Refused(why) = join_with(24) else {
             panic!("expected a refusal");
         };
         assert_eq!(why, Refusal::Version);

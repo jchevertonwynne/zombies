@@ -26,6 +26,10 @@ const PIECE_TRIANGLES: u64 = 12;
 /// Zone it is in, as one just under a ceiling is in the foot of the Zone above.
 fn zone_of(map: &MapFile, geometry: &Geometry, lamp: &Lamp) -> Option<ZoneId> {
     let at = Vec3::from(lamp.at);
+    // One that says whose it is.
+    if let Some(zone) = lamp.zone.filter(|&zone| usize::from(zone) < map.zones.len()) {
+        return Some(ZoneId(zone));
+    }
     (0..map.zones.len().min(MAP_MOST_ZONES))
         .map(|i| ZoneId(i as u8))
         .filter_map(|zone| Some((geometry.zones.floor_of(zone, at.xz())?, zone)))

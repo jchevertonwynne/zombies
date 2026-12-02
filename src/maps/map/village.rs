@@ -96,6 +96,7 @@ pub(super) const VILLAGE: Layout = Layout {
     bulb_zones: &[],
     plan: (Vec2::new(-80.0, -30.0), Vec2::new(80.0, 60.0)),
     build,
+    file: None,
 };
 
 /// The chalk outlines: the cheap guns in the Inn, an SMG on the Market and the dearer ones out

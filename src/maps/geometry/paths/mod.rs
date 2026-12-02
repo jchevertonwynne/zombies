@@ -17,7 +17,7 @@ use pathfinding::prelude::{dijkstra, strongly_connected_components};
 use crate::enemies::nav::{Edge, Gate, Node};
 use crate::maps::map::BarrierId;
 use crate::maps::zone::ZoneId;
-use crate::storage::map_file::model::{Footprint, MapFile};
+use crate::storage::map_file::model::{SpawnKind, Footprint, MapFile};
 use crate::tuning::*;
 
 use super::Geometry;
@@ -41,6 +41,11 @@ const INSET: f32 = 0.8;
 const LINK: f32 = 5.6;
 /// The furthest a drop reaches across the ground.
 const DROP_LINK: f32 = 4.0;
+/// How far out from a low Ledge's lip a drop lands: further than a Zombie stops to swing from,
+/// so one after a Player standing there walks off the lip instead of swinging down from it.
+const DROP_OUT: f32 = 1.35;
+/// The least a generated drop carries on past the lip, wherever its two nodes come from.
+const LANDING: f32 = 1.1;
 /// How far a node placed for something (a Door, a window, a stair) looks for others when none
 /// are within `LINK`.
 const FAR_LINK: f32 = 12.0;
@@ -183,7 +188,7 @@ impl<'a> Making<'a> {
         let (from, to) = (self.nodes[high].at, self.nodes[low].at);
         if from.y - to.y > ZOMBIE_STEP_UP
             && flat(from).distance(flat(to)) <= DROP_LINK
-            && self.scene.walk(from, to, Rules { drop: true, ..Rules::walk(CLEAR) })
+            && self.scene.walk(from, to, Rules { drop: true, landing: LANDING, ..Rules::walk(CLEAR) })
         {
             self.join(high, low, Gate::OneWay);
             return true;
@@ -249,17 +254,27 @@ impl<'a> Making<'a> {
             let count = (length / GRID).ceil() as usize;
             for k in 0..count {
                 let share = (k as f32 + 0.5) / count as f32;
-                let lip = a.lerp(b, share);
-                let (top, foot) = (flat(lip) + inward * 0.7, flat(lip) - inward * 0.9);
-                let top = Vec3::new(top.x, lip.y, top.y);
-                let Some(y) = self.scene.floor_under(foot, lip.y) else { continue };
-                let foot = Vec3::new(foot.x, y, foot.y);
-                if self.scene.stands(top, CLEAR) && self.scene.stands(foot, CLEAR) && self.scene.walk(top, foot, Rules { drop: true, ..Rules::walk(CLEAR) }) {
-                    let (top, foot) = (self.node(top), self.node(foot));
-                    self.join(top, foot, Gate::OneWay);
-                }
+                self.drop_over(a.lerp(b, share), inward);
             }
         }
+    }
+
+    /// The drop off the Ledge's lip at `lip`, `inward` being up on top of it, if one can be made
+    /// there. Whether it could.
+    fn drop_over(&mut self, lip: Vec3, inward: Vec2) -> bool {
+        let top = flat(lip) + inward * 0.7;
+        let top = Vec3::new(top.x, lip.y, top.y);
+        let Some(under) = self.scene.floor_under(flat(lip) - inward * 0.9, lip.y) else { return false };
+        // Off a Ledge low enough to swing down from, the drop lands further out.
+        let foot = flat(lip) - inward * if lip.y - under < ZOMBIE_SWING_RISE { DROP_OUT } else { 0.9 };
+        let Some(y) = self.scene.floor_under(foot, lip.y) else { return false };
+        let foot = Vec3::new(foot.x, y, foot.y);
+        let made = self.scene.stands(top, CLEAR) && self.scene.stands(foot, CLEAR) && self.scene.walk(top, foot, Rules { drop: true, landing: LANDING, ..Rules::walk(CLEAR) });
+        if made {
+            let (top, foot) = (self.node(top), self.node(foot));
+            self.join(top, foot, Gate::OneWay);
+        }
+        made
     }
 
     /// Nodes at the foot, the middle and the top of a ramp.
@@ -326,8 +341,16 @@ impl<'a> Making<'a> {
     fn openings(&mut self) {
         for opening in &self.geometry.openings {
             let middle = opening.run.point(opening.cut.middle(), 0.0);
-            if let Some((front, back)) = self.through(middle, opening.run.normal(), opening.cut.bottom, None) {
+            let normal = opening.run.normal();
+            if let Some((front, back)) = self.through(middle, normal, opening.cut.bottom, None) {
                 self.join(front, back, Gate::Open);
+                continue;
+            }
+            // A gap in a Ledge's railing, with no way back up: a drop through it, from whichever
+            // side is the higher.
+            let lip = Vec3::new(middle.x, opening.cut.bottom, middle.y);
+            if !self.drop_over(lip, normal) {
+                self.drop_over(lip, -normal);
             }
         }
     }
@@ -633,23 +656,15 @@ fn floors(map: &MapFile) -> impl Iterator<Item = &Footprint> {
     zones.flat_map(|zone| std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.raised)).chain(map.ground.iter().map(|ground| &ground.footprint))
 }
 
-/// What `generate_over` is given besides the Map File: what a Zombie walks that the file doesn't
-/// describe yet.
-#[derive(Debug, Default)]
-pub struct Extras {
-    /// The spot on the floor under each Vent.
-    pub vents: Vec<Vec3>,
-}
-
 /// `map`'s path-node graph. `geometry` is its own.
 pub fn generate(map: &MapFile, geometry: &Geometry) -> PathGraph {
     let (scene, unsized_props) = Scene::new(map, geometry);
     let problems = unsized_props.into_iter().map(PathProblem::UnsizedProp).collect();
-    generate_over(&scene, map, geometry, &Extras::default(), problems)
+    generate_over(&scene, map, geometry, problems)
 }
 
 /// `map`'s graph over `scene`, which is `Scene::new`'s and whatever more the caller put in it.
-pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, extras: &Extras, mut problems: Vec<PathProblem>) -> PathGraph {
+pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut problems: Vec<PathProblem>) -> PathGraph {
     let covered: f32 = floors(map).flat_map(Footprint::solid_triangles).map(|triangle| ground_area(&triangle.0)).sum();
     if covered > MOST_NODES as f32 * GRID * GRID {
         problems.push(PathProblem::TooBig);
@@ -665,7 +680,8 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, extras: 
     floors(map).for_each(|footprint| making.grid(footprint));
     floors(map).for_each(|footprint| making.ledges(footprint));
     let mut vents = Vec::new();
-    for &at in extras.vents.iter().filter(|at| sensible(at.x) && sensible(at.y) && sensible(at.z)) {
+    let under_vents = map.spawn_points.iter().filter(|spawn| spawn.kind == SpawnKind::Vent).map(|spawn| Vec3::from(spawn.at.at));
+    for at in under_vents.filter(|at| sensible(at.x) && sensible(at.y) && sensible(at.z)) {
         let floor = making.node(at);
         vents.push((floor, at + Vec3::Y * NOVA_VENT_HEIGHT));
     }

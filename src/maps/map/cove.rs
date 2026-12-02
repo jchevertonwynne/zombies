@@ -126,6 +126,7 @@ pub(super) const COVE: Layout = Layout {
     bulb_zones: &[],
     plan: (Vec2::new(-70.0, -24.0), Vec2::new(70.0, 72.0)),
     build,
+    file: None,
 };
 
 /// The Infills, one to three in each of the eight roofed or walled-in rooms, so no two share a

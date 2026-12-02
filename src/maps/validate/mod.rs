@@ -13,12 +13,11 @@
 //! Shipped one. So listing Maps (`load::load_all`) doesn't run it; whatever is about to play or
 //! share a Map calls [`LoadedMap::validate`].
 //!
-//! No Run plays a Map File yet; the ports (#551 on) and the editor (#563) call this.
 
 use std::path::Path;
 
 use crate::maps::geometry::Geometry;
-use crate::maps::geometry::paths::{self, PathProblem, Scene};
+use crate::maps::geometry::paths::{self, PathGraph, PathProblem, Scene};
 use crate::storage::map_file::load::{LoadedMap, MapSource};
 use crate::storage::map_file::model::{Machine, Machines, MapFile};
 use crate::tuning::*;
@@ -40,23 +39,29 @@ pub use report::{Cap, Check, Finding, MachineList, Place, Report, Severity};
 
 /// Validates `map`, which came from `source` and has its assets in `dir/assets`.
 pub fn validate(map: &MapFile, source: MapSource, dir: &Path) -> Report {
+    inspect(map, source, dir).0
+}
+
+/// `validate`, and the geometry and path-node graph it built to judge by, for whatever goes on to
+/// play the Map. There is none past the last number a Zone can have.
+pub fn inspect(map: &MapFile, source: MapSource, dir: &Path) -> (Report, Option<(Geometry, PathGraph)>) {
     let mut report = Report::default();
     data::check(map, source, &mut report);
     let models = assets::check(map, dir, &mut report);
     // Past the last number a Zone can have, nothing built from the file would mean anything.
     if map.zones.len() > MAP_MOST_ZONES {
-        return report;
+        return (report, None);
     }
     let geometry = Geometry::new(map);
     let (scene, unsized_props) = Scene::new(map, &geometry);
     let problems = unsized_props.into_iter().map(PathProblem::UnsizedProp).collect();
-    let graph = paths::generate_over(&scene, map, &geometry, &Default::default(), problems);
+    let graph = paths::generate_over(&scene, map, &geometry, problems);
     built::check(map, &geometry, &scene, &graph, &mut report);
     if !graph.problems.contains(&PathProblem::TooBig) {
         reach::check(map, &geometry, &scene, &graph, &mut report);
     }
     budget::check(map, &geometry, &scene, &graph, &models, &mut report);
-    report
+    (report, Some((geometry, graph)))
 }
 
 /// Every placed machine, with its list and its place in it.

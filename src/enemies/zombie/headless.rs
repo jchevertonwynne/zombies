@@ -1127,8 +1127,9 @@ fn a_zombie_never_skips_a_waypoint_through_a_wall_or_onto_another_floor() {
 
 #[test]
 fn a_zombie_rounds_the_corners_of_the_greybox_without_more_turning_than_before() {
-    // Total turning over half-second strides before this change.
-    let before = [3.21, 3.73, 1.40];
+    // Total turning over half-second strides along the graph generated from the Greybox's Map
+    // File (#551). On the graph drawn by hand before it these were 3.21, 3.73 and 1.40 rad.
+    let before = [2.67, 1.84, 1.83];
     // A Zombie's sideways offset is seeded from its entity, so anything that spawns more of the
     // Map before it (a textured stair tread, a decal) shifts the path a little. Allow for that,
     // while still catching a Zombie that zig-zags more than it used to.

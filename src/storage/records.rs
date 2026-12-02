@@ -24,6 +24,7 @@ use crate::players::player::{LocalPlayer, Player, PlayerName, Seat, SpawnPlayers
 use crate::state::RunType;
 use crate::economy::points::Points;
 use crate::run::round::Round;
+use crate::storage::map_file::load::MapSource;
 use crate::storage::map_file::model::LineageEntry;
 use crate::storage::map_file::{MapFile, MapHash, load};
 use crate::storage::save::{self, SaveFile};
@@ -99,14 +100,17 @@ pub struct RunMap {
 }
 
 impl RunMap {
-    /// A Run on one of the Maps built into the game.
+    /// A Run on `map`: against its file's key and hash if it is a Map File, or its built-in key.
     pub fn of(map: MapId) -> Self {
-        Self { key: MapKey::shipped(map), name: map.name().to_string(), hash: None, shipped: true }
+        match map.layout().file {
+            // Only a file that came with the game is a version of a Shipped Map.
+            Some(file) => Self::from_file(&file.map, file.hash, if file.source == MapSource::Shipped { std::slice::from_ref(&file.hash) } else { &[] }),
+            None => Self { key: MapKey::shipped(map), name: map.name().to_string(), hash: None, shipped: true },
+        }
     }
 
     /// A Run on a Map File with this `hash`. It's shipped only if that is the hash of one of the
     /// `shipped` Maps this build loaded: the id alone doesn't say, as a Fork or an edit keeps it.
-    #[allow(dead_code, reason = "no Run is played from a Map File yet; the Shipped Map ports are the first")]
     pub fn from_file(map: &MapFile, hash: MapHash, shipped: &[MapHash]) -> Self {
         Self { key: MapKey::of(map), name: map.name.clone(), hash: Some(hash), shipped: shipped.contains(&hash) }
     }
@@ -700,8 +704,7 @@ fn load_records(mut commands: Commands, dir: Res<SaveDir>) {
     commands.insert_resource(file);
 }
 
-/// Notes the Map the Run starting is on. Until Maps are loaded from files it is one built into the
-/// game, so a Shipped one.
+/// Notes the Map the Run starting is on.
 fn set_run_map(map: Res<MapId>, mut run: ResMut<RunMap>) {
     *run = RunMap::of(*map);
 }

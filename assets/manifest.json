@@ -3367,6 +3367,13 @@
       "licence": "CC0 (Poly Haven sets, recoloured and cropped; the camo is made in this repo)",
       "fetched": "2026-11-20",
       "notes": "1K atlas of the gun finishes, gloves and sleeves, plus the shared purple camo; layout in src/weapons/atlas.rs"
+    },
+    {
+      "path": "maps/greybox",
+      "name": "The Greybox's Map File",
+      "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
     }
   ]
 }

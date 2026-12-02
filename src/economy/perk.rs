@@ -342,7 +342,7 @@ fn spawn_machines(
     mut materials: ResMut<Assets<StandardMaterial>>,
     map: Res<MapId>,
 ) {
-    let body = Cuboid::new(1.2, 2.2, 0.9);
+    let body = Cuboid::from_size(PERK_MACHINE_SIZE);
     let sign = Cuboid::new(1.0, 0.4, 0.05);
     for &(perk, at, facing) in map.layout().machines.perk_machines {
         let centre = at + Vec3::Y * body.half_size.y;

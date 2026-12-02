@@ -1515,7 +1515,7 @@ fn chase(
 
         let to_player = horizontal(target_feet - feet);
         // Same floor only: a Zombie under the Balcony never stops to swing at the Player on it.
-        let reach_distance = if rise.abs() < 1.5 { to_player.length() } else { f32::INFINITY };
+        let reach_distance = if rise.abs() < ZOMBIE_SWING_RISE { to_player.length() } else { f32::INFINITY };
         let head = heading(reach_distance, zombie.attack_stats().0, zombie.wind_up.is_some(), last_stand);
         let mut heading = horizontal(goal - feet).normalize_or_zero();
         let neighbours = positions.iter().filter(|(other, _)| *other != entity).map(|(_, at)| *at);

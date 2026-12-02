@@ -143,6 +143,7 @@ pub(super) const POLDER: Layout = Layout {
     outside: Some(super::Outside { floor: super::textures::Material::CobblestoneFloor06, wall: super::textures::Material::DarkBrickWall }),
     plan: (Vec2::new(-80.0, -56.0), Vec2::new(80.0, 66.0)),
     build,
+    file: None,
 };
 
 /// A Swing Bridge's deck: 13 x 3.5 m, 0.4 thick, its top at quay level.

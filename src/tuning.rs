@@ -1238,6 +1238,8 @@ pub const ZOMBIE_SIDE_OFFSET: f32 = 0.7;
 /// or the sandbags is swiped from beside it, and far less than the Balcony's 4 m, which is a
 /// separate floor reached by the ramp.
 pub const ZOMBIE_DIRECT_MAX_RISE: f32 = 1.2;
+/// A Zombie closer than this in height to its Player, in reach across the floor, stops to swing.
+pub const ZOMBIE_SWING_RISE: f32 = 1.5;
 /// The most the floor may rise between two samples a Zombie's straight walk is checked at: about
 /// a step, which a ramp or a flight of steps never beats. More is a Ledge, a crate or a table it
 /// would only push against, so it takes the path nodes round instead. A drop is always fine.
@@ -1658,20 +1660,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors
-pub const DOOR_PRICE_START_WEST: u64 = 750;
-pub const DOOR_PRICE_START_EAST: u64 = 750;
-pub const DOOR_PRICE_WEST_DINING: u64 = 1000;
-pub const DOOR_PRICE_EAST_POWER: u64 = 1000;
-pub const DOOR_PRICE_DINING_POWER: u64 = 1250;
-pub const DOOR_PRICE_START_YARD: u64 = 1000;
-pub const DOOR_PRICE_YARD_DINING: u64 = 1250;
-/// The south wing: into the Passage and the Tunnel from the rooms above, and through the
-/// Storeroom between the Workshop and the Generator Room.
-pub const DOOR_PRICE_DINING_PASSAGE: u64 = 1000;
-pub const DOOR_PRICE_POWER_TUNNEL: u64 = 1000;
-pub const DOOR_PRICE_WORKSHOP_STOREROOM: u64 = 1250;
-pub const DOOR_PRICE_STOREROOM_GENERATOR: u64 = 1250;
+// Doors. The Greybox's prices are in its Map File.
 /// The Quarry's Doors, dearer the higher the climb: out of the Pump House, up the ramp to the
 /// Rail Yard, into the Crusher Shed, up the steps to the Winding House, through to the Offices,
 /// and out to the Headframe.
@@ -2025,6 +2014,13 @@ pub const TRAP_RUN_SECS: f32 = 40.0;
 /// After running, how long until the Trap can be bought again.
 pub const TRAP_COOLDOWN_SECS: f32 = 60.0;
 /// A Trap's volume across its doorway: width along the wall, height, depth through the doorway.
+/// How big the machines that stand on a floor are: what they block, and what a Zombie's path
+/// goes round.
+pub const PERK_MACHINE_SIZE: Vec3 = Vec3::new(1.2, 2.2, 0.9);
+pub const PACK_A_PUNCH_SIZE: Vec3 = Vec3::new(1.6, 1.6, 0.9);
+pub const MYSTERY_BOX_SIZE: Vec3 = Vec3::new(1.6, 0.8, 0.9);
+pub const MAINFRAME_SIZE: Vec3 = Vec3::new(1.4, 2.0, 0.8);
+
 pub const TRAP_SIZE: Vec3 = Vec3::new(2.4, 3.0, 2.5);
 /// A Zombie touching a running Trap dies after a random delay up to this.
 pub const TRAP_KILL_DELAY_MAX_SECS: f32 = 1.25;

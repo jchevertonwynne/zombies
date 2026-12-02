@@ -139,6 +139,7 @@ pub(super) const ARCHIVE: Layout = Layout {
     bulb_zones: &[zones::WELL_STAIR, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM],
     plan: (Vec2::new(-36.0, 0.0), Vec2::new(36.0, 36.0)),
     build,
+    file: None,
 };
 
 /// The Well Stair's archway into the Flooded Cellar never closes.

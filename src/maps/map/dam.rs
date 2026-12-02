@@ -150,6 +150,7 @@ pub(super) const DAM: Layout = Layout {
     bulb_zones: &[],
     plan: (Vec2::new(-52.0, -68.0), Vec2::new(52.0, 36.0)),
     build,
+    file: None,
 };
 
 /// The chalk outlines: the cheap guns on the Crest Road either side of Quick Revive, an SMG and a

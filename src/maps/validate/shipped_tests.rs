@@ -41,12 +41,16 @@ fn mount_on(walls: &[Option<Run>], centre: Vec3, facing: Vec2) -> Option<Mount> 
 /// the wall chalk that is on none of its Walls.
 fn whole(map: MapId) -> (MapFile, Vec<String>) {
     let layout = map.layout();
+    // A Map that is a file already is checked as it is.
+    if let Some(file) = layout.file {
+        return (file.map.clone(), Vec::new());
+    }
     let mut file = converted(map);
     file.creator = SHIPPED_CREATOR.into();
     file.id = shipped_key(map.name()).expect("a Shipped Map").id;
     file.seats = layout.seats.iter().map(|at| Placement { at: at.to_array(), yaw: 0.0 }).collect();
     let spawns = layout.risers.iter().chain(layout.wading).chain(layout.hellhound_spawns).chain(layout.special_spawns);
-    file.spawn_points = spawns.map(|&(zone, at)| SpawnPoint { at: Placement { at: at.to_array(), yaw: 0.0 }, zone: zone.0 }).collect();
+    file.spawn_points.extend(spawns.map(|&(zone, at)| SpawnPoint { at: Placement { at: at.to_array(), yaw: 0.0 }, zone: zone.0, kind: Default::default() }));
     // The range `spawn_map` gives each.
     file.lamps = layout.lamps.iter().map(|&(zone, at)| Lamp { at: at.to_array(), range: if layout.indoor(zone) { 25.0 } else { 14.0 }, ..default() }).collect();
 

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::storage::map_file::model::{Footprint, MapFile, Prop, Zone};
+use crate::storage::map_file::model::{Block, Footprint, Machine, MapFile, Prop, Zone};
 use crate::tuning::*;
 
 use super::super::footprint::{Triangle, flat, sensible};
@@ -24,6 +24,8 @@ const BODY: f32 = 2.0 * ZOMBIE_RADIUS + ZOMBIE_CAPSULE_LENGTH;
 const STRIDE: f32 = 0.15;
 /// How far either side of a walk the floor has to carry on, so no walk skirts a hole.
 const SHOULDER: f32 = 0.3;
+/// How far past a lip a body has to be to fall off it rather than rest on it.
+const CLEAR_OF_LIP: f32 = ZOMBIE_RADIUS + 0.15;
 /// The furthest a Zombie is led to drop.
 pub const MOST_DROP: f32 = 6.0;
 /// How thick a floor's slab is, as `spawn` builds it.
@@ -157,13 +159,16 @@ pub struct Rules {
     pub clear: f32,
     /// Whether the floor may fall by more than a step, once.
     pub drop: bool,
+    /// How far past a drop's Ledge the walk has to carry on, if the Ledge is low enough to be
+    /// swung down from. Off a higher one it has only to carry a body clear of the lip.
+    pub landing: f32,
     /// The Door taken to be open.
     pub door: Option<usize>,
 }
 
 impl Rules {
     pub fn walk(clear: f32) -> Self {
-        Self { clear, drop: false, door: None }
+        Self { clear, drop: false, landing: 0.0, door: None }
     }
 }
 
@@ -235,17 +240,45 @@ impl Scene {
         }
         let Some(size) = prop.size else { return false };
         let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
-        let size = Vec3::from(size) * scale;
-        let at = Vec3::from(prop.at.at);
-        if ![at.x, at.y, at.z, size.x, size.y, size.z, prop.at.yaw].into_iter().all(sensible) || size.min_element() <= 0.0 {
-            return true;
+        self.standing(Vec3::from(prop.at.at), Vec3::from(size) * scale, prop.at.yaw);
+        true
+    }
+
+    /// A box standing on `at`, `size` before it is turned by `yaw`.
+    fn standing(&mut self, at: Vec3, size: Vec3, yaw: f32) {
+        if ![at.x, at.y, at.z, size.x, size.y, size.z, yaw].into_iter().all(sensible) || size.min_element() <= 0.0 {
+            return;
         }
         // `libm`, so every machine turns it alike.
-        let (sin, cos) = libm::sincosf(prop.at.yaw);
+        let (sin, cos) = libm::sincosf(yaw);
         let (x, z) = (Vec2::new(cos, -sin) * size.x / 2.0, Vec2::new(sin, cos) * size.z / 2.0);
         let middle = flat(at);
         self.solid(Solid::new(vec![middle - x - z, middle + x - z, middle + x + z, middle - x + z], Level::flat(at.y), Level::flat(at.y + size.y)));
-        true
+    }
+
+    /// A block laid by hand: solid, and its top walked as anything solid is.
+    fn block(&mut self, block: &Block) {
+        let (at, size) = (Vec3::from(block.at), Vec3::from(block.size));
+        if ![at.x, at.y, at.z, size.x, size.y, size.z].into_iter().all(sensible) || size.min_element() <= 0.0 {
+            return;
+        }
+        let (half, middle) = (Vec2::new(size.x, size.z) / 2.0, flat(at));
+        self.floor(&Footprint::rect(middle - half, middle + half, at.y + size.y / 2.0));
+        self.standing(at - Vec3::Y * size.y / 2.0, size, 0.0);
+    }
+
+    /// The machines that stand on the floor, which a Zombie walks round.
+    fn machines(&mut self, map: &MapFile) {
+        let machines = &map.machines;
+        let lists: [(&[Machine], Vec3); 3] = [(&machines.perk_machines, PERK_MACHINE_SIZE), (&machines.pack_a_punch, PACK_A_PUNCH_SIZE), (&machines.box_locations, MYSTERY_BOX_SIZE)];
+        for (list, size) in lists {
+            for machine in list {
+                self.standing(Vec3::from(machine.at.at), size, machine.at.yaw);
+            }
+        }
+        if let Some(mainframe) = &machines.mainframe {
+            self.standing(Vec3::from(mainframe.at.at), MAINFRAME_SIZE, mainframe.at.yaw);
+        }
     }
 
     /// The scene of `map`, whose geometry is `geometry`, and the Props that couldn't be put in it.
@@ -267,6 +300,10 @@ impl Scene {
                 scene.floor(&Footprint::quad([a, b, c, d]));
             }
         }
+        for block in &map.blocks {
+            scene.block(block);
+        }
+        scene.machines(map);
         for (i, door) in geometry.doors.iter().enumerate() {
             let cut = &door.cut;
             let slab = Piece { start: cut.start, end: cut.end, bottom: [cut.bottom; 2], top: [cut.head; 2] };
@@ -350,10 +387,13 @@ impl Scene {
         })
     }
 
-    /// Whether a body can stand at `at`, `clear` from anything solid.
+    /// Whether a body can stand at `at`, `clear` from anything solid. Not under a floor less than
+    /// a step above, such as the foot of a ramp laid over the floor it climbs from: a body there
+    /// is stood on the upper one.
     pub fn stands(&self, at: Vec3, clear: f32) -> bool {
         let p = flat(at);
-        self.floor_below(p, at.y + 0.05).is_some_and(|(height, floor)| height >= at.y - 0.05 && self.room(p, at.y + ZOMBIE_STEP_UP + 0.02, at.y + BODY, clear, floor.grade, None))
+        self.floor_below(p, at.y + ZOMBIE_STEP_UP)
+            .is_some_and(|(height, floor)| (height - at.y).abs() <= 0.05 && self.room(p, at.y + ZOMBIE_STEP_UP + 0.02, at.y + BODY, clear, floor.grade, None))
     }
 
     /// Whether the straight walk from `from` to `to` (feet) can be made.
@@ -397,7 +437,11 @@ impl Scene {
                 }
             }
         }
-        (height - to.y).abs() <= 0.2 && (!rules.drop || fall.is_some())
+        let carried = |(at, from): (f32, f32)| {
+            let past = if from - height < ZOMBIE_SWING_RISE { rules.landing } else { rules.landing.min(CLEAR_OF_LIP) };
+            length - at >= past
+        };
+        (height - to.y).abs() <= 0.2 && (!rules.drop || fall.is_some_and(carried))
     }
 
     /// Whether the walk between `a` and `b` can be made both ways.

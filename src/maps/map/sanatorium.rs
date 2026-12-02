@@ -158,6 +158,7 @@ pub(super) const SANATORIUM: Layout = Layout {
     outside: Some(super::Outside { floor: super::textures::Material::GrassGround, wall: super::textures::Material::WornMossyPlasterwall }),
     plan: (Vec2::new(-72.0, -30.0), Vec2::new(72.0, 66.0)),
     build,
+    file: None,
 };
 
 /// Each Wing's two Zones meet at an archway that never closes.

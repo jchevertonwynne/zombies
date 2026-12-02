@@ -224,6 +224,71 @@ fn a_client_buys_a_door_and_every_machine_sees_it_open() {
     assert_eq!(run.seen(2).bought, 0);
 }
 
+/// A two-Player Run on the Greybox as far as the Power, each machine having built it from the Map
+/// File for itself: they number its Doors, windows and path nodes alike, the client buys its way
+/// from the Start Room round to the Power Room, its Planks are torn for both, it throws the Power
+/// Switch and then buys a Perk and a Wall Weapon.
+#[test]
+fn a_two_player_run_on_the_greybox_gets_through_the_power() {
+    use crate::enemies::nav::NavGraph;
+    use crate::maps::map::{BarrierId, MapId, zones::greybox};
+    use crate::maps::power::{Power, PowerSwitch};
+    use crate::maps::barrier::Barriers;
+    use crate::economy::perk::{Perk, PerkMachine, Perks};
+    use crate::weapons::wall_weapon::WallWeapon;
+
+    let mut run = Run::with(1, &|app| {
+        app.add_message::<crate::audio::PlayCue>().insert_resource(crate::state::RunType::Coop).add_plugins(crate::economy::perk::PerkPlugin);
+    });
+    run.give_points(1, 20_000);
+    let built: Vec<(Vec<u16>, usize, usize)> = (0..2)
+        .map(|on| {
+            let world = run.world(on);
+            let mut doors: Vec<u16> = world.query::<(&NetId, &Door)>().iter(world).map(|(id, _)| id.0).collect();
+            doors.sort_unstable();
+            let graph = NavGraph::new(*world.resource::<MapId>());
+            (doors, graph.nodes.len(), graph.edges.len())
+        })
+        .collect();
+    assert_eq!(built[0], built[1], "both games build the file alike");
+    assert_eq!(built[0].0.len(), 12);
+
+    for (a, b) in [(greybox::START_ROOM, greybox::WEST_HALL), (greybox::WEST_HALL, greybox::DINING_ROOM), (greybox::DINING_ROOM, greybox::POWER_ROOM)] {
+        let door = run.find::<Door>(1, |door| door.route().is_some_and(|joins| joins == (a, b) || joins == (b, a)));
+        let id = *run.world(1).get::<NetId>(door).unwrap();
+        run.use_buyable(1, door, false);
+        run.step(20);
+        for on in 0..2 {
+            let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+            assert!(run.world(on).get::<Door>(door).unwrap().open, "game {on} still has the Door shut");
+        }
+    }
+
+    // A window of the Start Room.
+    run.world(0).resource_mut::<Barriers>().tear(BarrierId(0));
+    run.step(10);
+    assert_eq!(run.world(1).resource::<Barriers>().planks(BarrierId(0)), BARRIER_PLANKS - 1);
+
+    let switch = run.find::<PowerSwitch>(1, |_| true);
+    run.use_buyable(1, switch, false);
+    run.step((POWER_SWITCH_FLIP_SECS * FIXED_HZ as f32) as u32 + 40);
+    for on in 0..2 {
+        assert!(run.world(on).resource::<Power>().is_on(), "game {on} didn't see the Power go on");
+    }
+
+    let machine = run.find::<PerkMachine>(1, |machine| machine.perk == Perk::Juggernog);
+    run.use_buyable(1, machine, false);
+    run.step(FIXED_HZ * 6);
+    let player = run.player(0, 1);
+    assert!(run.world(0).get::<Perks>(player).unwrap().has(Perk::Juggernog), "the Host gave the client the Perk");
+    let chalk = run.find::<WallWeapon>(1, |wall| wall.0 == WeaponId::M14);
+    let before = run.balance(1);
+    run.use_buyable(1, chalk, false);
+    run.step(20);
+    assert!(run.balance(1) < before, "the Host sold the client the M14");
+    assert!(run.world(0).get::<Loadout>(player).unwrap().weapons().any(|copy| copy.id == WeaponId::M14));
+}
+
 /// Every peer builds the Sanatorium from the same `Layout`: a client buys one of its Doors, and the
 /// Power Switch (in the Boiler House) is thrown, and both reach the Host and the other client alike,
 /// each of whom has the same Doors by `NetId`.

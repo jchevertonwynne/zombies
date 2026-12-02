@@ -26,7 +26,7 @@ pub type Seat = u8;
 
 /// What version of the wire format this game speaks. The Host refuses a Player on
 /// another, and it is raised whenever the format changes (along with the ALPN).
-pub const PROTOCOL: u32 = 24;
+pub const PROTOCOL: u32 = 25;
 
 /// The build this game is, set when it is compiled: CI puts the release (the git tag without
 /// its `v`, so `v0.3.0` is `0.3.0`) in `ZOMBIES_BUILD`, and a build without it is `dev`. The
@@ -62,6 +62,9 @@ pub enum Refusal {
     /// The Host is on another build (what it says it is), though a Player on it would speak the
     /// same wire.
     Build(String),
+    /// The Player's copy of the Host's Map, named here, isn't the Host's version of it. Found
+    /// by the Player's own game.
+    Map(String),
     /// Every Seat in the Room is taken.
     Full,
     /// The Room has a password and it wasn't the one given.
@@ -78,6 +81,7 @@ impl Refusal {
         match self {
             Refusal::Version => "Host is on a different version".into(),
             Refusal::Build(host) => format!("Host is on {host}, you are on {BUILD}, run update"),
+            Refusal::Map(name) => format!("Your {name} differs from the Host's, run update"),
             Refusal::Full => "Room is full".into(),
             Refusal::WrongPassword => "Wrong password".into(),
             Refusal::Started => "Run already started".into(),
@@ -113,6 +117,9 @@ pub struct RoomView {
     pub code: String,
     pub mode: Mode,
     pub map: MapId,
+    /// The Host's `map_hash` of it: a Player whose own differs would number its Zones, windows
+    /// and path nodes otherwise.
+    pub map_hash: Option<[u8; 32]>,
     /// The Host's Degrees, one per Condition in `Condition::ALL` order. Every machine's Run
     /// takes these, not its own save's.
     pub heat: [u8; 8],
@@ -122,6 +129,12 @@ pub struct RoomView {
     pub locked: bool,
     /// Who sits in each Seat, the Host's first.
     pub seats: [Option<SeatView>; ROOM_SEATS],
+}
+
+/// The hash of the Map File `map` is played from on this machine; `None` for a Map built into the
+/// game, which the build says already.
+pub fn map_hash(map: MapId) -> Option<[u8; 32]> {
+    map.layout().file.map(|file| *file.hash.as_bytes())
 }
 
 impl RoomView {
