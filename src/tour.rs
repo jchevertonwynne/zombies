@@ -47,10 +47,8 @@ const fn view(name: &'static str, feet: (f32, f32, f32), at: (f32, f32), pitch: 
 
 /// The views of the Shipped Map File whose Map id is `map`; a Map of a Player's own has none.
 pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
-    match crate::storage::records::shipped_key("Greybox") {
-        Some(key) if key.id == map => GREYBOX,
-        _ => &[],
-    }
+    let shipped = [("Greybox", GREYBOX), ("Dam", DAM)];
+    shipped.into_iter().find(|(name, _)| crate::storage::records::shipped_key(name).is_some_and(|key| key.id == map)).map_or(&[], |(_, views)| views)
 }
 
 const GREYBOX: &[View] = &[

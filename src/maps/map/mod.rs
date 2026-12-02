@@ -27,6 +27,8 @@ use crate::weapons::wall_weapon::{WallWeapon, priced_for, wall_price};
 use crate::maps::zone::{ZoneDef, ZoneId};
 
 mod build;
+#[cfg(test)]
+mod dam_port;
 pub(crate) mod cove;
 pub(crate) mod door_look;
 pub mod decals;
