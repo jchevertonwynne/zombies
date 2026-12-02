@@ -50,6 +50,8 @@ pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
     let of = |name| crate::storage::records::shipped_key(name).is_some_and(|key| key.id == map);
     if of("Greybox") {
         GREYBOX
+    } else if of("Quarry") {
+        QUARRY
     } else if of("Village") {
         VILLAGE
     } else {

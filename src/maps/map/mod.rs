@@ -41,6 +41,8 @@ mod garnish;
 pub(crate) mod greybox;
 pub(crate) mod polder;
 pub(crate) mod quarry;
+#[cfg(test)]
+mod quarry_port;
 pub(crate) mod sanatorium;
 pub mod textures;
 #[cfg(test)]

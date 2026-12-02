@@ -57,6 +57,10 @@ pub struct MapFile {
     /// Solid boxes laid by hand: decks, parapets, posts, a roof. Their tops can be walked.
     #[serde(default)]
     pub blocks: Vec<Block>,
+    /// Unseen boxes that stop Players only, as a window's opening does: Zombies, bullets and
+    /// path-node generation take no notice of them.
+    #[serde(default)]
+    pub player_walls: Vec<PlayerWall>,
     #[serde(default)]
     pub windows: Vec<Window>,
     #[serde(default)]
@@ -119,6 +123,7 @@ impl MapFile {
             ambient: Ambient::default(),
             mechanics: Mechanics::default(),
             blocks: Vec::new(),
+            player_walls: Vec::new(),
             plan: None,
         }
     }
@@ -273,6 +278,15 @@ pub struct Block {
     pub paint: Rgb,
     #[serde(default)]
     pub material: Option<String>,
+}
+
+/// An unseen box that stops Players only.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct PlayerWall {
+    /// Its middle.
+    pub at: Xyz,
+    /// Its width (x), height and depth (z).
+    pub size: Xyz,
 }
 
 impl Zone {
