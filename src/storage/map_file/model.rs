@@ -285,7 +285,8 @@ pub struct OnWall {
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct Window {
     pub on: OnWall,
-    /// The Riser outside it; a window without one fails validation.
+    /// The Riser outside it, where its Zombies come up; `None` takes the default one. One with
+    /// no floor to come up on fails validation.
     #[serde(default)]
     pub riser: Option<Footprint>,
     #[serde(default)]

@@ -343,6 +343,17 @@ fn a_wall_weapon_hangs_on_the_face_it_is_mounted_on() {
 }
 
 #[test]
+fn a_mount_high_on_a_tall_wall_hangs_in_the_zone_at_its_height() {
+    // Two rooms one over the other, and one Wall climbing past both from the lower floor.
+    let mut map = map_of(vec![room(v(0.0, 0.0), v(10.0, 8.0), 0.0, 4.0), room(v(0.0, 0.0), v(10.0, 8.0), 4.0, 8.0)]);
+    map.walls = vec![Wall { height: 8.0, ..wall(v(10.0, 0.0), v(0.0, 0.0)) }];
+    let mount = |height| model::Machine { mount: Some(Mount { on: on(0, 5.0), back: false, height: Some(height) }), ..default() };
+    map.machines.wall_weapons = vec![mount(1.5), mount(5.5)];
+    let geometry = Geometry::new(&map);
+    assert_eq!(geometry.wall_weapons.iter().map(|hung| hung.zone).collect::<Vec<_>>(), [A, ZoneId(1)]);
+}
+
+#[test]
 fn what_cannot_be_built_is_listed_not_panicked_over() {
     let mut map = map_of(vec![room(v(0.0, 0.0), v(10.0, 8.0), 0.0, 4.0)]);
     map.zones[0].raised = vec![

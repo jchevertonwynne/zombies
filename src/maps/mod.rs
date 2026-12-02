@@ -21,6 +21,8 @@ pub mod surge;
 pub mod teleporter;
 pub mod tide;
 pub mod trap;
+#[cfg_attr(not(test), allow(dead_code, reason = "no Run plays a Map File yet: the Shipped Map ports (#551 on) and the editor ask it"))]
+pub mod validate;
 pub mod water;
 pub mod zipline;
 pub mod zone;

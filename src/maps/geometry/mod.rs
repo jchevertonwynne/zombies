@@ -94,6 +94,8 @@ pub struct BuiltWindow {
 
 #[derive(Debug, Clone)]
 pub struct BuiltDoor {
+    /// Its place in `MapFile::doors`.
+    pub index: usize,
     pub run: Run,
     pub cut: Cut,
     pub kind: DoorKind,
@@ -170,10 +172,12 @@ fn mounted(zones: &ZoneIndex, runs: &[Option<Run>], index: usize, machine: &Mach
     if !(footprint::sensible(height) && (0.0..=run.length).contains(&at)) {
         return None;
     }
-    let zone = sides(zones, &run, at)[usize::from(mount.back)]?;
     let facing = if mount.back { -run.normal() } else { run.normal() };
     let ground = run.from + run.along * at + facing * (run.thickness / 2.0);
     let centre = Vec3::new(ground.x, run.base_at(at) + height, ground.y);
+    // The Zone it hangs in, which on a Wall that climbs past a storey isn't that at the Wall's foot.
+    let before = ground + facing * SIDE_OUT;
+    let zone = zones.zone_at(Vec3::new(before.x, centre.y, before.y))?;
     Some(Mounted { index, kind: machine.kind.clone(), cost: machine.cost, zone, centre, facing })
 }
 
@@ -254,7 +258,7 @@ impl Geometry {
             if joins.is_none() {
                 problems.push(Problem::DoorSides(i));
             }
-            doors.push(BuiltDoor { run, cut, kind: door.kind, cost: door.cost, joins });
+            doors.push(BuiltDoor { index: i, run, cut, kind: door.kind, cost: door.cost, joins });
         }
 
         let mut openings = Vec::new();

@@ -3008,3 +3008,32 @@ pub const GAUNTLET_HEAT_IRON_BOSSES_HORDE_FACTOR: [f32; 3] = [0.5, 0.5, 1.0];
 /// Tight Offers: the Reroll's base price and the base starting Banishes.
 pub const GAUNTLET_HEAT_TIGHT_OFFERS_REROLL_BASE_PRICE: [u64; 2] = [2000, 2000];
 pub const GAUNTLET_HEAT_TIGHT_OFFERS_STARTING_BANISHES: [u32; 2] = [1, 0];
+
+// Map validation (`maps::validate`)
+/// The most Zones a Map has (ADR 0011).
+pub const MAP_MOST_ZONES: usize = 255;
+/// The world bounds: no part of a Map is further than this from the origin along any axis. Within
+/// it, every position goes on the wire (`WIRE_POSITION_STEP` reaches about 327 m from the middle of
+/// a Map).
+pub const MAP_BOUND: f32 = 320.0;
+/// How far a Map's middle may be from x = 0 (ADR 0009) without a warning.
+pub const MAP_OFF_CENTRE: f32 = 1.0;
+/// A custom model's triangle cap (ADR 0011). The game's own models have about 2000.
+pub const MODEL_TRIANGLE_CAP: u64 = 20_000;
+/// A custom texture's longest side, in pixels (ADR 0011).
+pub const TEXTURE_SIDE_CAP: u32 = 2048;
+/// The performance budget: past these a Map is warned about, not refused. Triangles are those of
+/// its floors, Walls and placed custom models.
+pub const MAP_TRIANGLE_BUDGET: u64 = 250_000;
+pub const MAP_PROP_BUDGET: usize = 300;
+/// The most lamps that may be in sight (in range, nothing solid between) from one spot.
+pub const MAP_LAMPS_IN_SIGHT_BUDGET: usize = 40;
+/// Past this many lamps a Map is warned about outright, and sight isn't counted.
+pub const MAP_LAMP_BUDGET: usize = 512;
+/// A lamp that states no range is taken to reach this far, as an indoor lamp does.
+pub const MAP_LAMP_RANGE: f32 = 25.0;
+/// How high over a Zone's floor a lamp may hang and still be its Zone's: a street's lamp on a post
+/// stands well over the Zone's top.
+pub const MAP_LAMP_HEIGHT: f32 = 10.0;
+/// How near a path node a Player must be able to come to something to buy or use it.
+pub const MAP_BUY_REACH: f32 = 6.0;

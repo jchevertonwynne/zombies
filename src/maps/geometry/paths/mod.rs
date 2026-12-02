@@ -27,7 +27,7 @@ mod edits;
 mod scene;
 
 #[cfg(test)]
-mod shipped_tests;
+pub(crate) mod shipped_tests;
 #[cfg(test)]
 mod tests;
 
