@@ -278,7 +278,7 @@ fn a_two_player_run_on_the_greybox_gets_through_the_power() {
 
     let machine = run.find::<PerkMachine>(1, |machine| machine.perk == Perk::Juggernog);
     run.use_buyable(1, machine, false);
-    run.step((FIXED_HZ * 6) as u32);
+    run.step(FIXED_HZ * 6);
     let player = run.player(0, 1);
     assert!(run.world(0).get::<Perks>(player).unwrap().has(Perk::Juggernog), "the Host gave the client the Perk");
     let chalk = run.find::<WallWeapon>(1, |wall| wall.0 == WeaponId::M14);

@@ -695,7 +695,9 @@ fn a_hellhound_puppet_shows_its_lightning_strike() {
 fn grinding(delay: u32) -> (f32, f32, f32) {
     let mut run = Run::new(1, delay, 0.0, 0);
     let feet = run.at(0, 1) - Vec3::Y * Stance::Standing.half_height();
-    let zombies: Vec<Entity> = (0..3).map(|i| run.zombie(feet + Vec3::new(-1.0 + i as f32 * 0.7, 0.0, -3.0))).collect();
+    // Whether they end up pressing on the client turns on where they start and how the path nodes
+    // lie (which Player each goes after), so this is a start from which they do on the Greybox.
+    let zombies: Vec<Entity> = (0..4).map(|i| run.zombie(feet + Vec3::new(0.5 + i as f32 * 0.8, 0.0, -4.0))).collect();
     run.step(IDLE, 30);
     let (mut worst, mut drawn_stride, mut raw_stride) = (0.0f32, 0.0f32, 0.0f32);
     let mut last: Option<(Vec3, Vec3)> = None;

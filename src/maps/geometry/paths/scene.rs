@@ -24,6 +24,8 @@ const BODY: f32 = 2.0 * ZOMBIE_RADIUS + ZOMBIE_CAPSULE_LENGTH;
 const STRIDE: f32 = 0.15;
 /// How far either side of a walk the floor has to carry on, so no walk skirts a hole.
 const SHOULDER: f32 = 0.3;
+/// How far past a lip a body has to be to fall off it rather than rest on it.
+const CLEAR_OF_LIP: f32 = ZOMBIE_RADIUS + 0.15;
 /// The furthest a Zombie is led to drop.
 pub const MOST_DROP: f32 = 6.0;
 /// How thick a floor's slab is, as `spawn` builds it.
@@ -157,13 +159,16 @@ pub struct Rules {
     pub clear: f32,
     /// Whether the floor may fall by more than a step, once.
     pub drop: bool,
+    /// How far past a drop's Ledge the walk has to carry on, if the Ledge is low enough to be
+    /// swung down from. Off a higher one it has only to carry a body clear of the lip.
+    pub landing: f32,
     /// The Door taken to be open.
     pub door: Option<usize>,
 }
 
 impl Rules {
     pub fn walk(clear: f32) -> Self {
-        Self { clear, drop: false, door: None }
+        Self { clear, drop: false, landing: 0.0, door: None }
     }
 }
 
@@ -432,7 +437,11 @@ impl Scene {
                 }
             }
         }
-        (height - to.y).abs() <= 0.2 && (!rules.drop || fall.is_some())
+        let carried = |(at, from): (f32, f32)| {
+            let past = if from - height < ZOMBIE_SWING_RISE { rules.landing } else { rules.landing.min(CLEAR_OF_LIP) };
+            length - at >= past
+        };
+        (height - to.y).abs() <= 0.2 && (!rules.drop || fall.is_some_and(carried))
     }
 
     /// Whether the walk between `a` and `b` can be made both ways.

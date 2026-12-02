@@ -1238,6 +1238,8 @@ pub const ZOMBIE_SIDE_OFFSET: f32 = 0.7;
 /// or the sandbags is swiped from beside it, and far less than the Balcony's 4 m, which is a
 /// separate floor reached by the ramp.
 pub const ZOMBIE_DIRECT_MAX_RISE: f32 = 1.2;
+/// A Zombie closer than this in height to its Player, in reach across the floor, stops to swing.
+pub const ZOMBIE_SWING_RISE: f32 = 1.5;
 /// The most the floor may rise between two samples a Zombie's straight walk is checked at: about
 /// a step, which a ramp or a flight of steps never beats. More is a Ledge, a crate or a table it
 /// would only push against, so it takes the path nodes round instead. A drop is always fine.
