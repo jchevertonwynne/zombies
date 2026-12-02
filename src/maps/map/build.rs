@@ -76,7 +76,8 @@ const GENERATOR_PLATE_PAINT: Color = Color::srgb(0.75, 0.42, 0.08);
 const JUMP_PAD_PAINT: Color = Color::srgb(0.86, 0.68, 0.1);
 
 /// A gap in a wall, at an offset along it.
-pub(super) enum Gap {
+#[derive(Clone, Copy)]
+pub(crate) enum Gap {
     /// A Door, joining two Zones; `None` price makes it a Power Door.
     Door(Option<(ZoneId, ZoneId)>, Option<u64>),
     /// The gate Door of a Swing Bridge, bought for the price: it joins nothing, but names the two
@@ -142,6 +143,9 @@ pub(super) struct Builder<'a, 'w, 's> {
     pool: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     /// The one mesh and material every candle flame shares.
     flame: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    /// Every Wall built so far, for converting the Map to Walls (see `porting`).
+    #[cfg(test)]
+    log: Vec<porting::WallCall>,
 }
 
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {
@@ -156,7 +160,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let cylinder = meshes.add(Cylinder::new(0.5, 1.0));
         let door = materials.add(Color::srgb(0.85, 0.45, 0.1));
         let power_door = materials.add(Color::srgb(0.5, 0.3, 0.8));
-        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None }
+        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None, #[cfg(test)] log: Vec::new() }
     }
 
     /// The material for a flat colour.
@@ -1065,6 +1069,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     /// An axis-aligned wall from `a` to `b` (x, z), standing on `y0`, `height` tall, with gaps
     /// centred at offsets from `a`.
     pub fn wall(&mut self, a: Vec2, b: Vec2, y0: f32, height: f32, gaps: &[(f32, Gap)]) {
+        #[cfg(test)]
+        self.log.push(porting::WallCall { a, b, y0, height, gaps: gaps.to_vec(), open: false });
         let along_x = a.y == b.y;
         let length = (b - a).length();
         let dir = (b - a) / length;
@@ -1175,6 +1181,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             self.wall(a, b, y0, height, &[]);
             return;
         }
+        #[cfg(test)]
+        self.log.push(porting::WallCall { a, b, y0, height, gaps: Vec::new(), open: true });
         let along_x = a.y == b.y;
         let length = (b - a).length();
         let (dir, mid) = ((b - a) / length, (a + b) / 2.0);
@@ -1288,6 +1296,97 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
                 self.commands.spawn((InRun, DecalPiece(Decal::Soot), soot_transform(&streak, line + out * half, along_x, normal)));
             }
         }
+    }
+}
+
+/// What converting a box-built Map to Footprints and Walls needs of the Builder.
+#[cfg(test)]
+pub(crate) mod porting {
+    use bevy::ecs::system::SystemState;
+
+    use super::*;
+
+    /// One call for a wall (or a railing) as a Map's `build` made it.
+    pub(crate) struct WallCall {
+        pub a: Vec2,
+        pub b: Vec2,
+        pub y0: f32,
+        pub height: f32,
+        pub gaps: Vec<(f32, Gap)>,
+        /// Drawn as an open railing.
+        pub open: bool,
+    }
+
+    /// Runs `f` with a Builder for `map` in `world`, which needs mesh and material assets.
+    fn with_builder<R>(world: &mut World, map: MapId, f: impl FnOnce(&mut Builder) -> R) -> R {
+        let mut state: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> = SystemState::new(world);
+        let out = {
+            let (mut commands, mut meshes, mut materials) = state.get_mut(world).expect("the assets are there");
+            let mut builder = Builder::new(&mut commands, &mut meshes, &mut materials, map.layout().windows, map);
+            f(&mut builder)
+        };
+        state.apply(world);
+        out
+    }
+
+    /// Every wall `map`'s `build` makes.
+    pub(crate) fn wall_calls(map: MapId) -> Vec<WallCall> {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        with_builder(&mut world, map, |b| {
+            (map.layout().build)(b);
+            std::mem::take(&mut b.log)
+        })
+    }
+
+    /// Builds `calls`, and nothing else, as the box Builder does.
+    pub(crate) fn spawn_walls(world: &mut World, map: MapId, calls: &[WallCall]) {
+        with_builder(world, map, |b| {
+            for call in calls {
+                if call.open {
+                    b.rail_as(RailStyle::Open, call.a, call.b, call.y0, call.height);
+                } else {
+                    b.wall(call.a, call.b, call.y0, call.height, &call.gaps);
+                }
+            }
+        });
+    }
+
+    /// Builds `map`'s floors, raised, sunken and Infills, steps and ramps, as the box Builder does.
+    pub(crate) fn spawn_floors(world: &mut World, map: MapId) {
+        let layout = map.layout();
+        with_builder(world, map, |b| {
+            for zone in layout.zone_ids() {
+                let holes: Vec<Sunken> = layout.sunken.iter().copied().filter(|sunken| sunken.zone == zone).collect();
+                b.floor(zone, &holes);
+            }
+            layout.raised_floors.iter().for_each(|raised| b.raised_floor(raised));
+            layout.infills.iter().for_each(|infill| b.infill(infill));
+            layout.sunken.iter().for_each(|sunken| b.sunken(sunken));
+            layout.slopes.iter().for_each(|slope| b.slope(slope));
+        });
+    }
+
+    /// Builds one flight of steps or ramp, and a block of floor for each of `floors`.
+    pub(crate) fn spawn_slope(world: &mut World, map: MapId, slope: &Slope, floors: &[(Vec3, Vec3)]) {
+        with_builder(world, map, |b| {
+            b.slope(slope);
+            for &(size, at) in floors {
+                b.block(size, at, Color::WHITE);
+            }
+        });
+    }
+
+    /// The rectangles `map` lays `zone`'s floor in.
+    pub(crate) fn floor_rects(map: MapId, zone: ZoneId) -> Vec<(Vec2, Vec2)> {
+        let holes: Vec<Sunken> = map.layout().sunken.iter().copied().filter(|sunken| sunken.zone == zone).collect();
+        super::floor_rects(map, zone, &holes)
+    }
+
+    /// `outer` less `holes`, as rectangles.
+    pub(crate) fn rects_around(outer: (Vec2, Vec2), holes: &[(Vec2, Vec2)]) -> Vec<(Vec2, Vec2)> {
+        super::rects_around(outer, holes)
     }
 }
 

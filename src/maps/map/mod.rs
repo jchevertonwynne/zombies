@@ -18,7 +18,7 @@ use crate::maps::zone::{ZoneDef, ZoneId};
 
 mod build;
 pub(crate) mod cove;
-mod door_look;
+pub(crate) mod door_look;
 pub mod decals;
 pub(crate) mod dam;
 pub(crate) mod archive;
@@ -33,6 +33,8 @@ pub mod textures;
 pub(crate) mod village;
 
 use build::{Builder, Gap};
+#[cfg(test)]
+pub(crate) use build::{Gap as BoxGap, porting};
 
 /// Each Map's Zones, by Map, for the code that names one.
 pub(crate) mod zones {
@@ -66,8 +68,8 @@ pub(crate) const STOREY: f32 = 4.0;
 /// How far a street's gas lamp lights, where a room's lights 25 m: the Village has 86 lamps.
 const OUTDOOR_LAMP_RANGE: f32 = 14.0;
 pub(crate) const WALL_THICKNESS: f32 = 0.4;
-const DOOR_WIDTH: f32 = 2.4;
-const DOOR_HEIGHT: f32 = 3.0;
+pub(crate) const DOOR_WIDTH: f32 = 2.4;
+pub(crate) const DOOR_HEIGHT: f32 = 3.0;
 const RAIL_HEIGHT: f32 = 1.1;
 /// How thick a roof's parapet is. It stands as high as a rail.
 const PARAPET_THICKNESS: f32 = 0.3;
@@ -432,9 +434,9 @@ pub fn window_spawn(map: MapId, barrier: BarrierId) -> Vec3 {
     window_centre(map, barrier) + Vec3::new(out.x, 0.0, out.y) * WINDOW_SPAWN_OUT
 }
 
-const WINDOW_WIDTH: f32 = 1.6;
+pub(crate) const WINDOW_WIDTH: f32 = 1.6;
 /// How far outside its window a window Spawn Point sits.
-const WINDOW_SPAWN_OUT: f32 = 2.0;
+pub(crate) const WINDOW_SPAWN_OUT: f32 = 2.0;
 
 /// One of the current Map's windows, each the home of one Barrier: its place in `Layout::windows`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::hash::MapHash;
-use super::model::{AssetKind, AssetRef, FORMAT, MapFile};
+use super::model::{AssetKind, AssetRef, FORMAT, Footprint, MapFile};
 
 /// `map.ron` itself is at most this big.
 pub const MAX_MAP_RON_BYTES: u64 = 16 * 1024 * 1024;
@@ -187,6 +187,23 @@ fn check_asset(asset: &AssetRef) -> Result<(), MapFileError> {
     Ok(())
 }
 
+/// Footprints within the size limit together, whose triangles only name vertices they have.
+fn check_footprints<'a>(what: &str, footprints: impl Iterator<Item = &'a Footprint>) -> Result<(), MapFileError> {
+    let (mut vertices, mut triangles) = (0, 0);
+    for footprint in footprints {
+        vertices += footprint.vertices.len();
+        triangles += footprint.triangles.len();
+        if vertices > MAX_ENTRIES || triangles > MAX_ENTRIES {
+            return Err(too_long(what, vertices.max(triangles), MAX_ENTRIES));
+        }
+        let count = footprint.vertices.len();
+        if footprint.triangles.iter().flatten().any(|&i| i as usize >= count) {
+            return Err(MapFileError::Invalid("a Footprint triangle names a vertex it doesn't have".into()));
+        }
+    }
+    Ok(())
+}
+
 /// The checks every Map File passes however it arrived: sizes and names. Whether the Map can be
 /// played is the validator's (#550), not this.
 pub fn check(map: &MapFile) -> Result<(), MapFileError> {
@@ -230,19 +247,14 @@ pub fn check(map: &MapFile) -> Result<(), MapFileError> {
             return Err(too_long(what, len, MAX_ENTRIES));
         }
     }
-    for zone in &map.zones {
-        let vertices = zone.floor.vertices.len() + zone.infills.iter().map(|f| f.vertices.len()).sum::<usize>();
-        let triangles = zone.floor.triangles.len() + zone.infills.iter().map(|f| f.triangles.len()).sum::<usize>();
-        if vertices > MAX_ENTRIES || triangles > MAX_ENTRIES {
-            return Err(too_long("a Zone's Footprint", vertices.max(triangles), MAX_ENTRIES));
-        }
-        for footprint in std::iter::once(&zone.floor).chain(&zone.infills) {
-            let count = footprint.vertices.len();
-            if footprint.triangles.iter().flatten().any(|&i| i as usize >= count) {
-                return Err(MapFileError::Invalid("a Footprint triangle names a vertex it doesn't have".into()));
-            }
-        }
+    if map.ground.len() > MAX_ENTRIES {
+        return Err(too_long("ground", map.ground.len(), MAX_ENTRIES));
     }
+    for zone in &map.zones {
+        check_footprints("a Zone's Footprints", zone.footprints())?;
+    }
+    check_footprints("the ground's Footprints", map.ground.iter().map(|ground| &ground.footprint))?;
+    check_footprints("the windows' Risers", map.windows.iter().filter_map(|window| window.riser.as_ref()))?;
     Ok(())
 }
 
