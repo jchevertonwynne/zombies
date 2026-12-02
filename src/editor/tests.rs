@@ -83,15 +83,17 @@ fn the_key_plays_from_the_main_menu_and_comes_back_to_the_editor() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin))
         .init_state::<GameState>()
+        .add_sub_state::<MainMenuScreen>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<trial::Trial>()
         .init_resource::<Mode>()
         .init_resource::<MapId>()
         .insert_resource(Settings { name: "Bo".into(), ..Settings::default() })
         .insert_resource(SaveDir(None))
-        .insert_resource(Switch { value: String::new(), opened: false })
-        .insert_resource(Editor::new(greybox()))
-        .add_systems(Update, come_in.run_if(in_state(GameState::MainMenu)))
+        .init_resource::<EditorTrouble>()
+        .insert_resource(EditorRequest(Some((greybox_dir(), MapSource::Shipped))))
+        .add_systems(Update, (open_requested, come_in.run_if(resource_exists::<Editor>)).run_if(in_state(GameState::MainMenu)))
+        .add_systems(OnExit(GameState::Editor), leave)
         .add_systems(Update, go_back.run_if(in_state(GameState::Playing)))
         .add_systems(Update, answer.run_if(in_state(GameState::Editor)));
     let run = |app: &mut App| (0..3).for_each(|_| app.update());
@@ -125,6 +127,40 @@ fn the_key_plays_from_the_main_menu_and_comes_back_to_the_editor() {
         app.world_mut().resource_mut::<Editor>().asked = Some(Ask::Close);
         run(&mut app);
         assert_eq!(state(&app), expected);
+    }
+    // It goes back to the Map Editor's screen of the menu, and lets go of the Map.
+    assert_eq!(*app.world().resource::<State<MainMenuScreen>>().get(), MainMenuScreen::MapEditor);
+    assert!(!app.world().contains_resource::<Editor>());
+}
+
+#[test]
+fn the_editor_opens_a_blank_new_map_and_checks_it() {
+    let saves = TempDir::new("editor-new-map");
+    let dir = crate::maps::library::create("Bo", Some(&saves.0)).unwrap();
+    let mut editor = Editor::new(Document::open(&dir, MapSource::Player).unwrap());
+    let geometry = editor.geometry();
+    assert!(geometry.walls.is_empty());
+    let found = check::check(1, editor.doc.map(), editor.doc.dir());
+    assert!(!found.report.playable());
+    let refused = trial::build(editor.doc.map(), editor.doc.dir()).unwrap_err();
+    assert!(!refused.is_empty());
+}
+
+#[test]
+fn closing_the_window_with_changes_unsaved_takes_asking_twice() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin))
+        .init_state::<GameState>()
+        .add_message::<WindowCloseRequested>()
+        .insert_resource(Editor::new(greybox()))
+        .add_systems(Last, (bevy::window::close_when_requested, hold_close).chain());
+    app.world_mut().resource_mut::<Editor>().doc.edit(|map| ops::translate(map, CRATE, MOVE));
+    let window = app.world_mut().spawn_empty().id();
+    for survives in [true, false] {
+        app.world_mut().write_message(WindowCloseRequested { window });
+        app.update();
+        app.update();
+        assert_eq!(app.world().get_entity(window).is_ok(), survives);
     }
 }
 

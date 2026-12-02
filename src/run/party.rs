@@ -25,6 +25,7 @@ use crate::run::gauntlet::PlayerUnlocks;
 use crate::run::gauntlet::arc::RunArc;
 use crate::run::gauntlet::win::WinChoice;
 use crate::storage::records::RunWon;
+use crate::storage::settings::SaveDir;
 use crate::players::player::{Player, PlayerName, Seat};
 use crate::economy::points::Points;
 use crate::run::stats::RunStats;
@@ -147,7 +148,9 @@ pub fn start_joined(world: &mut World, joining: Joining<Box<dyn Link>>, seat: u8
         .enumerate()
         .filter_map(|(at, held)| Some((Seat(at as u8), held.as_ref()?.name.clone())))
         .collect();
-    world.insert_resource(Party::new(seats, Seat(seat), view.mode, view.map, view.heat, view.dev, None));
+    // A joiner who hears Start has found their copy of the Room's Map.
+    let map = joining.map().expect("a joiner in a Run has its Map");
+    world.insert_resource(Party::new(seats, Seat(seat), view.mode, map, view.heat, view.dev, None));
     let (token, hello) = joining.rejoin();
     play::begin_client(world, joining.into_link(), Rejoin::new(token, hello));
 }
@@ -334,7 +337,8 @@ fn back_to_room(world: &mut World) {
         }
         None => {
             let unlocks = armory_of(world.resource::<GauntletFile>());
-            CoopSession::Join(Box::new(Joining::resume(link, party.local.0, token, unlocks)))
+            let save_dir = world.get_resource::<SaveDir>().and_then(|dir| dir.0.clone());
+            CoopSession::Join(Box::new(Joining::resume(link, party.local.0, token, unlocks).with_maps(save_dir)))
         }
     };
     world.insert_resource(session);
@@ -578,6 +582,47 @@ mod tests {
             assert_eq!(authority(app), wanted, "machine {at}");
             assert_eq!(*app.world().resource::<RunType>(), RunType::Coop, "machine {at}");
             assert_eq!(seats_and_local(app), (seats.clone(), at as u8), "machine {at}");
+        }
+    }
+
+    #[test]
+    fn a_host_starts_a_run_on_a_custom_map_in_each_mode_and_the_party_comes_back_on_it() {
+        use crate::maps::library::tests::{fork_of_the_greybox, pick};
+        use crate::storage::map_file::load;
+        use crate::storage::save::tests::TempDir;
+        use crate::storage::settings::SaveDir;
+        for mode in [Mode::Classic, Mode::Gauntlet] {
+            let (hosts, theirs) = (TempDir::new("party-custom-host"), TempDir::new("party-custom-joiner"));
+            let file = fork_of_the_greybox("Hostess", "Fort");
+            let map = pick(&hosts.0, &file);
+            load::store(&load::player_map_dir(&theirs.0, file.id), &file).unwrap();
+            let hub = Hub::new(1, 0.0);
+            let mut room = Room::new("Hostess", Unlocks::default(), mode);
+            room.set_map(map);
+            let mut hosting: Hosting<Box<dyn Link>> = Hosting::new(Box::new(hub.host()), room);
+            let ada = Joining::new(Box::new(hub.join()) as Box<dyn Link>, "Ada", "", Unlocks::default()).with_maps(Some(theirs.0.clone()));
+            let mut joining = vec![ada];
+            settle(&hub, &mut hosting, &mut joining);
+            joining[0].ready(true);
+            settle(&hub, &mut hosting, &mut joining);
+            let mut apps = vec![machine(CoopSession::Host(Box::new(hosting)))];
+            apps.extend(joining.into_iter().map(|joining| machine(CoopSession::Join(Box::new(joining)))));
+            apps[1].insert_resource(SaveDir(Some(theirs.0.clone())));
+            assert!(start(&mut apps[0]));
+            frames(&hub, &mut apps, 12);
+            assert_in_run(&mut apps);
+            for app in &apps {
+                let on = *app.world().resource::<MapId>();
+                assert_eq!((on.name(), crate::net::protocol::map_hash(on)), ("Fort", crate::net::protocol::map_hash(map)), "{mode:?}");
+                assert_eq!(*app.world().resource::<Mode>(), mode);
+            }
+            apps[0].world_mut().resource_mut::<Party>().back_to_room();
+            frames(&hub, &mut apps, 20);
+            for (at, app) in apps.iter().enumerate() {
+                let session = app.world().resource::<CoopSession>();
+                let (view, _) = session.view().unwrap_or_else(|| panic!("machine {at} is in the Room"));
+                assert_eq!(view.map.name, "Fort", "machine {at}");
+            }
         }
     }
 

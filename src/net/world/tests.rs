@@ -289,6 +289,36 @@ fn a_two_player_run_on_the_greybox_gets_through_the_power() {
     assert!(run.world(0).get::<Loadout>(player).unwrap().weapons().any(|copy| copy.id == WeaponId::M14));
 }
 
+/// A Custom Map is played in both Modes, by one Player and by two: every machine builds it from
+/// its file, its Rounds start, and a Door bought on one is open on all.
+#[test]
+fn a_custom_map_is_played_in_classic_and_gauntlet_alone_and_as_host() {
+    use crate::maps::library::tests::{fork_of_the_greybox, pick};
+    use crate::run::mode::Mode;
+    let save = crate::storage::save::tests::TempDir::new("world-custom");
+    let map = pick(&save.0, &fork_of_the_greybox("Hostess", "Fort"));
+    assert!(!map.is_shipped());
+    for mode in [Mode::Classic, Mode::Gauntlet] {
+        for clients in [0, 1] {
+            let mut run = Run::on(map, clients, &|app| {
+                app.insert_resource(mode);
+            });
+            let buyer = clients;
+            run.give_points(buyer, 5000);
+            let door = cheap_door(&mut run, usize::from(buyer));
+            let id = *run.world(usize::from(buyer)).get::<NetId>(door).unwrap();
+            run.use_buyable(usize::from(buyer), door, false);
+            run.step(20);
+            for on in 0..=usize::from(clients) {
+                assert_eq!(run.world(on).resource::<crate::maps::map::MapId>().name(), "Fort");
+                let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+                assert!(run.world(on).get::<Door>(door).unwrap().open, "{mode:?}, {clients} clients: game {on} still has the Door shut");
+            }
+            assert!(run.balance(buyer) < 5000);
+        }
+    }
+}
+
 /// Every peer builds the Sanatorium from the same `Layout`: a client buys one of its Doors, and the
 /// Power Switch (in the Boiler House) is thrown, and both reach the Host and the other client alike,
 /// each of whom has the same Doors by `NetId`.

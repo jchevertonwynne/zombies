@@ -12,7 +12,7 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::run::gauntlet::progress::GauntletFile;
 use crate::ui::hud::{ROUND_RED, text};
-use crate::maps::map::loaded_maps;
+use crate::maps::map::MapId;
 use crate::ui::menu::{
     BackTo, HINT_GREY, MENU_BACKGROUND, MenuButtonLook, NEW_BEST_GOLD, button, colored_button,
     screen,
@@ -25,7 +25,7 @@ use crate::net::protocol::{Refusal, RoomView, TrackState, Unlocks, clean_name};
 use crate::net::room::{Hosting, Joined, Joining, Room};
 use crate::net::transport::Transport;
 use crate::players::player::Seat;
-use crate::storage::settings::Settings;
+use crate::storage::settings::{SaveDir, Settings};
 use crate::state::{GameState, MainMenuScreen};
 use crate::tuning::*;
 
@@ -53,6 +53,15 @@ impl CoopSession {
 
     pub(crate) fn is_off(&self) -> bool {
         matches!(self, CoopSession::Off)
+    }
+
+    /// The `MapId` that plays the Room's Map on this machine, once the Room is known.
+    fn map(&self) -> Option<MapId> {
+        match self {
+            CoopSession::Off => None,
+            CoopSession::Host(hosting) => Some(hosting.room.map()),
+            CoopSession::Join(joining) => joining.map(),
+        }
     }
 
     /// The Room as this Player sees it, and the Seat they sit in.
@@ -129,7 +138,8 @@ enum CoopButton {
     /// Starts typing into a text input.
     Focus,
     ToggleMode,
-    CycleMap,
+    /// Opens the Map picker, for the Host.
+    ChooseMap,
     ToggleListed,
     /// Steps Developer mode: Off, On, Host only.
     CycleDev,
@@ -159,6 +169,10 @@ enum RoomLabel {
     Start,
     Lobby,
 }
+
+/// Where the Room credits a Custom Map's creator and Lineage.
+#[derive(Component)]
+struct CreditRow;
 
 /// The Room's four Seat rows, rebuilt when the Room changes.
 #[derive(Component)]
@@ -332,6 +346,7 @@ fn spawn_room(mut commands: Commands, session: Res<CoopSession>) {
         room.spawn(text("ROOM", 64.0, Color::WHITE));
         room.spawn((RoomLabel::Code, text("Code: ", 36.0, NEW_BEST_GOLD)));
         room.spawn((RoomLabel::Summary, text("", 22.0, HINT_GREY)));
+        room.spawn((CreditRow, Node { max_width: percent(90.0), ..default() }));
         room.spawn((RoomLabel::Lobby, text("", 20.0, ROUND_RED)));
         if host {
             room.spawn(Node {
@@ -340,7 +355,7 @@ fn spawn_room(mut commands: Commands, session: Res<CoopSession>) {
             })
             .with_children(|row| {
                 label_button(row, RoomLabel::Mode, "Mode", CoopButton::ToggleMode, 260.0);
-                label_button(row, RoomLabel::Map, "Map", CoopButton::CycleMap, 260.0);
+                label_button(row, RoomLabel::Map, "Map", CoopButton::ChooseMap, 260.0);
                 label_button(row, RoomLabel::Listed, "Listed", CoopButton::ToggleListed, 260.0);
                 label_button(row, RoomLabel::Dev, "Developer mode", CoopButton::CycleDev, 320.0);
             });
@@ -562,7 +577,7 @@ fn click(
 fn dial(
     listed: &Listed,
     password: &str,
-    settings: &Settings,
+    (settings, save_dir): (&Settings, &SaveDir),
     file: &GauntletFile,
     session: &mut CoopSession,
     next: &mut NextState<MainMenuScreen>,
@@ -572,7 +587,8 @@ fn dial(
         &settings.name,
         password,
         armory_of(file),
-    );
+    )
+    .with_maps(save_dir.0.clone());
     *session = CoopSession::Join(Box::new(joining));
     next.set(MainMenuScreen::Room);
 }
@@ -580,7 +596,7 @@ fn dial(
 /// A Room has been picked: asks for its password if it has one, or joins it.
 fn choose(
     listed: Listed,
-    settings: &Settings,
+    (settings, save_dir): (&Settings, &SaveDir),
     file: &GauntletFile,
     session: &mut CoopSession,
     target: &mut JoinTarget,
@@ -592,7 +608,7 @@ fn choose(
         target.0 = Some(listed);
     } else {
         target.0 = None;
-        dial(&listed, "", settings, file, session, next);
+        dial(&listed, "", (settings, save_dir), file, session, next);
     }
 }
 
@@ -606,7 +622,7 @@ fn run_actions(
         ResMut<JoinTarget>,
         ResMut<Finding>,
     ),
-    (mut settings, file, mut back_to): (ResMut<Settings>, Res<GauntletFile>, ResMut<BackTo>),
+    (mut settings, file, mut back_to, save_dir): (ResMut<Settings>, Res<GauntletFile>, ResMut<BackTo>, Res<SaveDir>),
     mut next: ResMut<NextState<MainMenuScreen>>,
     mut commands: Commands,
 ) {
@@ -636,13 +652,13 @@ fn run_actions(
             CoopButton::Refresh => lobby.list(),
             CoopButton::Pick(at) => {
                 if let Some(listed) = lobby.sessions.get(at).cloned() {
-                    choose(listed, &settings, &file, &mut session, &mut target, &mut notice, &mut next);
+                    choose(listed, (&settings, &save_dir), &file, &mut session, &mut target, &mut notice, &mut next);
                 }
             }
             CoopButton::JoinLocked => {
                 if let Some(listed) = target.0.clone() {
                     let password = typed(&inputs, InputKind::JoinPassword);
-                    dial(&listed, &password, &settings, &file, &mut session, &mut next);
+                    dial(&listed, &password, (&settings, &save_dir), &file, &mut session, &mut next);
                 }
             }
             CoopButton::CancelPassword => target.0 = None,
@@ -670,12 +686,10 @@ fn run_actions(
                     });
                 }
             }
-            CoopButton::CycleMap => {
-                if let CoopSession::Host(hosting) = &mut *session {
-                    let maps = loaded_maps();
-                    let at = maps.iter().position(|&map| map == hosting.room.map());
-                    let map = maps[(at.unwrap_or(0) + 1) % maps.len()];
-                    hosting.edit(|room| room.set_map(map));
+            CoopButton::ChooseMap => {
+                if matches!(*session, CoopSession::Host(_)) {
+                    back_to.maps = MainMenuScreen::Room;
+                    next.set(MainMenuScreen::Maps);
                 }
             }
             CoopButton::ToggleListed => {
@@ -791,7 +805,7 @@ pub(crate) fn pump_session(
 /// logged once its Room has one.
 fn direct_join(
     mut done: Local<bool>,
-    settings: Res<Settings>,
+    (settings, save_dir): (Res<Settings>, Res<SaveDir>),
     file: Res<GauntletFile>,
     mut session: ResMut<CoopSession>,
     mut next: ResMut<NextState<MainMenuScreen>>,
@@ -806,7 +820,8 @@ fn direct_join(
         name,
         "",
         armory_of(&file),
-    );
+    )
+    .with_maps(save_dir.0.clone());
     *session = CoopSession::Join(Box::new(joining));
     next.set(MainMenuScreen::Room);
 }
@@ -840,7 +855,7 @@ fn keep_lobby(
                 status: Status {
                     players: hosting.room.players() as u8,
                     circuit: status_line(
-                        hosting.room.map(),
+                        hosting.room.map().name(),
                         hosting.room.mode(),
                         hosting.room.heat(),
                     ),
@@ -877,6 +892,7 @@ pub(crate) fn close_unused_session(
     let wanted = match screen {
         MainMenuScreen::Room => true,
         MainMenuScreen::Armory => back_to.armory == MainMenuScreen::Room,
+        MainMenuScreen::Maps => back_to.maps == MainMenuScreen::Room,
         _ => false,
     };
     if !wanted && !session.is_off() {
@@ -982,7 +998,7 @@ fn found_room(
     mut lobby: ResMut<LobbyClient>,
     mut finding: ResMut<Finding>,
     (mut session, mut target, mut notice): (ResMut<CoopSession>, ResMut<JoinTarget>, ResMut<Notice>),
-    (settings, file): (Res<Settings>, Res<GauntletFile>),
+    (settings, file, save_dir): (Res<Settings>, Res<GauntletFile>, Res<SaveDir>),
     mut next: ResMut<NextState<MainMenuScreen>>,
 ) {
     if !finding.0 {
@@ -996,7 +1012,7 @@ fn found_room(
     };
     finding.0 = false;
     match found {
-        Some(listed) => choose(listed, &settings, &file, &mut session, &mut target, &mut notice, &mut next),
+        Some(listed) => choose(listed, (&settings, &save_dir), &file, &mut session, &mut target, &mut notice, &mut next),
         None => notice.0 = "No room has that code".into(),
     }
 }
@@ -1016,7 +1032,8 @@ fn refresh_room(
     mut commands: Commands,
     session: Res<CoopSession>,
     lobby: Res<LobbyClient>,
-    board: Query<Entity, With<RoomBoard>>,
+    board: Query<(Entity, Ref<RoomBoard>)>,
+    credit_row: Query<Entity, With<CreditRow>>,
     mut labels: Query<(&RoomLabel, &mut Text)>,
     mut armory: Query<&mut Node, With<ArmoryRow>>,
     mut shown: Local<Option<(Option<(RoomView, u8)>, bool)>>,
@@ -1034,7 +1051,7 @@ fn refresh_room(
     let may_start = matches!(&*session, CoopSession::Host(hosting) if hosting.room.can_start());
     let (code, summary, mode_text, map_text, listed_text, dev_text) = match &current {
         Some((view, _)) => {
-            let mut summary = status_line(view.map, view.mode, view.heat_total());
+            let mut summary = status_line(&view.map.name, view.mode, view.heat_total());
             if view.locked {
                 summary.push_str("  [locked]");
             }
@@ -1045,7 +1062,7 @@ fn refresh_room(
                 view.code.clone(),
                 summary,
                 format!("Mode: {:?}", view.mode),
-                format!("Map: {}", view.map.name()),
+                format!("Map: {}", view.map.name),
                 match &*session {
                     CoopSession::Host(hosting) if hosting.room.is_listed() => "Listed".to_string(),
                     _ => "Unlisted".to_string(),
@@ -1082,12 +1099,22 @@ fn refresh_room(
         }
     }
     let now = (current, host);
-    if shown.as_ref() == Some(&now) {
+    let Ok((board, added)) = board.single() else { return };
+    // The screen is built anew on coming back to it, such as from the Map picker.
+    if shown.as_ref() == Some(&now) && !added.is_added() {
         return;
     }
-    let Ok(board) = board.single() else { return };
     let (view, mine) = (now.0.clone(), now.0.as_ref().map(|(_, seat)| *seat));
     *shown = Some(now);
+    // A Custom Map shows who it is by and what it came from, on every machine.
+    let custom = session.map().filter(|map| !map.is_shipped()).and_then(|map| map.layout().file);
+    for row in &credit_row {
+        commands.entity(row).despawn_children().with_children(|row| {
+            if let Some(file) = custom {
+                crate::ui::maps::credit(row, &file.map.name, &file.map.creator, &file.map.lineage, 22.0);
+            }
+        });
+    }
     commands
         .entity(board)
         .despawn_children()
@@ -1201,6 +1228,7 @@ mod tests {
             .add_sub_state::<MainMenuScreen>()
             .init_resource::<BackTo>()
             .init_resource::<GauntletFile>()
+            .insert_resource(SaveDir(None))
             .insert_resource(Settings {
                 name: "Hostess".into(),
                 ..default()
