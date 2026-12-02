@@ -1542,7 +1542,7 @@ pub fn spawn_map(
     // Water: the surfaces, and the walls round Deep Water.
     crate::maps::water::spawn_water(&mut commands, &mut meshes, &mut materials, layout);
     crate::maps::shifting::spawn_pieces(&mut commands, &mut meshes, &mut materials, layout);
-    crate::maps::fire::spawn_fire(&mut commands, &mut meshes, &mut materials, layout);
+    crate::maps::fire::spawn_fire(&mut commands, &mut meshes, &mut materials, *map);
 
     // Chalk outlines: a pale gun shape drawn on the wall, its Buyable just in front.
     let chalk_mat = materials.add(StandardMaterial {
@@ -2627,7 +2627,7 @@ pub(crate) mod tests {
                 assert!(!deep(seat), "a Seat on the {} is in Deep Water", map.name());
             }
             for &(zone, at) in layout.wading.iter().chain(layout.risers).chain(layout.hellhound_spawns).chain(layout.special_spawns) {
-                assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water", crate::maps::map::MapId::Polder.layout().zone_name(zone), map.name());
+                assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water", map.layout().zone_name(zone), map.name());
             }
         }
     }
@@ -2645,7 +2645,7 @@ pub(crate) mod tests {
             }
             let nodes: Vec<_> = layout.nav_nodes.iter().map(|&(name, x, y, z)| (name, Vec3::new(x, y, z))).collect();
             for &(zone, at) in layout.wading {
-                let what = format!("the Wading Point at {at} in {}", crate::maps::map::MapId::Cove.layout().zone_name(zone));
+                let what = format!("the Wading Point at {at} in {}", map.layout().zone_name(zone));
                 let Some(tide) = TideLevel::ALL.into_iter().find(|&level| water_at(layout, level, at) == Some(Wading::Shallow)) else {
                     panic!("{what} is never in Shallow Water");
                 };
@@ -2678,7 +2678,7 @@ pub(crate) mod tests {
                     }
                 }
                 for node in &own {
-                    assert!(reached.contains(node), "{what}: path node {node} of {} is not joined to {}", crate::maps::map::MapId::Cove.layout().zone_name(zone), near.0);
+                    assert!(reached.contains(node), "{what}: path node {node} of {} is not joined to {}", map.layout().zone_name(zone), near.0);
                 }
             }
         }

@@ -745,7 +745,7 @@ fn every_open_floor_spot_walks_to_and_from_a_path_node_on(map_id: MapId) {
                             let out = graph.nearest_where(feet, |node| walk(centre, node.at + Vec3::Y * half));
                             let back = graph.nearest_where(feet, |node| walk(node.at + Vec3::Y * half, centre));
                             if out.is_none() || back.is_none() {
-                                cut_off.push(format!("{} {feet} (out {}, back {})", crate::maps::map::MapId::Polder.layout().zone_name(zone), out.is_some(), back.is_some()));
+                                cut_off.push(format!("{} {feet} (out {}, back {})", map_id.layout().zone_name(zone), out.is_some(), back.is_some()));
                             }
                         }
                         z += 1.5;
