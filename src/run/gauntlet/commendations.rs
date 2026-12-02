@@ -25,7 +25,7 @@ use crate::enemies::zombie::{Dying, Zombie};
 use crate::players::player::{LocalPlayer, Seat};
 use crate::run::round::{Round, RoundEnded, RoundStarted};
 use crate::state::InRun;
-use crate::storage::records::{RunElitesKilled, RunTainted};
+use crate::storage::records::{RunElitesKilled, RunMap, RunTainted};
 use crate::tuning::*;
 use crate::ui::hud::text;
 
@@ -267,7 +267,7 @@ pub fn log_run(
     mut file: ResMut<GauntletFile>,
     mut killed: ResMut<RunElitesKilled>,
     authority: Option<Res<State<Authority>>>,
-    tainted: Res<RunTainted>,
+    (tainted, map): (Res<RunTainted>, Res<RunMap>),
 ) {
     let (player, held, seat) = *local;
     // Only a rise marks the log changed, so `earn_commendations` sleeps through the quiet frames.
@@ -309,8 +309,8 @@ pub fn log_run(
             tracks_off: ranks.0 == 0,
             used_tools: log.used_tools,
         });
-        // The first Win is what unlocks Heat.
-        if !file.has_won && !tainted.0 {
+        // The first Win on a Shipped Map is what unlocks Heat.
+        if !file.has_won && !tainted.0 && map.shipped {
             file.has_won = true;
         }
     }
@@ -329,9 +329,10 @@ pub fn earn_commendations(
     mut announce: MessageWriter<CommendationEarned>,
     unlock_all: Res<UnlockAll>,
     tainted: Res<RunTainted>,
+    map: Res<RunMap>,
 ) {
-    // The debug key's Run and a Tainted Run aren't real ones.
-    if unlock_all.0 || tainted.0 || !log.is_changed() {
+    // The debug key's Run and a Tainted Run aren't real ones, and only a Shipped Map's Run earns.
+    if unlock_all.0 || tainted.0 || !map.shipped || !log.is_changed() {
         return;
     }
     for commendation in newly_met(&log, &file) {
@@ -384,7 +385,7 @@ pub fn show_banner(
 mod tests {
     use super::*;
     use crate::run::gauntlet::boon::find as boon;
-    use crate::storage::records::RunWon;
+    use crate::storage::records::{RunMap, RunWon};
 
     fn held(ids: &[&str]) -> HeldBoons {
         let mut held = HeldBoons::default();
@@ -599,6 +600,7 @@ mod tests {
             .init_resource::<ActiveRanks>()
             .init_resource::<UnlockAll>()
             .init_resource::<RunTainted>()
+            .init_resource::<RunMap>()
             .insert_resource(Round::in_progress(round))
             .add_systems(Update, (log_run, earn_commendations).chain());
         let player = app.world_mut().spawn((LocalPlayer, Seat(0), HeldBoons::default())).id();
@@ -703,6 +705,20 @@ mod tests {
             .init_resource::<RunWon>()
             .add_systems(Update, super::super::arc::infer_win.before(log_run));
         (app, player)
+    }
+
+    #[test]
+    fn a_custom_map_win_does_not_unlock_heat() {
+        for shipped in [false, true] {
+            let (mut app, _) = client(win_round());
+            app.insert_resource(RunMap { shipped, ..RunMap::default() });
+            app.update();
+            app.world_mut().resource_mut::<RunArc>().won = true;
+            app.update();
+            assert!(app.world().resource::<RunLog>().win.is_some());
+            assert_eq!(app.world().resource::<GauntletFile>().has_won, shipped);
+            assert_eq!(earned(&app).iter().any(|id| id == "win"), shipped);
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The Main Menu, the Pause menu, the Settings screen they share, Records and Game Over.
 
+use bevy::asset::io::file::FileAssetReader;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -15,10 +16,11 @@ use crate::run::mode::Mode;
 use crate::players::player::Seat;
 use crate::storage::records::{
     Teammate,
-    LastRun, RecordsFile, RunTainted, RunRecord, extra_line, format_date, format_time, off_types, rank_line,
-    record_run,
+    KnownMaps, LastRun, MapKey, RecordsFile, RunTainted, RunRecord, earlier_version, extra_line, format_date,
+    format_time, lineage_line, map_heading, off_types, rank_line, record_run,
 };
-use crate::storage::settings::{Setting, Settings};
+use crate::storage::map_file::MapHash;
+use crate::storage::settings::{SaveDir, Setting, Settings};
 use crate::authority::Authority;
 use crate::run::party::Party;
 use crate::run::leave_run::{LEAVE_HOST_TEXT, LEAVE_JOINER_TEXT, LeaveRun};
@@ -452,9 +454,21 @@ fn refresh_mode_screen(
     }
 }
 
-fn spawn_records(mut commands: Commands, mode: Res<Mode>, mut tab: ResMut<RecordsTab>) {
+fn spawn_records(
+    mut commands: Commands,
+    mode: Res<Mode>,
+    mut tab: ResMut<RecordsTab>,
+    file: Res<RecordsFile>,
+    dir: Res<SaveDir>,
+) {
     // Always written, so the board below is built on this first frame.
     tab.0 = *mode;
+    // The Map Files are only read when the Records have something to ask them.
+    commands.insert_resource(if file.records.needs_map_files() {
+        KnownMaps::load(dir.0.as_deref(), &FileAssetReader::get_base_path().join("assets"))
+    } else {
+        KnownMaps::default()
+    });
     let records = screen(&mut commands, MENU_BACKGROUND, |records| {
         records.spawn(text("RECORDS", 48.0, Color::WHITE));
         records.spawn((
@@ -543,6 +557,55 @@ fn teammate_line(board: &mut ChildSpawnerCommands, mate: &Teammate) {
     ));
 }
 
+/// What a Record played on another version of its Map is tagged.
+const EARLIER_VERSION_TAG: &str = "earlier version";
+
+/// One board's table: the headings, then each Run Record with its teammates and what set it apart.
+/// `current` is the hash of the Map as it is on this machine, if it's here.
+fn records_table<'a>(
+    board: &mut ChildSpawnerCommands,
+    runs: impl Iterator<Item = &'a RunRecord>,
+    current: Option<MapHash>,
+    columns: &[(&str, f32)],
+) {
+    let headings = columns.iter().map(|(heading, _)| heading.to_string()).collect();
+    table_row(board, headings, columns, HINT_GREY);
+    let mut runs = runs.peekable();
+    if runs.peek().is_none() {
+        board.spawn(text("No Records yet.", 20.0, HINT_GREY));
+    }
+    for (rank, run) in runs.enumerate() {
+        table_row(board, record_cells(rank, run), columns, Color::WHITE);
+        for mate in &run.teammates {
+            teammate_line(board, mate);
+        }
+        if run.won {
+            let heat = run.heat.map_or(String::new(), |heat| format!(" at Heat {heat}"));
+            board.spawn(text(format!("Won{heat}"), 16.0, NEW_BEST_GOLD));
+        }
+        if let Some(heat) = run.heat.filter(|_| !run.won) {
+            board.spawn(text(format!("Heat {heat}"), 16.0, HINT_GREY));
+        }
+        if !run.conditions.is_empty() {
+            let set: Vec<String> = run.conditions.iter().map(|each| format!("{} {}", condition_name(&each.id), each.count)).collect();
+            board.spawn(text(format!("Conditions: {}", set.join(", ")), 16.0, HINT_GREY));
+        }
+        if let Some(kit) = run.kit.as_deref().filter(|kit| *kit != "standard") {
+            let mut name = kit.to_string();
+            name[..1].make_ascii_uppercase();
+            board.spawn(text(format!("{name} Kit"), 16.0, HINT_GREY));
+        }
+        let off = off_types(run);
+        if !off.is_empty() {
+            let labels: Vec<_> = off.iter().map(|kind| kind.label()).collect();
+            board.spawn(text(format!("Off: {}", labels.join(", ")), 16.0, HINT_GREY));
+        }
+        if earlier_version(run, current) {
+            board.spawn(text(EARLIER_VERSION_TAG, 16.0, HINT_GREY));
+        }
+    }
+}
+
 /// Rebuilds the tabs, the tab's boards and Lifetime Stats.
 fn refresh_records(
     mut commands: Commands,
@@ -550,6 +613,7 @@ fn refresh_records(
     tab: Res<RecordsTab>,
     players: Res<RecordsPlayers>,
     file: Res<RecordsFile>,
+    known: Res<KnownMaps>,
 ) {
     let Ok(board) = board.single() else {
         return;
@@ -587,41 +651,21 @@ fn refresh_records(
                     }
                 });
 
+            // Every Shipped Map, then each Custom Map with Records on this tab.
             for map in MapId::ALL {
                 board.spawn(text(map.name(), 28.0, Color::WHITE));
-                let headings = columns.iter().map(|(heading, _)| heading.to_string()).collect();
-                table_row(board, headings, &columns, HINT_GREY);
-                let mut runs = file.records.board(map, mode, players).peekable();
-                if runs.peek().is_none() {
-                    board.spawn(text("No Records yet.", 20.0, HINT_GREY));
+                let key = MapKey::shipped(map);
+                let current = known.get(&key).map(|map| map.hash);
+                records_table(board, file.records.board(&key, mode, players), current, &columns);
+            }
+            for key in file.records.custom_boards(mode, players) {
+                let map = known.get(key);
+                let name = map.map(|map| map.name.as_str()).or_else(|| file.records.name_of(key)).unwrap_or_default();
+                board.spawn(text(map_heading(name, &key.creator), 28.0, Color::WHITE));
+                if let Some(line) = map.and_then(|map| lineage_line(&map.lineage)) {
+                    board.spawn(text(line, 18.0, HINT_GREY));
                 }
-                for (rank, run) in runs.enumerate() {
-                    table_row(board, record_cells(rank, run), &columns, Color::WHITE);
-                    for mate in &run.teammates {
-                        teammate_line(board, mate);
-                    }
-                    if run.won {
-                        let heat = run.heat.map_or(String::new(), |heat| format!(" at Heat {heat}"));
-                        board.spawn(text(format!("Won{heat}"), 16.0, NEW_BEST_GOLD));
-                    }
-                    if let Some(heat) = run.heat.filter(|_| !run.won) {
-                        board.spawn(text(format!("Heat {heat}"), 16.0, HINT_GREY));
-                    }
-                    if !run.conditions.is_empty() {
-                        let set: Vec<String> = run.conditions.iter().map(|each| format!("{} {}", condition_name(&each.id), each.count)).collect();
-                        board.spawn(text(format!("Conditions: {}", set.join(", ")), 16.0, HINT_GREY));
-                    }
-                    if let Some(kit) = run.kit.as_deref().filter(|kit| *kit != "standard") {
-                        let mut name = kit.to_string();
-                        name[..1].make_ascii_uppercase();
-                        board.spawn(text(format!("{name} Kit"), 16.0, HINT_GREY));
-                    }
-                    let off = off_types(run);
-                    if !off.is_empty() {
-                        let labels: Vec<_> = off.iter().map(|kind| kind.label()).collect();
-                        board.spawn(text(format!("Off: {}", labels.join(", ")), 16.0, HINT_GREY));
-                    }
-                }
+                records_table(board, file.records.board(key, mode, players), map.map(|map| map.hash), &columns);
             }
 
             let lifetime = &file.lifetime;
@@ -667,7 +711,7 @@ fn refresh_records(
             }
             let best: Vec<_> = MapId::ALL
                 .iter()
-                .map(|&map| match lifetime.best_round(map, mode, players) {
+                .map(|&map| match lifetime.best_round(&MapKey::shipped(map), mode, players) {
                     Some(round) => format!("{} {round}", map.name()),
                     None => format!("{} -", map.name()),
                 })
@@ -754,7 +798,7 @@ fn spawn_game_over(
                 lines.spawn(text(
                     format!(
                         "{}  ·  {:?}  ·  {}",
-                        record.map.name(),
+                        record.map_name,
                         record.mode,
                         format_date(record.date)
                     ),
@@ -1374,5 +1418,67 @@ fn main_menu_back(
 ) {
     if input.just_pressed(KeyCode::Escape) && *screen.get() != MainMenuScreen::Root {
         next.set(back_from(Some(*screen.get()), &back_to));
+    }
+}
+
+#[cfg(test)]
+mod records_page_tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+    use crate::storage::map_file::load;
+    use crate::storage::map_file::model::LineageEntry;
+    use crate::storage::map_file::MapFile;
+    use crate::storage::save::tests::TempDir;
+
+    /// A solo Classic Record on `map`.
+    fn record(map: MapKey, name: &str, date: u64, hash: Option<MapHash>) -> RunRecord {
+        let text = "(map: (id: \"c34a0e6d-d934-452a-a5b5-38cf3ab5f8e9\", creator: \"\"), map_name: \"\", mode: Classic, \
+                    date: 0, round: 3, kills: 9, headshots: 2, downs: 1, points_earned: 900, survived_secs: 61.0)";
+        RunRecord { map, map_name: name.into(), date, hash, ..ron::from_str(text).unwrap() }
+    }
+
+    /// The Records page's lines, top to bottom.
+    fn page(file: RecordsFile, known: KnownMaps) -> Vec<String> {
+        let mut world = World::new();
+        world.insert_resource(file);
+        world.insert_resource(known);
+        world.insert_resource(RecordsTab(Mode::Classic));
+        world.init_resource::<RecordsPlayers>();
+        let board = world.spawn(RecordsBoard).id();
+        world.run_system_once(refresh_records).unwrap();
+        let children: Vec<Entity> = world.get::<Children>(board).unwrap().iter().collect();
+        children.into_iter().filter_map(|child| world.get::<Text>(child).map(|text| text.0.clone())).collect()
+    }
+
+    #[test]
+    fn custom_maps_with_records_follow_the_shipped_ones() {
+        let dir = TempDir::new("records-page");
+        let mut fork = MapFile::new(uuid::Uuid::from_u128(7), "Ana", "Fort");
+        fork.lineage.push(LineageEntry { id: fork.id, creator: "Bo".into(), name: "Keep".into() });
+        load::store(&load::player_map_dir(&dir.0, fork.id), &fork).unwrap();
+        let gone = MapKey { id: uuid::Uuid::from_u128(8), creator: "Cy".into() };
+        let mut file = RecordsFile::default();
+        file.add(record(MapKey::of(&fork), "Fort as it was", 20, Some(MapHash::of_bytes(b"old"))));
+        file.add(record(gone, "Hut", 10, Some(MapHash::of_bytes(b"hut"))));
+        let known = KnownMaps::load(Some(&dir.0), &dir.0.join("no-assets"));
+
+        let lines = page(file, known);
+        let at = |wanted: &str| lines.iter().position(|line| line == wanted).unwrap_or_else(|| panic!("{wanted}: {lines:?}"));
+        // Every Shipped Map shows, played or not.
+        assert!(at("Greybox") < at("Refinery"));
+        assert!(at("Refinery") < at("Fort by Ana"));
+        assert_eq!(at("from Keep by Bo"), at("Fort by Ana") + 1);
+        assert!(at("Fort by Ana") < at("Hut by Cy"), "the newest first");
+        let tags: Vec<_> = lines.iter().enumerate().filter(|(_, line)| *line == EARLIER_VERSION_TAG).collect();
+        assert_eq!(tags.len(), 1, "only the Map that is here can have moved on: {lines:?}");
+        assert!(tags[0].0 < at("Hut by Cy"));
+    }
+
+    #[test]
+    fn with_no_custom_records_the_page_lists_only_the_shipped_maps() {
+        let lines = page(RecordsFile::default(), KnownMaps::default());
+        assert_eq!(lines.iter().filter(|line| *line == "No Records yet.").count(), MapId::ALL.len());
+        assert!(!lines.iter().any(|line| line.contains(" by ")), "{lines:?}");
     }
 }
