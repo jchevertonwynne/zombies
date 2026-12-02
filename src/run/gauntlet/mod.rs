@@ -1390,10 +1390,14 @@ pub(crate) fn set_run_modifiers(
     };
 }
 
+/// What a Custom Map's Game Over says in place of its Scrip.
+const CUSTOM_MAP_LINE: &str = "Custom Map: no Scrip";
+
 /// The Run ended, at Game Over or on quit: each completed Round pays its number in Scrip, and each
 /// cleared Boss Round its Act's bonus, saved straight away (the app may be exiting) and shown on
-/// the Game Over screen, under the Win if the Run reached it.
-fn pay_scrip(
+/// the Game Over screen, under the Win if the Run reached it. A Run on a Custom Map pays nothing,
+/// and says so where the Scrip would be.
+pub(crate) fn pay_scrip(
     round: Res<Round>,
     arc: Res<RunArc>,
     (variety, heat): (Res<RoundVariety>, Res<RunHeat>),
@@ -1401,7 +1405,7 @@ fn pay_scrip(
     mut file: ResMut<GauntletFile>,
     dir: Res<SaveDir>,
     mut lines: ResMut<GameOverLines>,
-    tainted: Res<crate::storage::records::RunTainted>,
+    (tainted, map): (Res<crate::storage::records::RunTainted>, Res<crate::storage::records::RunMap>),
 ) {
     // A Tainted Run pays nothing and says nothing of it.
     if tainted.0 {
@@ -1411,9 +1415,11 @@ fn pay_scrip(
     // The Run's total (Rounds plus Act bonuses) is multiplied by Heat; Commendation Scrip never is.
     let total = scrip_for_rounds(rounds_completed(round.number, in_intermission)).saturating_add(arc.act_scrip);
     let scrip = heat::scaled_scrip(total, heat.total());
-    file.pay(scrip);
-    file.elites_killed = file.elites_killed.max(log.elites_total());
-    store_progress(&file, &dir);
+    if map.shipped {
+        file.pay(scrip);
+        file.elites_killed = file.elites_killed.max(log.elites_total());
+        store_progress(&file, &dir);
+    }
     if arc.won {
         lines.0.push("RUN WON".to_string());
     }
@@ -1431,9 +1437,11 @@ fn pay_scrip(
     if variety.twists_survived > 0 {
         lines.0.push(format!("Twists survived {}", variety.twists_survived));
     }
-    lines
-        .0
-        .push(format!("Scrip earned {}", crate::ui::hud::with_commas(scrip)));
+    lines.0.push(if map.shipped {
+        format!("Scrip earned {}", crate::ui::hud::with_commas(scrip))
+    } else {
+        CUSTOM_MAP_LINE.to_string()
+    });
 }
 
 /// The ids of the first `count` Boons, for a test to offer.
@@ -1445,9 +1453,13 @@ pub fn sample_boon_ids(count: usize) -> Vec<String> {
 #[cfg(test)]
 mod taint_tests {
     use super::*;
-    use crate::storage::records::RunTainted;
+    use crate::storage::records::{RunMap, RunTainted};
 
     fn ended(tainted: bool) -> App {
+        ended_on(tainted, RunMap::default())
+    }
+
+    fn ended_on(tainted: bool, map: RunMap) -> App {
         let mut app = App::new();
         app.init_resource::<RunArc>()
             .init_resource::<RoundVariety>()
@@ -1459,6 +1471,7 @@ mod taint_tests {
             .insert_resource(SaveDir(None))
             .init_resource::<GameOverLines>()
             .insert_resource(RunTainted(tainted))
+            .insert_resource(map)
             .insert_resource(Round::in_progress(6))
             .add_systems(Update, pay_scrip);
         app.update();
@@ -1470,6 +1483,50 @@ mod taint_tests {
         let app = ended(false);
         assert!(app.world().resource::<GauntletFile>().scrip > 0);
         assert!(!app.world().resource::<GameOverLines>().0.is_empty());
+    }
+
+    #[test]
+    fn a_custom_map_run_records_but_pays_no_scrip_or_commendation() {
+        use crate::economy::points::Points;
+        use crate::net::play::Scoreboard;
+        use crate::players::player::{LocalPlayer, Player, Seat};
+        use crate::storage::records::{
+            RecordsFile, RunElitesKilled, RunPlayers, RunRecorded, RunSpecialZombies, RunWon, record_run,
+        };
+        let map = RunMap { shipped: false, ..RunMap::default() };
+        let mut app = ended_on(false, map.clone());
+        // `elites_100`'s facts are met as the Run ends: the Record is written, nothing is paid.
+        let log = commendations::RunLog { elites: crate::tuning::COMMENDATION_ELITE_KILLS, ..commendations::RunLog::new(0) };
+        app.insert_resource(log)
+            .insert_resource(UnlockAll(false))
+            .insert_resource(RecordsFile::default())
+            .insert_resource(Mode::Gauntlet)
+            .init_resource::<RecordExtras>()
+            .init_resource::<RunWon>()
+            .init_resource::<RunKit>()
+            .init_resource::<RunElitesKilled>()
+            .init_resource::<RunHeatRecord>()
+            .init_resource::<RunSpecialZombies>()
+            .init_resource::<RunPlayers>()
+            .init_resource::<RunRecorded>()
+            .init_resource::<Scoreboard>()
+            .init_resource::<crate::state::RunType>()
+            .add_message::<commendations::CommendationEarned>()
+            .add_systems(Update, (record_run, commendations::earn_commendations));
+        app.world_mut().spawn((LocalPlayer, Player, Seat(0), crate::run::stats::RunStats::default(), Points::default()));
+        app.world_mut().resource_mut::<GameOverLines>().0.clear();
+        app.update();
+
+        let file = app.world().resource::<GauntletFile>();
+        assert_eq!((file.scrip, file.elites_killed), (0, 0));
+        assert!(file.commendations.is_empty());
+        assert!(app.world().resource::<commendations::RunCommendations>().0.is_empty());
+        let lines = &app.world().resource::<GameOverLines>().0;
+        assert_eq!(lines.last().map(String::as_str), Some("Custom Map: no Scrip"), "{lines:?}");
+        assert!(!lines.iter().any(|line| line.starts_with("Scrip earned")), "{lines:?}");
+        let records = app.world().resource::<RecordsFile>();
+        assert_eq!(records.records.board(&map.key, Mode::Gauntlet, 1).count(), 1);
+        assert_eq!(records.lifetime.runs, 1, "Lifetime Stats count every Map");
     }
 
     #[test]
