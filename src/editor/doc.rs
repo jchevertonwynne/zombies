@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::maps::library;
 use crate::storage::map_file::load::{self, ASSETS_DIR, MAP_RON, MapFileError, MapSource};
 use crate::storage::map_file::model::{LineageEntry, MapFile};
 
@@ -187,26 +188,41 @@ impl Document {
     /// allowed, whatever validation says of the Map.
     pub fn save(&mut self, name: &str, save_dir: Option<&Path>) -> Result<Saved, SaveError> {
         self.commit();
+        if !name.trim().is_empty() && !self.is_mine(name) && !self.dirty() {
+            return Err(SaveError::NothingToFork);
+        }
+        self.write(name, save_dir)
+    }
+
+    /// Forks a Map that isn't `name`'s into their Maps folder as it stands, changed or not: what
+    /// the Map Editor's menu does when asked to Fork.
+    pub fn fork(&mut self, name: &str, save_dir: Option<&Path>) -> Result<Saved, SaveError> {
+        self.commit();
+        if self.is_mine(name) {
+            return Err(SaveError::NothingToFork);
+        }
+        self.write(name, save_dir)
+    }
+
+    fn write(&mut self, name: &str, save_dir: Option<&Path>) -> Result<Saved, SaveError> {
         if name.trim().is_empty() {
             return Err(SaveError::NoName);
         }
         let save_dir = save_dir.ok_or(SaveError::NoSaveDir)?;
         let forked = !self.is_mine(name);
-        if forked && !self.dirty() {
-            return Err(SaveError::NothingToFork);
-        }
         let map = self.as_mine(name);
         load::check(&map)?;
         let dir = load::player_map_dir(save_dir, map.id);
         let io = |what: String| move |source| SaveError::Io { what, source };
 
         // A Map already filed there that isn't the one being edited (an earlier Fork of the same
-        // Map, or one from before a change of Name) is kept beside the new one.
+        // Map, or one from before a change of Name), or that this save Forks, is kept beside the
+        // new one.
         let there = fs::read(dir.join(MAP_RON)).ok();
-        let known = dir == self.dir && there == self.on_disk;
+        let known = dir == self.dir && there == self.on_disk && !forked;
         let backup = match &there {
             Some(bytes) if !known => {
-                let path = (1..).map(|n| dir.join(format!("{MAP_RON}.bak{n}"))).find(|path| !path.exists()).expect("some number is free");
+                let path = library::backup_path(&dir);
                 fs::write(&path, bytes).map_err(io(format!("keep a copy of the Map already in {}", dir.display())))?;
                 Some(path)
             }

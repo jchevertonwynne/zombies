@@ -8,7 +8,9 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::players::controls::{Action, Binding, Bindings};
 use crate::ui::hud::{ROUND_RED, full_screen, text, with_commas};
+use crate::maps::library::Library;
 use crate::maps::map::{MapId, loaded_maps};
+use crate::ui::maps::{self, MapsButton};
 use crate::run::gauntlet::heat::condition_name;
 use crate::run::gauntlet::kits::kit_picker;
 use crate::run::gauntlet::progress::GauntletFile;
@@ -45,9 +47,7 @@ pub enum MenuButton {
     EditName,
     /// Highlights a Mode on the Mode screen, remembering it as the last Mode.
     PickMode(Mode),
-    /// Highlights a Map on the Mode screen, remembering it as the last Map.
-    PickMap(MapId),
-    /// Starts a Run in the highlighted Mode on the highlighted Map.
+    /// Starts a Run in the highlighted Mode on the Map picked.
     Start,
     Armory,
     Records,
@@ -125,6 +125,8 @@ pub struct GameOverLines(pub Vec<String>);
 /// Where Back (and Esc) goes from the screens that can be opened from more than one place.
 #[derive(Resource)]
 pub struct BackTo {
+    /// The Map picker, from the Mode screen or from a Co-op Room.
+    pub maps: MainMenuScreen,
     /// The Armory, from the Mode screen or from a Co-op Room.
     pub armory: MainMenuScreen,
     /// The Name screen, from the Co-op screen or Settings.
@@ -134,6 +136,7 @@ pub struct BackTo {
 impl Default for BackTo {
     fn default() -> Self {
         Self {
+            maps: MainMenuScreen::Mode,
             armory: MainMenuScreen::Mode,
             name: MainMenuScreen::Coop,
         }
@@ -209,6 +212,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<GameOverLines>()
             .init_resource::<Rebinding>()
             .init_resource::<BackTo>()
+            .init_resource::<Library>()
             .add_message::<ResetGauntletProgress>()
             .add_systems(Update, scroll_on_wheel)
             .add_systems(
@@ -217,7 +221,7 @@ impl Plugin for MenuPlugin {
             )
             .add_systems(OnEnter(GameState::MainMenu), spawn_menu_camera)
             .add_systems(OnEnter(MainMenuScreen::Root), spawn_main_menu)
-            .add_systems(OnEnter(MainMenuScreen::Mode), spawn_mode_screen)
+            .add_systems(OnEnter(MainMenuScreen::Mode), (maps::read_chosen, spawn_mode_screen).chain())
             .add_systems(OnEnter(MainMenuScreen::Records), spawn_records)
             .add_systems(OnEnter(MainMenuScreen::Settings), spawn_main_menu_settings)
             .add_systems(OnEnter(PauseScreen::Root), spawn_pause_menu)
@@ -239,7 +243,9 @@ impl Plugin for MenuPlugin {
                 Update,
                 refresh_mode_screen
                     .run_if(in_state(MainMenuScreen::Mode))
-                    .run_if(|settings: Res<Settings>, file: Res<GauntletFile>| settings.is_changed() || file.is_changed()),
+                    .run_if(|settings: Res<Settings>, file: Res<GauntletFile>, library: Res<Library>| {
+                        settings.is_changed() || file.is_changed() || library.is_changed()
+                    }),
             )
             .add_systems(
                 Update,
@@ -347,6 +353,7 @@ fn spawn_main_menu(mut commands: Commands) {
         ));
         button(menu, "Play", MenuButton::Play, 280.0);
         button(menu, "Co-op", MenuButton::Coop, 280.0);
+        button(menu, "Map Editor", MapsButton::MapEditor, 280.0);
         button(menu, "Records", MenuButton::Records, 280.0);
         button(menu, "Settings", MenuButton::Settings, 280.0);
         button(menu, "Quit", MenuButton::Quit, 280.0);
@@ -363,8 +370,7 @@ fn spawn_main_menu(mut commands: Commands) {
         .insert(DespawnOnExit(MainMenuScreen::Root));
 }
 
-fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<GauntletFile>) {
-    let (mode, map) = (settings.last_mode, settings.last_map);
+fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<GauntletFile>, library: Res<Library>, records: Res<RecordsFile>) {
     let screen = screen(&mut commands, MENU_BACKGROUND, |screen| {
         screen.spawn((
             text("MODE", 64.0, Color::WHITE),
@@ -380,10 +386,11 @@ fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(14.0),
+                    max_width: percent(90.0),
                     ..default()
                 },
             ))
-            .with_children(|board| mode_board(board, mode, map, &file));
+            .with_children(|board| mode_board(board, &settings, &file, &library, &records));
         button(screen, "Back", MenuButton::Back, 280.0);
     });
     commands
@@ -391,9 +398,10 @@ fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<
         .insert(DespawnOnExit(MainMenuScreen::Mode));
 }
 
-/// The Mode buttons and the Map buttons, each with the highlighted one in red and a line on what
-/// it's like, the Armory while Gauntlet is highlighted, and Start.
-fn mode_board(board: &mut ChildSpawnerCommands, highlighted: Mode, map: MapId, file: &GauntletFile) {
+/// The Mode buttons, with the highlighted one in red and a line on what it's like, the Map picked
+/// with the way to the picker, the Armory while Gauntlet is highlighted, and Start.
+fn mode_board(board: &mut ChildSpawnerCommands, settings: &Settings, file: &GauntletFile, library: &Library, records: &RecordsFile) {
+    let highlighted = settings.last_mode;
     board
         .spawn(Node {
             column_gap: px(16.0),
@@ -414,24 +422,7 @@ fn mode_board(board: &mut ChildSpawnerCommands, highlighted: Mode, map: MapId, f
         Mode::Gauntlet => "Classic, with a build that grows Round by Round.",
     };
     board.spawn(text(blurb, 22.0, HINT_GREY));
-    board
-        .spawn(Node {
-            column_gap: px(16.0),
-            row_gap: px(10.0),
-            margin: UiRect::top(px(10.0)),
-            // Wraps onto more rows when the Maps don't fit the window, so each stays reachable.
-            flex_wrap: FlexWrap::Wrap,
-            justify_content: JustifyContent::Center,
-            max_width: percent(100.0),
-            ..default()
-        })
-        .with_children(|row| {
-            for &choice in loaded_maps() {
-                let color = if choice == map { ROUND_RED } else { Color::WHITE };
-                colored_button(row, choice.name(), MenuButton::PickMap(choice), 240.0, color);
-            }
-        });
-    board.spawn(text(map.blurb(), 22.0, HINT_GREY));
+    maps::summary(board, settings, library, records);
     if highlighted == Mode::Gauntlet {
         button(board, "Armory", MenuButton::Armory, 280.0);
         kit_picker(board, file);
@@ -444,13 +435,14 @@ fn refresh_mode_screen(
     board: Query<Entity, With<ModeBoard>>,
     settings: Res<Settings>,
     file: Res<GauntletFile>,
+    library: Res<Library>,
+    records: Res<RecordsFile>,
 ) {
-    let (mode, map) = (settings.last_mode, settings.last_map);
     for board in &board {
         commands
             .entity(board)
             .despawn_children()
-            .with_children(|board| mode_board(board, mode, map, &file));
+            .with_children(|board| mode_board(board, &settings, &file, &library, &records));
     }
 }
 
@@ -1257,7 +1249,7 @@ fn activate_button(
     ),
     (mut next_pause_screen, mut leaves): (ResMut<NextState<PauseScreen>>, MessageWriter<LeaveRun>),
     mut exit: MessageWriter<AppExit>,
-    (mut back_to, mut party): (ResMut<BackTo>, Option<ResMut<Party>>),
+    (mut back_to, mut party, library): (ResMut<BackTo>, Option<ResMut<Party>>, Res<Library>),
 ) {
     let main_menu = main_menu.map(|screen| *screen.get());
     let in_main_menu = main_menu.is_some();
@@ -1271,16 +1263,15 @@ fn activate_button(
                 settings.last_mode = picked;
             }
         }
-        MenuButton::PickMap(picked) => {
-            if settings.last_map != picked {
-                settings.last_map = picked;
+        // A Custom Map that can't be played (yet) starts nothing: the screen says why.
+        MenuButton::Start => match maps::chosen(&mut settings, &library) {
+            Ok(chosen) => {
+                *mode = settings.last_mode;
+                *map = chosen;
+                next_game.set(GameState::Playing);
             }
-        }
-        MenuButton::Start => {
-            *mode = settings.last_mode;
-            *map = settings.last_map;
-            next_game.set(GameState::Playing);
-        }
+            Err(why) => info!("Can't start: {why}"),
+        },
         MenuButton::Coop => {
             back_to.name = MainMenuScreen::Coop;
             next_main_menu.set(if settings.name.is_empty() {
@@ -1403,6 +1394,7 @@ fn setting_values(settings: Res<Settings>, mut values: Query<(&SettingValue, &mu
 fn back_from(screen: Option<MainMenuScreen>, back_to: &BackTo) -> MainMenuScreen {
     match screen {
         Some(MainMenuScreen::Armory) => back_to.armory,
+        Some(MainMenuScreen::Maps) => back_to.maps,
         Some(MainMenuScreen::Name) => back_to.name,
         Some(MainMenuScreen::Join | MainMenuScreen::Room) => MainMenuScreen::Coop,
         _ => MainMenuScreen::Root,

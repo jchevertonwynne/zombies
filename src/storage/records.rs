@@ -176,10 +176,37 @@ pub fn map_heading(name: &str, creator: &str) -> String {
     }
 }
 
-/// The line crediting the Maps a Fork came from, its parent first. `None` for a Map that isn't one.
+/// The most ancestors a Lineage line names; the rest are counted.
+pub const MOST_ANCESTORS: usize = 3;
+
+/// The ancestors a Lineage line names, parent first, and how many more there are.
+pub fn ancestors(lineage: &[LineageEntry]) -> (impl Iterator<Item = &LineageEntry>, usize) {
+    (lineage.iter().rev().take(MOST_ANCESTORS), lineage.len().saturating_sub(MOST_ANCESTORS))
+}
+
+/// What a Lineage line says of the ancestors it only counts.
+pub fn more_line(more: usize) -> String {
+    format!("…and {more} more")
+}
+
+/// The line crediting the Maps a Fork came from, its parent first, and past [`MOST_ANCESTORS`]
+/// how many more. `None` for a Map that isn't a Fork.
 pub fn lineage_line(lineage: &[LineageEntry]) -> Option<String> {
-    let from: Vec<_> = lineage.iter().rev().map(|entry| format!("from {}", map_heading(&entry.name, &entry.creator))).collect();
+    let (named, more) = ancestors(lineage);
+    let mut from: Vec<_> = named.map(|entry| format!("from {}", map_heading(&entry.name, &entry.creator))).collect();
+    if more > 0 {
+        from.push(more_line(more));
+    }
     (!from.is_empty()).then(|| from.join(", "))
+}
+
+/// A Map with its creator and Lineage on one line: "Fort by Ana, from Keep by Bo".
+pub fn credit_line(name: &str, creator: &str, lineage: &[LineageEntry]) -> String {
+    let heading = map_heading(name, creator);
+    match lineage_line(lineage) {
+        Some(from) => format!("{heading}, {from}"),
+        None => heading,
+    }
 }
 
 /// Whether a Run Record was played on another version of its Map than the one that is `current`.
@@ -1496,6 +1523,19 @@ mod tests {
         assert!(!earlier_version(&on(Some(hash("a"))), Some(hash("a"))));
         assert!(!earlier_version(&on(None), Some(hash("b"))), "a Record from before Map Files has no tag");
         assert!(!earlier_version(&on(Some(hash("a"))), None), "the Map File isn't here");
+    }
+
+    #[test]
+    fn the_lineage_line_shortens_past_three() {
+        let ancestors = |count: u32| -> Vec<LineageEntry> {
+            (1..=count).map(|n| LineageEntry { id: uuid::Uuid::from_u128(1), creator: format!("P{n}"), name: format!("Map {n}") }).collect()
+        };
+        assert_eq!(lineage_line(&[]), None);
+        assert_eq!(credit_line("Fort", "Ana", &[]), "Fort by Ana");
+        assert_eq!(credit_line("Fort", "Ana", &ancestors(1)), "Fort by Ana, from Map 1 by P1");
+        assert_eq!(lineage_line(&ancestors(3)).unwrap(), "from Map 3 by P3, from Map 2 by P2, from Map 1 by P1");
+        assert_eq!(lineage_line(&ancestors(4)).unwrap(), "from Map 4 by P4, from Map 3 by P3, from Map 2 by P2, …and 1 more");
+        assert_eq!(credit_line("Fort", "Ana", &ancestors(9)), "Fort by Ana, from Map 9 by P9, from Map 8 by P8, from Map 7 by P7, …and 6 more");
     }
 
     #[test]

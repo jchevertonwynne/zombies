@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 use super::protocol::PROTOCOL;
 use super::transport::runtime;
-use crate::maps::map::MapId;
 use crate::run::mode::Mode;
 use crate::tuning::*;
 
@@ -85,9 +84,13 @@ pub struct Listed {
 
 const SEPARATOR: &str = " · ";
 
+/// The most of a Map's name a status line takes: a Custom Map's can be long.
+const MAP_NAME_BYTES: usize = 40;
+
 /// The status line a Room lists: Map, Mode and, once there is any, Heat.
-pub fn status_line(map: MapId, mode: Mode, heat: u8) -> String {
-    let mut line = format!("{}{SEPARATOR}{mode:?}", map.name());
+pub fn status_line(map: &str, mode: Mode, heat: u8) -> String {
+    let map = fit(&map.replace(SEPARATOR, " "), MAP_NAME_BYTES);
+    let mut line = format!("{map}{SEPARATOR}{mode:?}");
     if heat > 0 {
         line.push_str(&format!("{SEPARATOR}Heat {heat}"));
     }
@@ -496,7 +499,7 @@ mod tests {
                     max: 4,
                     status: Status {
                         players: 2,
-                        circuit: status_line(MapId::Greybox, Mode::Gauntlet, 0),
+                        circuit: status_line("Greybox", Mode::Gauntlet, 0),
                         racing: false,
                     },
                 },
@@ -572,7 +575,7 @@ mod tests {
             unlisted: false,
             status: Status {
                 players,
-                circuit: status_line(MapId::Greybox, Mode::Classic, 0),
+                circuit: status_line("Greybox", Mode::Classic, 0),
                 racing: false,
             },
         }
@@ -705,7 +708,7 @@ mod tests {
 
     #[test]
     fn the_status_line_round_trips_and_names_fit_the_lobby() {
-        let line = status_line(MapId::Greybox, Mode::Gauntlet, 7);
+        let line = status_line("Greybox", Mode::Gauntlet, 7);
         assert_eq!(line, "Greybox · Gauntlet · Heat 7");
         assert_eq!(read_status_line(&line), ("Greybox".into(), "Gauntlet".into(), 7));
         assert_eq!(read_status_line("Greybox · Classic").2, 0);

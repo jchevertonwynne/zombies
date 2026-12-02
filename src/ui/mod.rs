@@ -3,4 +3,5 @@
 pub mod cheat_panel;
 pub mod coop;
 pub mod hud;
+pub mod maps;
 pub mod menu;

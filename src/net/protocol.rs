@@ -15,6 +15,7 @@ use super::world::{Request, WorldEvent};
 use crate::maps::map::MapId;
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
+use crate::storage::records::MapKey;
 use crate::tuning::{PLAYER_NAME_MAX_CHARS, ROOM_SEATS};
 
 /// Who a message is from or for, as the Host numbers them. The Host is `HOST`.
@@ -26,7 +27,7 @@ pub type Seat = u8;
 
 /// What version of the wire format this game speaks. The Host refuses a Player on
 /// another, and it is raised whenever the format changes (along with the ALPN).
-pub const PROTOCOL: u32 = 25;
+pub const PROTOCOL: u32 = 26;
 
 /// The build this game is, set when it is compiled: CI puts the release (the git tag without
 /// its `v`, so `v0.3.0` is `0.3.0`) in `ZOMBIES_BUILD`, and a build without it is `dev`. The
@@ -62,9 +63,12 @@ pub enum Refusal {
     /// The Host is on another build (what it says it is), though a Player on it would speak the
     /// same wire.
     Build(String),
-    /// The Player's copy of the Host's Map, named here, isn't the Host's version of it. Found
-    /// by the Player's own game.
+    /// The Player's copy of the Host's Shipped Map, named here, isn't the Host's version of it.
+    /// Found by the Player's own game.
     Map(String),
+    /// The Player has no copy of the very version of the Custom Map the Host picked, credited
+    /// here. Found by the Player's own game.
+    NoMap(String),
     /// Every Seat in the Room is taken.
     Full,
     /// The Room has a password and it wasn't the one given.
@@ -82,6 +86,7 @@ impl Refusal {
             Refusal::Version => "Host is on a different version".into(),
             Refusal::Build(host) => format!("Host is on {host}, you are on {BUILD}, run update"),
             Refusal::Map(name) => format!("Your {name} differs from the Host's, run update"),
+            Refusal::NoMap(map) => format!("You don't have the Host's copy of {map}, and it can't be sent yet"),
             Refusal::Full => "Room is full".into(),
             Refusal::WrongPassword => "Wrong password".into(),
             Refusal::Started => "Run already started".into(),
@@ -116,10 +121,7 @@ pub struct RoomView {
     /// What others type to find the Room. Empty until the lobby has given one.
     pub code: String,
     pub mode: Mode,
-    pub map: MapId,
-    /// The Host's `map_hash` of it: a Player whose own differs would number its Zones, windows
-    /// and path nodes otherwise.
-    pub map_hash: Option<[u8; 32]>,
+    pub map: RoomMap,
     /// The Host's Degrees, one per Condition in `Condition::ALL` order. Every machine's Run
     /// takes these, not its own save's.
     pub heat: [u8; 8],
@@ -129,6 +131,29 @@ pub struct RoomView {
     pub locked: bool,
     /// Who sits in each Seat, the Host's first.
     pub seats: [Option<SeatView>; ROOM_SEATS],
+}
+
+/// The Map a Room is on, named so that another machine can find its own copy of it: by its key
+/// (Map id and creator) and the hash of the version. A Host's `MapId` for a Custom Map means
+/// nothing on another machine.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RoomMap {
+    pub key: MapKey,
+    pub name: String,
+    /// The Host's `map_hash` of it: a Player whose own differs would number its Zones, windows
+    /// and path nodes otherwise.
+    pub hash: Option<[u8; 32]>,
+}
+
+impl RoomMap {
+    /// The Host's `map`.
+    pub fn of(map: MapId) -> Self {
+        let key = match map.layout().file {
+            Some(file) => MapKey::of(&file.map),
+            None => MapKey::shipped(map),
+        };
+        Self { key, name: map.name().to_string(), hash: map_hash(map) }
+    }
 }
 
 /// The hash of the Map File `map` is played from on this machine; `None` for a Map built into the

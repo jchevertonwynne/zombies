@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::players::controls::Bindings;
+use crate::maps::library::CustomPick;
 use crate::maps::map::MapId;
 use crate::run::mode::Mode;
 use crate::storage::save::{self, SaveFile};
@@ -40,6 +41,10 @@ pub struct Settings {
     /// Map, which start on the Greybox.
     #[serde(default)]
     pub last_map: MapId,
+    /// The Custom Map last picked, which is then the choice in place of `last_map` (that only
+    /// ever names a Shipped Map).
+    #[serde(default)]
+    pub last_custom: Option<CustomPick>,
     /// Key bindings changed from the defaults. Missing from Settings saved before they existed,
     /// which start with every default.
     #[serde(default)]
@@ -63,6 +68,7 @@ impl Default for Settings {
             stance_keys: StanceMode::default(),
             last_mode: Mode::default(),
             last_map: Default::default(),
+            last_custom: None,
             bindings: Bindings::default(),
             name: String::new(),
         }
