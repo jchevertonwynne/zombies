@@ -19,6 +19,7 @@
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -29,6 +30,9 @@ use crate::maps::map::BarrierId;
 use crate::maps::zone::ZoneId;
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
+
+use crate::maps::darkness::Darkness;
+use crate::maps::surge::SurgeRules;
 
 use super::build::{Builder, Gap};
 use super::textures::Material;
@@ -96,7 +100,13 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const DAM: Layout = Layout {
+    name: "Dam",
+    blurb: "A dam's crest, its galleries and the turbine hall at its foot.",
+    tour: crate::tour::DAM,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the middle of the Crest Road, in a row facing Quick Revive.
     seats: [at(-4.5, CREST, 25.0), at(-1.5, CREST, 25.0), at(1.5, CREST, 25.0), at(4.5, CREST, 25.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -112,12 +122,12 @@ pub(super) const DAM: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[],
     water: &[],
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &[],
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -127,7 +137,9 @@ pub(super) const DAM: Layout = Layout {
     sapper: SapperTiming { first: DAM_SAPPER_FIRST_ROUNDS, gaps: DAM_SAPPER_ROUND_GAPS },
     sections: &SECTIONS,
     generators: &GENERATORS,
-    darkness: true,
+    darkness: Some(Darkness::DEFAULT),
+    surge: Some(SurgeRules::DEFAULT),
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::CREST_ROAD],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::AsphaltFloor, wall: super::textures::Material::ConcreteWall006 }),
@@ -152,7 +164,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the Gate
 /// Shaft, two Doors from the Crest Road. None is on the crest or in the Control Room.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Gate Shaft's east wall, at the foot of its stairs.
     (zones::GATE_SHAFT, at(-38.65, GALLERY, 4.5), Vec2::NEG_X),
     // Against the Spillway Gallery's north wall.
@@ -1038,13 +1050,13 @@ mod tests {
     #[test]
     fn the_dam_is_roofed_dressed_and_under_its_own_night_sky() {
         let layout = dam();
-        assert!(layout.roofed && layout.darkness);
+        assert!(layout.roofed && layout.dark());
         assert_eq!(layout.outdoor, &[zones::CREST_ROAD]);
         for &zone in layout.ids() {
             assert!(materials(MapId::Dam, Some(zone)).is_some(), "{zone:?} has no Material Set");
         }
         assert!(layout.look.sky_map.is_some());
-        assert_eq!(layout.look.ambient(layout.darkness), 0.0);
+        assert_eq!(layout.look.ambient(layout.dark()), 0.0);
     }
 
     /// The 14 Doors are all bought, at the layout's prices, and none waits for the Power.
@@ -1148,7 +1160,7 @@ mod tests {
     /// Six Box Locations, starting in the Gate Shaft, none on the crest or in the Control Room.
     #[test]
     fn six_box_locations_starting_in_the_gate_shaft() {
-        let zones: Vec<ZoneId> = MapId::Dam.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let zones: Vec<ZoneId> = MapId::Dam.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(zones, [zones::GATE_SHAFT, zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR, zones::TURBINE_HALL, zones::DRAINAGE_GALLERY, zones::SWITCHGEAR_ROOM]);
     }
 

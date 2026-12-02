@@ -69,11 +69,22 @@ impl FromWorld for ChalkMaterials {
 /// Zone always.
 pub fn lit(map: MapId, generators: &Generators, zone: ZoneId) -> bool {
     let layout = map.layout();
-    if !layout.darkness {
+    if !layout.dark() {
         return true;
     }
     let pack_a_punch = layout.section_of(zone).is_none() && zone_at(map, machine_at(map)) == Some(zone);
     if pack_a_punch { generators.all_held() } else { generators.powers(Some(zone)) }
+}
+
+/// Darkness on a Map: how far the close black fog lets the eye see.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Darkness {
+    pub fog_start: f32,
+    pub fog_end: f32,
+}
+
+impl Darkness {
+    pub const DEFAULT: Darkness = Darkness { fog_start: DARK_FOG_START, fog_end: DARK_FOG_END };
 }
 
 pub struct DarknessPlugin;
@@ -107,15 +118,13 @@ impl Plugin for DarknessPlugin {
 /// frame, while the Map loads: the shaders bloom needs compile then, and never stall a Round by
 /// being switched on later. (The ambient light is the Look's, which is none with Darkness.)
 fn light_camera(add: On<Add<PlayerCamera>>, map: Res<MapId>, mut commands: Commands) {
-    if !map.layout().darkness {
-        return;
-    }
+    let Some(darkness) = map.layout().darkness else { return };
     commands.entity(add.entity).insert((
         Hdr,
         Bloom::NATURAL,
         DistanceFog {
             color: Color::BLACK,
-            falloff: FogFalloff::Linear { start: DARK_FOG_START, end: DARK_FOG_END },
+            falloff: FogFalloff::Linear { start: darkness.fog_start, end: darkness.fog_end },
             ..default()
         },
     ));

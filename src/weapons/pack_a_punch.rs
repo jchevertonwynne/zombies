@@ -9,7 +9,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::maps::map::{MapId, STOREY};
+use crate::maps::map::MapId;
 
 use crate::weapons::ammo_mod::{ammo_mod_slots, repack_price};
 use crate::weapons::arsenal::WeaponId;
@@ -288,24 +288,9 @@ impl PackAPunch {
     }
 }
 
-/// The machine's spot on `map`, on the floor. It always faces +Z: on the Greybox, out of the
-/// Gazebo's Door; on the Quarry, along the Headframe's deck from just behind its front rail;
-/// on the Village, along the Church's chancel from its south end; on the Dam, up on the Control
-/// Room's dais from its south end; on the Cove, on the Sea Cave's rock shelf from its south end; on the Polder, on the Sluice House's
-/// winch platform from its south end; on the Sanatorium, on the Operating Theatre's floor from its
-/// south end, where the operating table stood; on the Archive, on the Strong Room's reading plinth against its south wall, west of the vault door; on the Refinery, on the Tower Deck against the north side of the cracking column.
+/// The machine's spot on `map`, on the floor. It always faces +Z.
 pub(crate) fn machine_at(map: MapId) -> Vec3 {
-    match map {
-        MapId::Greybox => Vec3::new(5.0, 0.0, -9.2),
-        MapId::Quarry => Vec3::new(2.0, 3.0 * STOREY, 35.2),
-        MapId::Village => Vec3::new(69.0, 0.45, 9.0),
-        MapId::Dam => Vec3::new(0.0, STOREY + 0.45, -0.8),
-        MapId::Cove => Vec3::new(-50.25, 0.6, -10.3),
-        MapId::Polder => Vec3::new(0.0, 0.6, 7.8),
-        MapId::Sanatorium => Vec3::new(22.0, STOREY, 46.0),
-        MapId::Archive => Vec3::new(4.0, 0.0, 21.0),
-        MapId::Refinery => Vec3::new(0.0, 2.0 * STOREY, 79.6),
-    }
+    map.layout().machines.pack_a_punch
 }
 const MACHINE_SIZE: Vec3 = Vec3::new(1.6, 1.6, 0.9);
 

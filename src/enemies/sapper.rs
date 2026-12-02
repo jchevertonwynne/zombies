@@ -41,7 +41,7 @@ use crate::enemies::request::{Entry, Requested, RequestedKind, SpawnProfile, Spa
 use crate::storage::settings::Settings;
 use crate::enemies::special::{SpecialCue, SpecialKind, special_spawn_at};
 use crate::state::{GameState, InRun, world_runs};
-use crate::maps::teleporter::{PadId, Teleporter, mainframe_use_point};
+use crate::maps::teleporter::{PadId, Teleporter, TeleporterPlacement, placement};
 use crate::maps::trap::{Trap, TrapStruck, heavyweight_trap_hit};
 use crate::tuning::*;
 use crate::enemies::zombie::{
@@ -519,7 +519,7 @@ pub(crate) fn load_assets(
 }
 
 fn reset(mut commands: Commands, map: Option<Res<MapId>>) {
-    let map = map.map_or_else(MapId::default, |map| *map);
+    let map = map.map(|map| *map).unwrap_or_default();
     commands.insert_resource(SapperCadence::for_map(&map.layout().sapper));
     commands.insert_resource(SapperPlan::default());
 }
@@ -635,7 +635,7 @@ fn spawn_sapper(
         cue: Cue::SapperSmash,
         at: Some(point),
     });
-    let map = map.map_or_else(MapId::default, |map| *map);
+    let map = map.map(|map| *map).unwrap_or_default();
     cadence.appeared(round.number, map.layout().sapper.gap());
     *plan = SapperPlan {
         round: round.number,
@@ -832,7 +832,7 @@ fn candidates(
     bridges: (&Query<(Entity, &PieceState), Without<Sabotaged>>, &Query<&Lever>, &Query<&WheelPost>),
     fuel_lines: (&Query<(Entity, &LineNode), Without<Sabotaged>>, &Query<&Valve>),
     doors: &Query<&Door>,
-    teleporter: Option<&Teleporter>,
+    teleporter: Option<(&Teleporter, &TeleporterPlacement)>,
     supply: Powering,
     generators: Option<&Generators>,
     drinking: Option<Perk>,
@@ -910,11 +910,11 @@ fn candidates(
             in_use,
         ));
     }
-    if let Some(teleporter) = teleporter.filter(|teleporter| !teleporter.sabotaged()) {
+    if let Some((teleporter, placed)) = teleporter.filter(|(teleporter, _)| !teleporter.sabotaged()) {
         let spots = PadId::ALL
-            .map(|pad| pad.at() + Vec3::Y * 1.0)
+            .map(|pad| placed.pad(pad) + Vec3::Y * 1.0)
             .into_iter()
-            .chain([mainframe_use_point()]);
+            .chain([placed.mainframe_use_point()]);
         for use_point in spots {
             all.push(candidate(
                 Target::Teleporter,
@@ -986,7 +986,7 @@ fn sabotage(
         (&bridges, &levers, &wheels),
         (&fuel_lines, &valves),
         &doors,
-        crate::maps::teleporter::stands_on(*map).then_some(&*teleporter),
+        placement(*map).map(|spots| (&*teleporter, spots)),
         Powering::new(power.is_on(), generators.as_deref()),
         generators.as_deref(),
         drinking.iter().next().map(|drinking| drinking.perk),

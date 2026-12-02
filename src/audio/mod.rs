@@ -6,7 +6,7 @@
 //! stop when it goes, or flat loops that last while their trigger does. The mix rules live in
 //! [`mix`].
 
-mod ambience;
+pub mod ambience;
 pub mod fire;
 pub mod range;
 pub mod cues;
@@ -41,7 +41,8 @@ use crate::players::shellshock::{ShellshockStarted, Shellshocked};
 use crate::enemies::special::{FirePool, Napalm, SpecialCue};
 use crate::state::{GameState, InRun};
 use crate::players::teammate::{HeldWeapon, Pose, Shots};
-use crate::maps::teleporter::{MAINFRAME_AT, Teleporter};
+use crate::maps::map::MapId;
+use crate::maps::teleporter::{Teleporter, placement};
 use crate::maps::trap::Trap;
 use crate::tuning::{GUNSHOT_CUT_FADE_SECS, PLAYER_CAPSULE_LENGTH, PLAYER_RADIUS, IDLE_VOCAL_CAP, IDLE_VOCAL_RETRY_SECS, LOW_HEALTH_FRACTION, NAPALM_HEAT_DIST, SHELLSHOCK_MUFFLE_GAIN, SHRIEKER_BLUR_SECS};
 use crate::weapons::weapon::{Loadout, ShotFired};
@@ -835,7 +836,7 @@ fn play_map_sounds(
     mut sounds: ResMut<Sounds>,
     doors: Query<(&Door, &GlobalTransform), Changed<Door>>,
     power: Res<Power>,
-    teleporter: Option<Res<Teleporter>>,
+    (teleporter, map): (Option<Res<Teleporter>>, Option<Res<MapId>>),
     sabotaged: Query<&GlobalTransform, Added<Sabotaged>>,
     mut restored: RemovedComponents<Sabotaged>,
     standing: Query<(), Without<Sabotaged>>,
@@ -860,7 +861,7 @@ fn play_map_sounds(
     }
     let teleporter_down = teleporter.is_some_and(|teleporter| teleporter.sabotaged());
     if teleporter_down && !was.1 {
-        sounds.play(&mut commands, Cue::PowerDown, Some(MAINFRAME_AT));
+        sounds.play(&mut commands, Cue::PowerDown, map.as_ref().and_then(|map| placement(**map)).map(|spots| spots.mainframe_at));
     }
     // A restored system is still standing; one despawned with the Run isn't.
     let restores = restored.read().filter(|&entity| standing.contains(entity)).count();

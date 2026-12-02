@@ -10,6 +10,7 @@
 
 #[cfg(test)]
 use crate::maps::map::zones;
+use crate::maps::map::Wing;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -55,16 +56,47 @@ pub enum Stage {
     Opening,
 }
 
+/// How long the Quarantine's timed stages last. A Swing takes `SWING_SECS` on every Map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuarantineTimes {
+    pub all_clear_secs: f32,
+    pub warning_secs: f32,
+    pub sealed_secs: f32,
+    pub release_secs: f32,
+}
+
+impl QuarantineTimes {
+    pub const DEFAULT: QuarantineTimes = QuarantineTimes {
+        all_clear_secs: QUARANTINE_ALL_CLEAR_SECS,
+        warning_secs: QUARANTINE_WARNING_SECS,
+        sealed_secs: QUARANTINE_SEALED_SECS,
+        release_secs: QUARANTINE_RELEASE_SECS,
+    };
+}
+
+impl Default for QuarantineTimes {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// A Map's Quarantine: its Wings and its times.
+#[derive(Debug, Clone, Copy)]
+pub struct Isolation {
+    pub wings: &'static [Wing],
+    pub times: QuarantineTimes,
+}
+
 impl Stage {
-    /// How long the stage lasts, or `None` if it waits on something else.
-    pub fn secs(self) -> Option<f32> {
+    /// How long the stage lasts at `times`, or `None` if it waits on something else.
+    pub fn secs(self, times: QuarantineTimes) -> Option<f32> {
         match self {
             Stage::Dormant => None,
-            Stage::AllClear => Some(QUARANTINE_ALL_CLEAR_SECS),
-            Stage::Warning => Some(QUARANTINE_WARNING_SECS),
+            Stage::AllClear => Some(times.all_clear_secs),
+            Stage::Warning => Some(times.warning_secs),
             Stage::Sealing | Stage::Opening => Some(SWING_SECS),
-            Stage::Sealed => Some(QUARANTINE_SEALED_SECS),
-            Stage::Release => Some(QUARANTINE_RELEASE_SECS),
+            Stage::Sealed => Some(times.sealed_secs),
+            Stage::Release => Some(times.release_secs),
         }
     }
 
@@ -100,7 +132,7 @@ impl Stage {
 
 /// The Wing of `map` that has `zone` in it, if any.
 pub fn wing_of_zone(map: MapId, zone: crate::maps::zone::ZoneId) -> Option<WingId> {
-    map.layout().wings.iter().position(|wing| wing.zones.contains(&zone)).map(|wing| WingId(wing as u8))
+    map.layout().wings().iter().position(|wing| wing.zones.contains(&zone)).map(|wing| WingId(wing as u8))
 }
 
 /// What the Host knows that the clock reads.
@@ -124,6 +156,8 @@ pub struct Quarantine {
     elapsed: f32,
     /// The Wing the next Warning tries first.
     next_wing: u8,
+    /// This Map's times, which both machines read from it: not on the wire.
+    times: QuarantineTimes,
 }
 
 impl Quarantine {
@@ -139,6 +173,11 @@ impl Quarantine {
         self.elapsed
     }
 
+    /// How long the Warning lasts on this Map.
+    pub fn warning_secs(&self) -> f32 {
+        self.times.warning_secs
+    }
+
     /// Shows the stage the Host says it is in.
     pub fn show(&mut self, stage: Stage, wing: Option<WingId>, elapsed: f32) {
         self.stage = stage;
@@ -149,7 +188,7 @@ impl Quarantine {
     /// Runs the shown stage's seconds on, only so it can be shown: it never leaves its stage until
     /// the Host says what comes next.
     pub fn run_shown(&mut self, dt: f32) {
-        if let Some(secs) = self.stage.secs() {
+        if let Some(secs) = self.stage.secs(self.times) {
             self.elapsed = (self.elapsed + dt).min(secs);
         }
     }
@@ -193,7 +232,7 @@ impl Quarantine {
                 // The clock holds at All Clear through a Boss Round.
                 Stage::AllClear if conditions.boss => break,
                 stage => {
-                    let secs = stage.secs().unwrap_or(0.0);
+                    let secs = stage.secs(self.times).unwrap_or(0.0);
                     if self.elapsed + left < secs {
                         self.elapsed += left;
                         break;
@@ -249,7 +288,7 @@ pub struct QuarantineClock;
 /// For each Wing of `map`, whether any of its Quarantine Doors' gate Doors is open.
 pub fn bought_wings(map: MapId, doors: &Query<&Door>) -> Vec<bool> {
     let layout = map.layout();
-    let mut bought = vec![false; layout.wings.len()];
+    let mut bought = vec![false; layout.wings().len()];
     for (_, piece) in pieces(layout) {
         if let Driver::Quarantine(WingId(wing)) = piece.driver
             && let Some(slot) = bought.get_mut(usize::from(wing))
@@ -267,8 +306,11 @@ pub(crate) fn boss_round(mode: Option<&Mode>, round: Option<&Round>) -> bool {
 }
 
 /// Back to Dormant as a Run begins.
-fn reset(mut quarantine: ResMut<Quarantine>) {
+fn reset(mut quarantine: ResMut<Quarantine>, map: Option<Res<MapId>>) {
     *quarantine = Quarantine::default();
+    if let Some(isolation) = map.and_then(|map| map.layout().quarantine) {
+        quarantine.times = isolation.times;
+    }
 }
 
 /// The Host's clock: Dormant until the Power, then the Wings in turn.
@@ -283,7 +325,7 @@ fn run_clock(
     time: Res<Time>,
 ) {
     let stepped = steps.read().count() > 0;
-    let Some(map) = map.filter(|map| !map.layout().wings.is_empty()) else { return };
+    let Some(map) = map.filter(|map| !map.layout().wings().is_empty()) else { return };
     let bought = bought_wings(*map, &doors);
     let conditions = Conditions {
         power: power.is_some_and(|power| power.is_on()),
@@ -407,7 +449,7 @@ pub struct CrashBar {
 fn spawn_crash_bars(mut commands: Commands, map: Option<Res<MapId>>, graph: Option<Res<NavGraph>>) {
     let Some(map) = map else { return };
     let layout = map.layout();
-    if layout.wings.is_empty() {
+    if layout.wings().is_empty() {
         return;
     }
     let own;
@@ -560,7 +602,7 @@ mod tests {
     #[test]
     fn quarantine_stage_timeline_runs_113_seconds_a_wing() {
         assert_eq!((QUARANTINE_ALL_CLEAR_SECS, QUARANTINE_WARNING_SECS, SWING_SECS, QUARANTINE_SEALED_SECS, QUARANTINE_RELEASE_SECS), (30.0, 10.0, 5.0, 60.0, 3.0));
-        let total: f32 = [Stage::AllClear, Stage::Warning, Stage::Sealing, Stage::Sealed, Stage::Release, Stage::Opening].iter().map(|stage| stage.secs().unwrap()).sum();
+        let total: f32 = [Stage::AllClear, Stage::Warning, Stage::Sealing, Stage::Sealed, Stage::Release, Stage::Opening].iter().map(|stage| stage.secs(QuarantineTimes::DEFAULT).unwrap()).sum();
         assert_eq!(total, 113.0);
         let mut quarantine = Quarantine::default();
         // The Power starts it with an All Clear.

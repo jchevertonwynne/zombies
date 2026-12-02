@@ -8,7 +8,7 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::players::controls::{Action, Binding, Bindings};
 use crate::ui::hud::{ROUND_RED, full_screen, text, with_commas};
-use crate::maps::map::MapId;
+use crate::maps::map::{MapId, loaded_maps};
 use crate::run::gauntlet::heat::condition_name;
 use crate::run::gauntlet::kits::kit_picker;
 use crate::run::gauntlet::progress::GauntletFile;
@@ -426,7 +426,7 @@ fn mode_board(board: &mut ChildSpawnerCommands, highlighted: Mode, map: MapId, f
             ..default()
         })
         .with_children(|row| {
-            for choice in MapId::ALL {
+            for &choice in loaded_maps() {
                 let color = if choice == map { ROUND_RED } else { Color::WHITE };
                 colored_button(row, choice.name(), MenuButton::PickMap(choice), 240.0, color);
             }
@@ -652,7 +652,7 @@ fn refresh_records(
                 });
 
             // Every Shipped Map, then each Custom Map with Records on this tab.
-            for map in MapId::ALL {
+            for &map in loaded_maps() {
                 board.spawn(text(map.name(), 28.0, Color::WHITE));
                 let key = MapKey::shipped(map);
                 let current = known.get(&key).map(|map| map.hash);
@@ -709,7 +709,7 @@ fn refresh_records(
                     Color::WHITE,
                 ));
             }
-            let best: Vec<_> = MapId::ALL
+            let best: Vec<_> = loaded_maps()
                 .iter()
                 .map(|&map| match lifetime.best_round(&MapKey::shipped(map), mode, players) {
                     Some(round) => format!("{} {round}", map.name()),

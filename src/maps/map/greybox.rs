@@ -6,6 +6,7 @@
 //! inside: the Power alone doesn't, so Pack-a-Punch is earned with a trip round the south wing.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -29,7 +30,13 @@ pub const PLAYER_START: Vec3 = Vec3::new(0.0, 0.0, 20.0);
 const CHALK: f32 = 1.5;
 
 pub(super) const GREYBOX: Layout = Layout {
+    name: "Greybox",
+    blurb: "A house round a courtyard, and a wing across the field.",
+    tour: crate::tour::GREYBOX,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // Seats beside the first, in the Start Room clear of the Box, the Wall Weapons and the Yard
     // Door.
     seats: [PLAYER_START, Vec3::new(-3.0, 0.0, 20.0), Vec3::new(3.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 17.0)],
@@ -46,12 +53,12 @@ pub(super) const GREYBOX: Layout = Layout {
     slopes: &SLOPES,
     sunken: &SUNKEN,
     water: &[],
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -61,7 +68,9 @@ pub(super) const GREYBOX: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::YARD, zones::BALCONY],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::AsphaltFloor, wall: super::textures::Material::ConcreteWall006 }),
@@ -90,7 +99,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Dining Room, two
 /// Doors from the Start Room.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 5] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 5] = [
     // On the Dining Room's north wall, between the West Hall and Yard Doors.
     (zones::DINING_ROOM, Vec3::new(-13.5, 0.0, -14.65), Vec2::NEG_Y),
     // Against West Hall's north wall, just through the Door from the Start Room.

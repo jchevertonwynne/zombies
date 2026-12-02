@@ -6,29 +6,21 @@
 //! A model that isn't on disk (a headless run, or a missing file) is simply not drawn; the Prop's own box is what's solid either way.
 
 use crate::maps::map::MapId;
-use crate::maps::map::zones;
-use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
 use super::textures::on_disk;
-use super::{CANDLES, ENCYCLOPEDIAS, MARBLE_BUST, Prop, PropKind, READING_LAMP, SCHOOL_CHAIR};
+use super::{CANDLES, Prop};
 
 /// Where each of a candle cluster's three flames burns over its foot (the unit's x, up and z), above its wicks.
 const FLAMES: [Vec3; 3] = [Vec3::new(-0.05, 0.184, -0.03), Vec3::new(0.06, 0.234, 0.02), Vec3::new(0.01, 0.144, -0.07)];
 /// A flame is this tall and wide, before it flickers.
 pub const FLAME_HEIGHT: f32 = 0.06;
 pub const FLAME_WIDTH: f32 = 0.03;
-/// How far a candle lectern's flanking pair stands each side of its middle, and how far back from its front edge.
-const LECTERN_CANDLE: Vec3 = Vec3::new(0.26, 0.0, -0.2);
 
 /// How far a lamp's light pool reaches over its table top, and how bright its middle is.
 pub const POOL_RADIUS: f32 = 0.5;
 pub const POOL_GLOW: f32 = 0.22;
-/// How far a chair is tucked in from the edge of its table's box, to the near side of its seat.
-const CHAIR_TUCK: f32 = 0.02;
-/// A reading table's length: the issue desk is longer and has no chairs, lamps or books of its own.
-const READING_TABLE_MAX: f32 = 5.0;
 
 /// One thing laid on or in a Prop.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,52 +33,13 @@ pub enum Garnished {
     Flame { at: Vec3 },
 }
 
-/// What dresses `prop`: nothing for most. A reading table (a Table in the Reading Room shorter than the issue desk) has four chairs
-/// tucked in, two a side, two reading lamps with their light pools and a set of encyclopedias; a plinth (a Pillar in the Catalogue Hall
-/// or Reading Room) carries a bust, which faces the way the Prop's `turn` says.
+/// What dresses `prop` on `map`: nothing for most.
 pub fn garnish(map: MapId, prop: &Prop) -> Vec<Garnished> {
-    if map != MapId::Archive {
-        return Vec::new();
-    }
-    let top = prop.at + Vec3::Y * prop.size.y;
-    match (prop.zone, prop.kind) {
-        (zones::archive::READING_ROOM, PropKind::Table) if prop.size.x < READING_TABLE_MAX => {
-            let mut out = Vec::new();
-            // Chairs: two to a long side, facing the table (the unit's front is +z), inside the table's box.
-            let off = prop.size.z / 2.0 - SCHOOL_CHAIR.1.z / 2.0 - CHAIR_TUCK;
-            for side in [-1.0_f32, 1.0] {
-                for x in [-1.0_f32, 1.0] {
-                    let at = prop.at + Vec3::new(x * prop.size.x * 0.22, 0.0, side * off);
-                    out.push(Garnished::Model { path: SCHOOL_CHAIR.0, at, yaw: if side < 0.0 { 0.0 } else { std::f32::consts::PI } });
-                }
-            }
-            // A lamp at each end of the table top, with its pool, and a set of encyclopedias between them.
-            for x in [-1.0_f32, 1.0] {
-                let at = top + Vec3::new(x * prop.size.x * 0.34, 0.0, 0.0);
-                out.push(Garnished::Model { path: READING_LAMP.0, at, yaw: 0.0 });
-                out.push(Garnished::Pool { at });
-            }
-            out.push(Garnished::Model { path: ENCYCLOPEDIAS.0, at: top + Vec3::new(0.0, 0.0, 0.12), yaw: 0.0 });
-            out
-        }
-        (zones::archive::CATALOGUE_HALL | zones::archive::READING_ROOM, PropKind::Pillar) => {
-            vec![Garnished::Model { path: MARBLE_BUST.0, at: top, yaw: f32::from(prop.turn) * FRAC_PI_2 }]
-        }
-        // The Theatre's lectern (the projector is wider): a candle cluster at each end of its back ledge, a hair under its top.
-        (zones::archive::LECTURE_THEATRE, PropKind::Table) if prop.size.x < 0.8 => {
-            let yaw = f32::from(prop.turn) * FRAC_PI_2;
-            let turn = Quat::from_rotation_y(yaw);
-            [-1.0_f32, 1.0].into_iter().flat_map(|side| candles(top - Vec3::Y * 0.04 + turn * (LECTERN_CANDLE * Vec3::new(side, 0.0, 1.0)), yaw)).collect()
-        }
-        // The Undercroft's deed-box racks, the Strong Room's deed-box stacks (by Pack-a-Punch's plinth) and its display case: one cluster on
-        // top of each.
-        (zones::archive::UNDERCROFT | zones::archive::STRONG_ROOM, PropKind::Crate) | (zones::archive::STRONG_ROOM, PropKind::Case) => candles(top, f32::from(prop.turn) * FRAC_PI_2),
-        _ => Vec::new(),
-    }
+    (map.layout().dressing.garnish)(prop)
 }
 
 /// A candle cluster standing at `at` turned `yaw`: its model and its three flames.
-fn candles(at: Vec3, yaw: f32) -> Vec<Garnished> {
+pub(super) fn candles(at: Vec3, yaw: f32) -> Vec<Garnished> {
     let turn = Quat::from_rotation_y(yaw);
     let mut out = vec![Garnished::Model { path: CANDLES.0, at, yaw }];
     out.extend(FLAMES.map(|flame| Garnished::Flame { at: at + turn * flame }));
@@ -149,6 +102,10 @@ pub(super) fn put_on_garnish(mut commands: Commands, asset_server: Res<AssetServ
 
 #[cfg(test)]
 mod tests {
+    use crate::maps::map::zones;
+    use crate::maps::map::{ENCYCLOPEDIAS, MARBLE_BUST, PropKind, READING_LAMP, SCHOOL_CHAIR};
+    use std::f32::consts::FRAC_PI_2;
+    use crate::maps::map::archive::setup::READING_TABLE_MAX;
     use super::*;
     use crate::maps::map::MapId;
 

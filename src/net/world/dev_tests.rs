@@ -629,7 +629,7 @@ fn a_clients_monkey_bombs_land_on_the_hosts_copy_and_taint() {
 
 #[test]
 fn a_clients_swing_tide_and_generator_asks_come_from_the_player_and_taint() {
-    let tide_map = MapId::ALL.into_iter().find(|map| !map.layout().canals.is_empty()).expect("a Map with a Tide");
+    let tide_map = MapId::ALL.into_iter().find(|map| !map.layout().canals().is_empty()).expect("a Map with a Tide");
     let mut run = run_on(tide_map, Mode::Classic);
     ask_for(&mut run, 1, Cheat::TurnTide);
     assert_eq!(run.world(0).resource::<Asked>().tides, 1);
@@ -651,10 +651,10 @@ fn a_clients_swing_tide_and_generator_asks_come_from_the_player_and_taint() {
 
 #[test]
 fn a_map_without_the_thing_drops_the_ask_without_a_taint() {
-    let bare = MapId::ALL.into_iter().find(|map| map.layout().canals.is_empty() && map.layout().shifting.is_empty()).unwrap_or(MapId::Greybox);
+    let bare = MapId::ALL.into_iter().find(|map| map.layout().canals().is_empty() && map.layout().shifting.is_empty()).unwrap_or(MapId::Greybox);
     let mut run = run_on(bare, Mode::Classic);
     run.world(0).insert_resource(Generators::for_map(bare));
-    if bare.layout().canals.is_empty() {
+    if bare.layout().canals().is_empty() {
         ask_for(&mut run, 1, Cheat::TurnTide);
         assert_eq!(run.world(0).resource::<Asked>().tides, 0);
     }

@@ -21,6 +21,7 @@
 //! round the plant, the Infills, the pens and the bays. Every machine builds all of it from the same Layout: nothing is on the wire.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -95,7 +96,13 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 pub(super) const REFINERY: Layout = Layout {
+    name: "Refinery",
+    blurb: "An oil refinery at night, its lanes cut by burning Fuel Lines.",
+    tour: crate::tour::REFINERY,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: setup::SOUND,
     // In a row across the Gatehouse, between its south wall's chalk and the weighbridge island.
     seats: [at(-4.5, GROUND, 3.5), at(-1.5, GROUND, 3.5), at(1.5, GROUND, 3.5), at(4.5, GROUND, 3.5)],
     wall_weapons: &WALL_WEAPONS,
@@ -111,12 +118,12 @@ pub(super) const REFINERY: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[],
     water: &[],
-    canals: &[],
+    tide: None,
     props: &data::ALL,
     lamps: &data::LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &FUEL_LINES,
     floods: &data::FLOODS,
     nav_nodes: data::NODES,
@@ -126,7 +133,9 @@ pub(super) const REFINERY: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     // Twelve of the 15 Zones are out of doors: only the three sheds (the Fitting Shop, the Compressor House and the Control House) have roofs.
     outdoor: &[
         zones::GATEHOUSE,
@@ -220,7 +229,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Tank Farm's south band, two Doors from the Gatehouse (D1 and
 /// D4). None is in the Gatehouse, the Control House, the Tower Deck or on a catwalk.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Tank Farm's south fire wall, east of D4.
     (zones::TANK_FARM, at(-26.0, GROUND, 20.65), Vec2::Y),
     // Against the Rack Road's east wall, north of D7: in the east lane.
@@ -536,7 +545,7 @@ fn control_house(b: &mut Builder) {
 mod tests {
     use super::*;
     use crate::enemies::nav::NavGraph;
-    use crate::maps::map::{BOX_LOCATIONS, MapId, window_spawn};
+    use crate::maps::map::{MapId, window_spawn};
 
     fn refinery() -> &'static Layout {
         MapId::Refinery.layout()
@@ -565,7 +574,7 @@ mod tests {
             assert!(!refinery().indoor(*zone), "{}", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
         }
         assert!(refinery().roofed && refinery().outside.is_some());
-        assert!(refinery().sections.is_empty() && refinery().generators.is_empty() && !refinery().darkness && refinery().shifting.is_empty());
+        assert!(refinery().sections.is_empty() && refinery().generators.is_empty() && !refinery().dark() && refinery().shifting.is_empty());
         assert_eq!(refinery().zones.len(), 15);
         assert_eq!(MapId::Refinery.barriers().count(), 29);
     }
@@ -825,12 +834,12 @@ mod tests {
             things.push((format!("the {wall:?} wall"), at));
         }
         for perk in Perk::ALL {
-            things.push((format!("{perk:?}"), perk.machine_spot(MapId::Refinery).0));
+            things.push((format!("{perk:?}"), perk.machine_spot(MapId::Refinery).unwrap().0));
         }
         things.push(("the Power Switch".into(), crate::maps::power::switch_spot(MapId::Refinery).unwrap().0));
         things.push(("Pack-a-Punch".into(), crate::weapons::pack_a_punch::machine_at(MapId::Refinery)));
         for i in MapId::Refinery.box_locations() {
-            things.push((format!("Box Location {i}"), BOX_LOCATIONS[i].1));
+            things.push((format!("Box Location {i}"), MapId::Refinery.layout().box_locations[i].1));
         }
         for &((a, b), at, switch_x) in crate::maps::trap::traps(MapId::Refinery) {
             things.push((format!("the Trap at {} / {}", crate::maps::map::MapId::Refinery.layout().zone_name(a), crate::maps::map::MapId::Refinery.layout().zone_name(b)), at));
@@ -1234,7 +1243,7 @@ mod tests {
         let mut sim = Sim::on(MapId::Refinery, 60.0, |_| {});
         let doors = doors_of(&mut sim);
         let first = MapId::Refinery.box_locations().next().unwrap();
-        let zone = BOX_LOCATIONS[first].0;
+        let zone = MapId::Refinery.layout().box_locations[first].0;
         let mut hops = std::collections::HashMap::from([(zones::GATEHOUSE, 0u32)]);
         for step in 0..8 {
             for &(joins, _) in &doors {
@@ -1264,7 +1273,7 @@ mod tests {
         }
         let specials: Vec<ZoneId> = layout.special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::RACK_ROAD, zones::TANK_FARM, zones::COLUMN_YARD, zones::SUBSTATION]);
-        let boxes: Vec<ZoneId> = MapId::Refinery.box_locations().map(|i| BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Refinery.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::TANK_FARM, zones::RACK_ROAD, zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, zones::COLUMN_YARD, zones::SUBSTATION]);
         let zones_of = |zone: ZoneId| MapId::Refinery.barriers().filter(|b| MapId::Refinery.layout().windows[usize::from(b.0)].0 == zone).count();
         for (zone, count) in [(zones::GATEHOUSE, 2), (zones::TANKER_DOCK, 3), (zones::FITTING_SHOP, 3), (zones::FLARE_YARD, 3), (zones::SUBSTATION, 3), (zones::TANK_FARM, 2), (zones::COMPRESSOR_HOUSE, 2), (zones::COLUMN_YARD, 2)] {

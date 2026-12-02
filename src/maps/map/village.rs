@@ -14,6 +14,7 @@
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -45,7 +46,13 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const VILLAGE: Layout = Layout {
+    name: "Village",
+    blurb: "A long village of streets and lanes, walked end to end.",
+    tour: crate::tour::VILLAGE,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the middle of the Inn, clear of its tables, its bar and the Doors.
     seats: [at(0.0, 0.0, 14.0), at(-3.0, 0.0, 14.0), at(3.0, 0.0, 14.0), at(0.0, 0.0, 17.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -61,12 +68,12 @@ pub(super) const VILLAGE: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[],
     water: &[],
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -76,7 +83,9 @@ pub(super) const VILLAGE: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::MARKET, zones::WEST_END, zones::EAST_END, zones::BACK_LANE, zones::MILL_LANE, zones::CHURCH_LANE, zones::ORCHARD, zones::GRAVEYARD],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::LeafyGrass, wall: super::textures::Material::PlasteredStoneWall }),
@@ -104,7 +113,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Bakery, two Doors
 /// from the Inn either way round.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
     // Against the Bakery's wall to the Inn.
     (zones::BAKERY, at(-8.65, 0.0, 14.0), Vec2::NEG_X),
     // Against the south side of the West End.

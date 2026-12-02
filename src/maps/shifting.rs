@@ -2634,7 +2634,7 @@ mod tests {
     // ---- Headless ----
 
     fn set_tide(sim: &mut Sim, phase: TidePhase, turn: TurnState) {
-        *sim.world_mut().resource_mut::<Tide>() = Tide { phase, turn };
+        *sim.world_mut().resource_mut::<Tide>() = Tide { phase, turn, ..Default::default() };
     }
 
     /// The Turn from `phase`, run on by hand as `TidePlugin` would: Turning for `TIDE_TURN_SECS`,

@@ -32,13 +32,13 @@ pub enum DoorLook {
     Grille,
 }
 
-/// How a Door of `map` looks: a Power Door is a shutter, a gate of the Archive (one of its Ranges') a brass grille, and
-/// every other Door boarded.
+/// How a Door of `map` looks: a Power Door is a shutter, a gate whatever the Map's gates are (a brass grille on the
+/// Archive's Ranges), and every other Door boarded.
 pub fn look(map: Option<MapId>, gate: bool, power: bool) -> DoorLook {
     if power {
         DoorLook::Shutter
-    } else if gate && map == Some(MapId::Archive) {
-        DoorLook::Grille
+    } else if let Some(map) = map.filter(|_| gate) {
+        map.layout().dressing.gate_doors
     } else {
         DoorLook::Boarded
     }

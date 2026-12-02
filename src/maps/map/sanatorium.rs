@@ -30,6 +30,7 @@
 //! `tools/sanatorium_layout.py`.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -40,6 +41,8 @@ use crate::weapons::arsenal::WeaponId;
 
 use crate::maps::quarantine::WingId;
 use crate::maps::shifting::{Driver, Leaf, Motion, Piece, Rest};
+
+use crate::maps::quarantine::{Isolation, QuarantineTimes};
 
 use super::build::{Builder, Gap};
 use super::{DOOR_HEIGHT, Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, Wing, palette, prop};
@@ -104,7 +107,13 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const SANATORIUM: Layout = Layout {
+    name: "Sanatorium",
+    blurb: "A hospital on a fogbound hill, its wards sealed in turn by the Quarantine.",
+    tour: crate::tour::SANATORIUM,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: setup::SOUND,
     // In a row across the Hall, between its front doors and Quick Revive.
     seats: [at(-4.5, GROUND, 8.0), at(-1.5, GROUND, 8.0), at(1.5, GROUND, 8.0), at(4.5, GROUND, 8.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -120,12 +129,12 @@ pub(super) const SANATORIUM: Layout = Layout {
     slopes: &SLOPES,
     sunken: &data::SUNKEN,
     water: &[],
-    canals: &[],
+    tide: None,
     props: &PROPS,
     lamps: &data::LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &SHIFTING,
-    wings: &WINGS,
+    quarantine: Some(Isolation { wings: &WINGS, times: QuarantineTimes::DEFAULT }),
     fuel_lines: &[],
     floods: &[],
     nav_nodes: data::NODES,
@@ -135,7 +144,9 @@ pub(super) const SANATORIUM: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::FORECOURT, zones::GARDEN_COURT, zones::SUN_ROOF],
     roofed: true,
     sun: Vec3::new(0.3, -1.0, 0.5),
@@ -291,7 +302,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 /// The Box Locations, in order. Every Run starts the Box at the first, on the bandstand in the
 /// Garden Court, two Doors from the Hall (D2 and D8). None is in the Hall, the Boiler House or the
 /// Operating Theatre. Two are in Wings (the Long Ward and the Children's Ward).
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // On the bandstand, at its north edge between the posts.
     (zones::GARDEN_COURT, at(0.0, GROUND + 0.6, 30.6), Vec2::NEG_Y),
     // Against the Refectory's north wall.
@@ -793,7 +804,7 @@ mod tests {
         let mut sim = Sim::on(MapId::Sanatorium, 60.0, |_| {});
         let doors = doors(&mut sim);
         let first = MapId::Sanatorium.box_locations().next().unwrap();
-        let zone = crate::maps::map::BOX_LOCATIONS[first].0;
+        let zone = MapId::Sanatorium.layout().box_locations[first].0;
         // Breadth first from the Hall, one Door a step (the archways cost none).
         let mut hops = std::collections::HashMap::from([(zones::ENTRANCE_HALL, 0u32)]);
         for step in 0..8 {
@@ -818,14 +829,14 @@ mod tests {
         assert_eq!(sanatorium().risers.len(), 5);
         assert_eq!(sanatorium().vents.len(), 4);
         assert_eq!(sanatorium().hellhound_spawns.len(), 20);
-        assert!(sanatorium().sections.is_empty() && sanatorium().generators.is_empty() && !sanatorium().darkness);
+        assert!(sanatorium().sections.is_empty() && sanatorium().generators.is_empty() && !sanatorium().dark());
         for &zone in sanatorium().ids() {
             let want = if matches!(zone, zones::FORECOURT | zones::GARDEN_COURT | zones::REFECTORY) { 2 } else { 1 };
             assert_eq!(sanatorium().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
         }
         let specials: Vec<ZoneId> = sanatorium().special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::FORECOURT, zones::GARDEN_COURT, zones::REFECTORY, zones::SUN_ROOF]);
-        let boxes: Vec<ZoneId> = MapId::Sanatorium.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Sanatorium.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::GARDEN_COURT, zones::REFECTORY, zones::MORTUARY, zones::FORECOURT, zones::LONG_WARD, zones::CHILDRENS_WARD]);
         assert_eq!(sanatorium().lamps.len(), 96);
     }
@@ -970,7 +981,7 @@ mod tests {
     /// Everything placed in the Map that a Quarantine Door's Leaves must keep clear of: Spawn Points,
     /// Buyables, Box Locations, chalk outlines, Traps, the machines and the Power Switch.
     fn placed_things() -> Vec<(String, Vec3)> {
-        use crate::maps::map::{BOX_LOCATIONS, window_spawn};
+        use crate::maps::map::window_spawn;
         use crate::weapons::equipment::equipment_walls;
         let layout = sanatorium();
         let mut things: Vec<(String, Vec3)> = Vec::new();
@@ -981,7 +992,7 @@ mod tests {
             things.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone)), at));
         }
         for i in MapId::Sanatorium.box_locations() {
-            things.push(("a Box Location".into(), BOX_LOCATIONS[i].1));
+            things.push(("a Box Location".into(), MapId::Sanatorium.layout().box_locations[i].1));
         }
         for &(weapon, _, at, _) in layout.wall_weapons {
             things.push((format!("the {weapon:?} wall"), at));
@@ -993,7 +1004,7 @@ mod tests {
             things.push(("a Trap switch".into(), at));
         }
         for perk in crate::economy::perk::Perk::ALL {
-            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Sanatorium).0));
+            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Sanatorium).unwrap().0));
         }
         for &(wall, _, at, _) in equipment_walls(MapId::Sanatorium) {
             things.push((format!("{wall:?}"), at));
@@ -1101,21 +1112,21 @@ mod tests {
     }
 
     fn wing_of(zone: ZoneId) -> Option<usize> {
-        sanatorium().wings.iter().position(|wing| wing.zones.contains(&zone))
+        sanatorium().wings().iter().position(|wing| wing.zones.contains(&zone))
     }
 
     #[test]
     fn only_the_sanatorium_has_wings_three_of_two_zones_in_the_order_west_east_isolation() {
         for map in MapId::ALL {
-            assert_eq!(map.layout().wings.len(), if map == MapId::Sanatorium { 3 } else { 0 }, "{}", map.name());
+            assert_eq!(map.layout().wings().len(), if map == MapId::Sanatorium { 3 } else { 0 }, "{}", map.name());
         }
-        let names: Vec<&str> = sanatorium().wings.iter().map(|wing| wing.name).collect();
+        let names: Vec<&str> = sanatorium().wings().iter().map(|wing| wing.name).collect();
         assert_eq!(names, ["West Wing", "East Wing", "Isolation Wing"]);
-        for wing in sanatorium().wings {
+        for wing in sanatorium().wings() {
             assert_eq!(wing.zones.len(), 2, "{}", wing.name);
             assert!(wing.zones.iter().all(|zone| sanatorium().ids().contains(zone)));
         }
-        let all: Vec<ZoneId> = sanatorium().wings.iter().flat_map(|wing| wing.zones.iter().copied()).collect();
+        let all: Vec<ZoneId> = sanatorium().wings().iter().flat_map(|wing| wing.zones.iter().copied()).collect();
         assert_eq!(all.len(), all.iter().collect::<std::collections::HashSet<_>>().len(), "no Zone is in two Wings");
     }
 
@@ -1148,7 +1159,7 @@ mod tests {
     fn each_wings_zones_join_outside_only_through_its_own_quarantine_doors() {
         let layout = sanatorium();
         let open = joins_at(&[0; 6]);
-        for (index, wing) in layout.wings.iter().enumerate() {
+        for (index, wing) in layout.wings().iter().enumerate() {
             let own: Vec<(ZoneId, ZoneId)> =
                 pieces(layout).filter(|(_, piece)| piece.wing() == Some(WingId(index as u8))).map(|(_, piece)| piece.door.unwrap()).collect();
             assert!(own.len() >= 2, "{} has only {} doorways", wing.name, own.len());
@@ -1213,7 +1224,7 @@ mod tests {
         doors.extend(pieces(layout).filter_map(|(_, piece)| piece.door));
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(layout.seat_start(0));
-        for (sealed, sealed_wing) in layout.wings.iter().enumerate() {
+        for (sealed, sealed_wing) in layout.wings().iter().enumerate() {
             let rests: Vec<u8> = pieces(layout).map(|(_, piece)| u8::from(piece.wing() == Some(WingId(sealed as u8)))).collect();
             let reached = reach(&joins_at(&rests));
             let standing: Vec<Option<u8>> = rests.iter().map(|&rest| Some(rest)).collect();

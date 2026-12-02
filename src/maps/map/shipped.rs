@@ -1,0 +1,60 @@
+//! The Shipped Maps, as the game loads them: each a `Layout`, found by its `MapId`.
+
+use super::{Layout, MapId};
+use super::{greybox, quarry, village, dam, cove, polder, sanatorium, archive, refinery};
+
+pub(super) const LAYOUTS: [&Layout; 9] = [&greybox::GREYBOX, &quarry::QUARRY, &village::VILLAGE, &dam::DAM, &cove::COVE, &polder::POLDER, &sanatorium::SANATORIUM, &archive::ARCHIVE, &refinery::REFINERY];
+
+pub(super) const IDS: [MapId; 9] = [MapId::Greybox, MapId::Quarry, MapId::Village, MapId::Dam, MapId::Cove, MapId::Polder, MapId::Sanatorium, MapId::Archive, MapId::Refinery];
+
+/// The Maps' names, in the same order.
+pub(super) const NAMES: [&str; 9] = [greybox::GREYBOX.name, quarry::QUARRY.name, village::VILLAGE.name, dam::DAM.name, cove::COVE.name, polder::POLDER.name, sanatorium::SANATORIUM.name, archive::ARCHIVE.name, refinery::REFINERY.name];
+
+#[allow(non_upper_case_globals)]
+impl MapId {
+    /// Five rooms ringing the Yard, the Balcony, and the south wing.
+    pub const Greybox: MapId = MapId(0);
+    /// An open-cast quarry climbed terrace by terrace, from the pit floor to the Headframe.
+    pub const Quarry: MapId = MapId(1);
+    /// A village strung along its High Street and the lanes behind it, the Power at one end and
+    /// Pack-a-Punch at the other.
+    pub const Village: MapId = MapId(2);
+    /// A dam in the dark: a road along its crest, galleries inside it and a turbine hall at its
+    /// foot, Pack-a-Punch in the Control Room in its middle.
+    pub const Dam: MapId = MapId(3);
+    /// A cliffside town on four levels, climbed by stairs from the beach to a clifftop
+    /// lighthouse, the Power at the lighthouse's foot and Pack-a-Punch in a cave on the shore.
+    pub const Cove: MapId = MapId(4);
+    /// A canal town behind a sea dyke: two Canals crossed by Swing Bridges, a twin lock with
+    /// Pack-a-Punch on its island, and the Power in the pumping station on the dyke.
+    pub const Polder: MapId = MapId(5);
+    /// A hospital on a fogbound hill: wards and corridors ringing a garden court, three Wings off
+    /// the ring, the Power in the boiler house and Pack-a-Punch in the operating theatre.
+    pub const Sanatorium: MapId = MapId(6);
+    /// A flooded library under a university: three levels going down from reading halls through a ring of stack
+    /// halls to a flooded cellar, the Power in its pump room and Pack-a-Punch in its strong room.
+    pub const Archive: MapId = MapId(7);
+    /// An oil refinery at night: a grid of yards and sheds under a web of catwalks, its lanes cut by burning Fuel Lines, the Power in its
+    /// control house and Pack-a-Punch on the deck at the top of its column.
+    pub const Refinery: MapId = MapId(8);
+    #[cfg(test)]
+    pub const ALL: [MapId; 9] = IDS;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_is_saved_by_its_name_and_sent_by_its_number() {
+        for (number, map) in MapId::ALL.into_iter().enumerate() {
+            assert_eq!(map.name(), NAMES[number]);
+            let saved = ron::to_string(&map).unwrap();
+            assert_eq!((saved.as_str(), ron::from_str::<MapId>(&saved).unwrap()), (map.name(), map));
+            let sent = postcard::to_stdvec(&map).unwrap();
+            assert_eq!((sent.as_slice(), postcard::from_bytes::<MapId>(&sent).unwrap()), ([number as u8].as_slice(), map));
+        }
+        assert!(ron::from_str::<MapId>("Nowhere").is_err());
+        assert!(postcard::from_bytes::<MapId>(&[200]).is_err());
+    }
+}

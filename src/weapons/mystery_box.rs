@@ -19,7 +19,7 @@ use crate::layers::GameLayer;
 use std::ops::Range;
 
 use crate::maps::machine_look;
-use crate::maps::map::{BOX_LOCATIONS, MapId};
+use crate::maps::map::MapId;
 use crate::modifier::{Modifier, Modifiers, Stat, resolve, resolve_count, resolve_points};
 use crate::weapons::ammo_mod::{AmmoMods, ammo_mod_slots, pick_ammo_mod};
 use crate::weapons::pack_a_punch::PackAPunch;
@@ -130,7 +130,7 @@ pub enum BoxState {
 /// A Mystery Box standing at one of the Box Locations.
 #[derive(Component)]
 pub struct MysteryBox {
-    /// Index into `BOX_LOCATIONS`.
+    /// Its Box Location: a place in the Map's `Layout::box_locations`.
     pub location: usize,
     /// What a spin costs. Whoever owns the Box's price (Fire Sale, a discount) rewrites it.
     pub price: u64,
@@ -171,7 +171,7 @@ impl MysteryBox {
         entity: Entity,
         transform: &mut Transform,
         visibility: &mut Visibility,
-        location: usize,
+        (map, location): (MapId, usize),
         state: BoxState,
     ) {
         if matches!(state, BoxState::Away { .. }) {
@@ -179,7 +179,7 @@ impl MysteryBox {
             *visibility = Visibility::Hidden;
         } else {
             if self.location != location || !self.present() {
-                *transform = location_transform(location);
+                *transform = location_transform(map, location);
             }
             commands.entity(entity).remove::<ColliderDisabled>();
             *visibility = Visibility::Inherited;
@@ -363,13 +363,13 @@ pub fn spin_step(elapsed: f32) -> u32 {
 const LEAVING_SECS: f32 = BOX_TEDDY_RISE_SECS + BOX_TEDDY_FLY_SECS + BOX_SHAKE_SECS;
 
 /// Where a Box at a Box Location sits: its centre, turned so its front faces the Player's side.
-fn location_transform(location: usize) -> Transform {
-    let (_, at, facing) = BOX_LOCATIONS[location];
+fn location_transform(map: MapId, location: usize) -> Transform {
+    let (_, at, facing) = map.layout().box_locations[location];
     Transform::from_translation(at + Vec3::Y * BOX_SIZE.y / 2.0).with_rotation(Quat::from_rotation_y(facing.x.atan2(facing.y)))
 }
 
 /// Spawns a Box at a Box Location. The Run's own Box is spawned here too; Fire Sale can add more.
-pub fn spawn_box(commands: &mut Commands, assets: &BoxAssets, location: usize, price: u64, teddy: bool) -> Entity {
+pub fn spawn_box(commands: &mut Commands, assets: &BoxAssets, (map, location): (MapId, usize), price: u64, teddy: bool) -> Entity {
     let body = commands
         .spawn((Mesh3d(assets.body.clone()), MeshMaterial3d(assets.body_mat.clone()), Transform::default()))
         .id();
@@ -424,7 +424,7 @@ pub fn spawn_box(commands: &mut Commands, assets: &BoxAssets, location: usize, p
                 prize,
                 teddy: teddy_bear,
             },
-            location_transform(location),
+            location_transform(map, location),
             Visibility::default(),
             RigidBody::Static,
             Collider::from(shape),
@@ -484,10 +484,10 @@ fn spawn_boxes(mut commands: Commands, assets: Res<BoxAssets>, mut run: ResMut<B
                 .id()
         });
         commands
-            .spawn((InRun, BoxLocation(location), location_transform(location), Visibility::Hidden))
+            .spawn((InRun, BoxLocation(location), location_transform(*map, location), Visibility::Hidden))
             .add_children(&rubble);
     }
-    spawn_box(&mut commands, &assets, map.box_locations().start, BOX_PRICE, true);
+    spawn_box(&mut commands, &assets, (*map, map.box_locations().start), BOX_PRICE, true);
 }
 
 /// A bought Box starts spinning for the Player who bought it (refunded at once if the spin is
@@ -648,7 +648,7 @@ fn run_boxes(
                     BoxState::Away { left, to }
                 } else {
                     mystery_box.location = to;
-                    *transform = location_transform(to);
+                    *transform = location_transform(*map, to);
                     commands.entity(entity).remove::<ColliderDisabled>();
                     *visibility = Visibility::Inherited;
                     BoxState::Idle

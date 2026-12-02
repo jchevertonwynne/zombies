@@ -87,7 +87,7 @@ pub(super) fn light_teammates(
     teammates: Query<Entity, (Added<Player>, Without<LocalPlayer>)>,
     mut commands: Commands,
 ) {
-    if !map.layout().darkness {
+    if !map.layout().dark() {
         return;
     }
     for body in &teammates {
@@ -154,7 +154,7 @@ pub(super) fn view_model_casts_no_shadow(
     meshes: Query<(), (With<Mesh3d>, Without<NotShadowCaster>)>,
     mut commands: Commands,
 ) {
-    if !map.is_some_and(|map| map.layout().darkness) {
+    if !map.is_some_and(|map| map.layout().dark()) {
         return;
     }
     for camera in &cameras {

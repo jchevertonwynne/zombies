@@ -23,6 +23,7 @@
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -66,7 +67,13 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const QUARRY: Layout = Layout {
+    name: "Quarry",
+    blurb: "A pit and its works, climbed terrace by terrace.",
+    tour: crate::tour::QUARRY,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In the Pump House, clear of its Box, its windows and the Door out.
     seats: [at(0.0, 0.0, -26.0), at(-3.0, 0.0, -26.0), at(3.0, 0.0, -26.0), at(0.0, 0.0, -23.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -82,12 +89,12 @@ pub(super) const QUARRY: Layout = Layout {
     slopes: &SLOPES,
     sunken: &[SUMP],
     water: &[],
-    canals: &[],
+    tide: None,
     props: PROPS,
     lamps: &LAMPS,
     fixed_joins: &FIXED_JOINS,
     shifting: &[],
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: NODES,
@@ -97,7 +104,9 @@ pub(super) const QUARRY: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[zones::QUARRY_FLOOR, zones::RAIL_YARD, zones::HEADFRAME, zones::INCLINE],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::GravelGround01, wall: super::textures::Material::RustyCorrugatedIron }),
@@ -125,7 +134,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the
 /// Incline, two Doors from the Pump House.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the south wall at the foot of the Incline.
     (zones::INCLINE, at(-25.0, 0.0, -11.35), Vec2::Y),
     // Against the pit's south wall, west of the Pump House.

@@ -149,20 +149,20 @@ fn a_client_follows_the_tide_and_a_returning_player_is_told_its_phase() {
     });
     run.step(5);
     let seen = |run: &mut Run| *run.world(1).resource::<Tide>();
-    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Low, turn: TurnState::Bells { elapsed: 0.0 } };
+    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Low, turn: TurnState::Bells { elapsed: 0.0 }, ..Default::default() };
     run.step(5);
     assert!(matches!(seen(&mut run).turn, TurnState::Bells { .. }), "the bells are heard");
-    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Low, turn: TurnState::Turning { elapsed: 0.0 } };
+    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Low, turn: TurnState::Turning { elapsed: 0.0 }, ..Default::default() };
     run.step(5);
     assert!(matches!(seen(&mut run).turn, TurnState::Turning { .. }));
-    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Rising, turn: TurnState::Still };
+    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Rising, turn: TurnState::Still, ..Default::default() };
     run.step(5);
-    assert_eq!(seen(&mut run), Tide { phase: TidePhase::Rising, turn: TurnState::Still }, "the landing");
+    assert_eq!(seen(&mut run), Tide { phase: TidePhase::Rising, turn: TurnState::Still, ..Default::default() }, "the landing");
 
     // A Player who was away while it moved on is told the phase when they are back.
     run.cut(1);
     run.step(2);
-    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Falling, turn: TurnState::Still };
+    *run.world(0).resource_mut::<Tide>() = Tide { phase: TidePhase::Falling, turn: TurnState::Still, ..Default::default() };
     run.step(30);
     run.world(0).write_message(RoundStarted);
     run.step(10);

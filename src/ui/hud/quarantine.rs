@@ -14,7 +14,6 @@ use crate::maps::quarantine::{Quarantine, Stage, wing_of_zone};
 use crate::maps::zone::ZoneId;
 use crate::players::player::{LocalPlayer, Locomotion};
 use crate::state::{GameState, InRun};
-use crate::tuning::QUARANTINE_WARNING_SECS;
 
 const WARNING_RED: Color = Color::srgb(1.0, 0.25, 0.18);
 
@@ -27,8 +26,8 @@ pub fn stage_text(map: MapId, quarantine: &Quarantine, zone: Option<ZoneId>) -> 
     }
     match quarantine.stage() {
         Stage::Warning => {
-            let name = map.layout().wings.get(usize::from(wing.0))?.name;
-            let left = (QUARANTINE_WARNING_SECS - quarantine.elapsed()).ceil().max(1.0) as u32;
+            let name = map.layout().wings().get(usize::from(wing.0))?.name;
+            let left = (quarantine.warning_secs() - quarantine.elapsed()).ceil().max(1.0) as u32;
             Some(format!("Quarantine: the {name} seals in {left}"))
         }
         Stage::Sealed => Some("Sealed: push a Crash Bar to get out".to_string()),

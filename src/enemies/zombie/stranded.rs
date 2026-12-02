@@ -178,7 +178,7 @@ pub(super) fn strand_zombies(
     let sealing = quarantine.as_ref().is_some_and(|quarantine| quarantine.stage().seals());
     let wing = quarantine.as_ref().and_then(|quarantine| quarantine.wing());
     let layout = graph.map.layout();
-    if layout.wings.is_empty() {
+    if layout.wings().is_empty() {
         return;
     }
     let open_doors: Vec<_> = doors.iter().filter(|door| door.open).filter_map(|door| door.route()).collect();

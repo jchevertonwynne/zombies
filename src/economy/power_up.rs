@@ -17,7 +17,7 @@ use crate::maps::barrier::Barriers;
 use crate::maps::door::Door;
 use crate::weapons::equipment::Equipment;
 use crate::players::last_stand::LastStand;
-use crate::maps::map::{BOX_LOCATIONS, MapId};
+use crate::maps::map::MapId;
 use crate::modifier::{Modifiers, Stat, resolve, resolve_count};
 use crate::weapons::mystery_box::{BoxAssets, BoxRun, BoxState, MysteryBox, spawn_box};
 use crate::enemies::nav::zone_at;
@@ -655,7 +655,7 @@ fn fire_sale(
 ) {
     let on = active.active(PowerUp::FireSale);
     let price = if on { FIRE_SALE_BOX_PRICE } else { BOX_PRICE };
-    let mut occupied = [false; BOX_LOCATIONS.len()];
+    let mut occupied = vec![false; map.box_locations().len()];
     let mut extras = 0;
     for (entity, mut mystery_box, added) in &mut boxes {
         if added && !on && matches!(mystery_box.state, BoxState::Idle | BoxState::Rearming { .. }) {
@@ -676,7 +676,7 @@ fn fire_sale(
     }
     if on {
         for location in map.box_locations().filter(|&location| !occupied[location]) {
-            let added = spawn_box(&mut commands, &assets, location, FIRE_SALE_BOX_PRICE, false);
+            let added = spawn_box(&mut commands, &assets, (*map, location), FIRE_SALE_BOX_PRICE, false);
             commands.entity(added).insert(FireSaleBox);
             extras += 1;
         }

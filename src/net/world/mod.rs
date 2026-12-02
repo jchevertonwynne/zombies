@@ -34,6 +34,7 @@ use crate::weapons::attachment::{Attachment, UnderbarrelAmmo};
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
 use crate::authority::{Authority, HostSimulation};
+use crate::maps::map::MapId;
 use crate::maps::barrier::{Barrier, Barriers, PlankRebuilt, PlankTorn, plank_news};
 use crate::economy::buy::{
     BuyRefused, Buyable, CantAfford, HoldPurchased, Purchased, RefusedByPlayer, Refused, UseRequest,
@@ -68,7 +69,7 @@ use crate::economy::power_up::{ActivePowerUps, Dropped, PowerUp, PowerUpAssets, 
 use crate::run::round::{Round, RoundEnded, RoundPhase, RoundStarted};
 use crate::state::{Choosing, GameState, Paused, world_runs};
 use crate::players::teammate::HeldWeapon;
-use crate::maps::teleporter::{Mainframe, Pad, TeleporterView, mainframe_use_point};
+use crate::maps::teleporter::{Mainframe, Pad, TeleporterView, placement};
 use crate::maps::fire::{FuelLineId, FuelLines, LinePhase};
 use crate::maps::quarantine::{Quarantine, Stage as QuarantineStage, WingId};
 use crate::maps::shifting::{Lever, PieceId, PiecePhase, PieceState, WheelPost};
@@ -1084,7 +1085,7 @@ fn hear_tide(mut heard: MessageReader<Heard>, tide: Option<ResMut<Tide>>) {
     let Some(mut tide) = tide else { return };
     for Heard(event) in heard.read() {
         if let WorldEvent::Tide { phase, turn } = *event {
-            *tide = Tide { phase, turn };
+            (tide.phase, tide.turn) = (phase, turn);
         }
     }
 }
@@ -1931,6 +1932,7 @@ fn hear_planks(
 }
 
 fn hear_boxes(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut commands: Commands,
     ids: Res<NetIds>,
@@ -1959,7 +1961,7 @@ fn hear_boxes(
             BoxPhase::Leaving => BoxState::Leaving { elapsed: 0.0 },
             BoxPhase::Away { to } => BoxState::Away { left: BOX_MOVE_SECS, to: usize::from(to) },
         };
-        mystery_box.show(&mut commands, entity, &mut transform, &mut visibility, usize::from(location), state);
+        mystery_box.show(&mut commands, entity, &mut transform, &mut visibility, (*map, usize::from(location)), state);
     }
 }
 
@@ -2012,6 +2014,7 @@ fn hear_generators(mut heard: MessageReader<Heard>, generators: Option<ResMut<Ge
 }
 
 fn hear_teleporter(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut teleporter: ResMut<crate::maps::teleporter::Teleporter>,
     mut cues: MessageWriter<PlayCue>,
@@ -2020,16 +2023,17 @@ fn hear_teleporter(
         let WorldEvent::Teleporter(view) = *event else { continue };
         let before = teleporter.view();
         teleporter.show(view);
+        let Some(spots) = placement(*map) else { continue };
         let mut cue = |cue, at| {
             cues.write(PlayCue::new(cue, Some(at)));
         };
         if before.linking.is_some() && view.linking.is_none() && view.linked != before.linked {
-            cue(Cue::MainframeLink, mainframe_use_point());
+            cue(Cue::MainframeLink, spots.mainframe_use_point());
         }
         match (before.trip, view.trip) {
-            (None, Some((pad, false))) => cue(Cue::TeleporterCharge, pad.at()),
-            (Some((_, false)), Some((pad, true))) => cue(Cue::TeleporterFire, pad.at()),
-            (Some(_), None) => cue(Cue::TeleporterArrive, mainframe_use_point()),
+            (None, Some((pad, false))) => cue(Cue::TeleporterCharge, spots.pad(pad)),
+            (Some((_, false)), Some((pad, true))) => cue(Cue::TeleporterFire, spots.pad(pad)),
+            (Some(_), None) => cue(Cue::TeleporterArrive, spots.mainframe_use_point()),
             _ => {}
         }
     }
@@ -2450,6 +2454,7 @@ fn hear_left(mut heard: MessageReader<Heard>, mut commands: Commands, players: Q
 
 /// Fire Sale's extra Boxes standing where the Host put them.
 fn hear_extras(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut commands: Commands,
     mut ids: ResMut<NetIds>,
@@ -2462,7 +2467,7 @@ fn hear_extras(
                 if ids.by_id.contains_key(&id) {
                     continue;
                 }
-                let added = spawn_box(&mut commands, assets, usize::from(location), FIRE_SALE_BOX_PRICE, false);
+                let added = spawn_box(&mut commands, assets, (*map, usize::from(location)), FIRE_SALE_BOX_PRICE, false);
                 commands.entity(added).insert((FireSaleBox, NetId(id)));
                 ids.by_id.insert(id, added);
                 ids.next = ids.next.max(id + 1);

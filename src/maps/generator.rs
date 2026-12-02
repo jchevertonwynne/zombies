@@ -66,6 +66,17 @@ impl Generator {
     }
 }
 
+/// How long a Map's Generators take to Charge: when bought, and when Reclaimed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChargeRules {
+    pub claim_secs: f32,
+    pub reclaim_secs: f32,
+}
+
+impl ChargeRules {
+    pub const DEFAULT: ChargeRules = ChargeRules { claim_secs: GENERATOR_CLAIM_CHARGE_SECS, reclaim_secs: GENERATOR_RECLAIM_CHARGE_SECS };
+}
+
 impl Layout {
     /// The Section `zone` is in, if any.
     pub fn section_of(&self, zone: ZoneId) -> Option<SectionId> {
@@ -75,7 +86,7 @@ impl Layout {
     /// Whether the Map has a Power Switch: one with Generators has none, and never turns its
     /// `Power` on.
     pub fn has_power_switch(&self) -> bool {
-        self.generators.is_empty()
+        self.machines.power_switch.is_some()
     }
 
     /// The Zones in `section`: none if it isn't on this Map.
@@ -148,6 +159,11 @@ impl Generators {
         &self.states
     }
 
+    /// How long a Charge takes here.
+    fn charging(&self) -> ChargeRules {
+        self.map.map_or(ChargeRules::DEFAULT, |map| map.layout().charging)
+    }
+
     /// The Section `zone` is in, if any.
     pub fn section_of(&self, zone: ZoneId) -> Option<SectionId> {
         self.map.and_then(|map| map.layout().section_of(zone))
@@ -180,11 +196,12 @@ impl Generators {
 
     /// Buys Generator `index`, starting its Charge. False if it isn't Unclaimed.
     pub fn claim(&mut self, index: usize) -> bool {
+        let needed = self.charging().claim_secs;
         let Some(state) = self.states.get_mut(index) else { return false };
         if *state != GeneratorState::Unclaimed {
             return false;
         }
-        *state = GeneratorState::Charging { charged: 0.0, needed: GENERATOR_CLAIM_CHARGE_SECS, live: false };
+        *state = GeneratorState::Charging { charged: 0.0, needed, live: false };
         true
     }
 
@@ -211,11 +228,12 @@ impl Generators {
 
     /// Starts the free Charge that Reclaims Lost Generator `index`. False if it isn't Lost.
     pub fn reclaim(&mut self, index: usize) -> bool {
+        let needed = self.charging().reclaim_secs;
         let Some(state) = self.states.get_mut(index) else { return false };
         if *state != GeneratorState::Lost {
             return false;
         }
-        *state = GeneratorState::Charging { charged: 0.0, needed: GENERATOR_RECLAIM_CHARGE_SECS, live: false };
+        *state = GeneratorState::Charging { charged: 0.0, needed, live: false };
         true
     }
 

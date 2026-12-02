@@ -39,13 +39,13 @@ use crate::state::GameState;
 
 /// A shot: its name, where the Player's feet are, a point on the floor it looks towards, the
 /// camera's pitch in radians, and whether the Doors are hidden for it.
-type View = (&'static str, Vec3, Vec3, f32, bool);
+pub(crate) type View = (&'static str, Vec3, Vec3, f32, bool);
 
 const fn view(name: &'static str, feet: (f32, f32, f32), at: (f32, f32), pitch: f32, doors_hidden: bool) -> View {
     (name, Vec3::new(feet.0, feet.1, feet.2), Vec3::new(at.0, 0.0, at.1), pitch, doors_hidden)
 }
 
-const GREYBOX: &[View] = &[
+pub(crate) const GREYBOX: &[View] = &[
     view("start-room", (9.0, 0.0, 24.0), (-12.0, 16.0), -0.08, false),
     view("start-room-wall", (4.0, 0.0, 19.0), (-2.0, 25.0), -0.2, false),
     view("west-hall", (-20.0, 0.0, 24.0), (-20.0, -10.0), 0.08, false),
@@ -103,7 +103,7 @@ const T2: f32 = 2.0 * STOREY;
 
 /// The Quarry: a view of each of its 9 Zones, with a look at the pit's rim against the sky, the
 /// Incline's rock cutting, and the Headframe's deck.
-const QUARRY: &[View] = &[
+pub(crate) const QUARRY: &[View] = &[
     view("pump-house", (5.0, 0.0, -22.0), (-6.0, -29.0), -0.1, false),
     view("quarry-floor", (-15.0, 0.0, -17.0), (10.0, -2.0), 0.05, false),
     view("quarry-floor-east", (17.0, 0.0, -17.0), (-10.0, -4.0), 0.1, false),
@@ -130,7 +130,7 @@ const QUARRY: &[View] = &[
 
 /// The Dam: a view of each of its 12 Zones, then a Generator's plate from off it and from on it,
 /// the Weapon Light down a gallery, and the Spillway Gallery's plate from behind it.
-const DAM: &[View] = &[
+pub(crate) const DAM: &[View] = &[
     view("crest-road", (-20.0, 8.0, 26.0), (15.0, 26.0), 0.12, false),
     view("crest-sky", (-4.0, 8.0, 25.0), (8.0, 22.0), 0.45, false),
     view("tower-head", (-32.0, 8.0, 21.0), (-44.0, 30.0), -0.12, false),
@@ -163,7 +163,7 @@ const DAM: &[View] = &[
 ];
 
 /// The Village: a view of each of its 14 Zones, then the Market's cross and a lane from end to end.
-const VILLAGE: &[View] = &[
+pub(crate) const VILLAGE: &[View] = &[
     view("inn", (0.0, 0.0, 8.0), (0.0, 22.0), -0.05, false),
     view("market", (-18.0, 0.0, 2.0), (6.0, -14.0), 0.0, false),
     view("market-fronts", (12.0, 0.0, -14.0), (-6.0, 6.0), 0.12, false),
@@ -188,7 +188,7 @@ const VILLAGE: &[View] = &[
     view("infill-schoolhouse-stove", (31.0, 0.0, 12.0), (24.6, 21.5), -0.05, false),
 ];
 
-const COVE: &[View] = &[
+pub(crate) const COVE: &[View] = &[
     view("strand-start", (-1.0, 0.0, -8.0), (-1.0, 6.0), 0.3, false),
     view("sea-over-the-parapet", (-26.0, 0.0, -9.0), (-26.0, -40.0), 0.12, false),
     view("surf-edge", (-9.0, 0.0, -2.0), (-4.0, -13.0), -0.25, false),
@@ -230,7 +230,7 @@ const COVE: &[View] = &[
 ];
 
 /// The Sanatorium: a view of each of its 17 Zones, then its Infills, the stairs, the drop, the bandstand and the gallery.
-const SANATORIUM: &[View] = &[
+pub(crate) const SANATORIUM: &[View] = &[
     view("entrance-hall", (0.0, 0.0, 2.5), (0.0, 13.0), -0.05, false),
     view("forecourt", (-30.0, 0.0, -26.0), (0.0, -12.0), -0.02, false),
     view("west-corridor", (-47.0, 0.0, 11.0), (-12.0, 11.0), 0.0, false),
@@ -293,7 +293,7 @@ fn quarantine_hold(name: &str) -> Option<(crate::maps::quarantine::Stage, u8, f3
 }
 
 /// The Archive: a view of each of its 14 Zones, then the Great Range, the ring's Ranges, the stairs, the Causeway, the Theatre's tiers and the Infills.
-const ARCHIVE: &[View] = &[
+pub(crate) const ARCHIVE: &[View] = &[
     view("catalogue-hall", (-15.0, 8.0, 3.2), (15.0, 8.8), -0.02, false),
     view("reading-room", (-17.0, 8.0, 16.5), (10.0, 28.0), -0.05, false),
     view("map-room", (-23.0, 8.0, 14.5), (-32.0, 30.0), -0.05, false),
@@ -358,7 +358,7 @@ fn range_hold(name: &str) -> Option<(crate::maps::shifting::PiecePhase, bool)> {
 }
 
 /// The Refinery: a view of each of its 15 Zones, then the Ledge, the Girder Ring, S3's flight and the weighbridge loop.
-const REFINERY: &[View] = &[
+pub(crate) const REFINERY: &[View] = &[
     view("gatehouse", (-8.0, 0.0, 3.5), (0.0, 14.0), -0.03, false),
     view("tanker-dock", (-28.0, 0.0, 2.5), (-44.0, 12.0), -0.03, false),
     view("fitting-shop", (24.0, 0.0, 3.0), (48.0, 12.0), -0.03, false),
@@ -402,7 +402,7 @@ fn fire_hold(name: &str) -> Option<(crate::maps::fire::FuelLineId, crate::maps::
 }
 
 /// The Polder: a view of each of its 16 Zones, then its bridges, the lock gates, the water and the dyke.
-const POLDER: &[View] = &[
+pub(crate) const POLDER: &[View] = &[
     view("town-square-pump", (-12.0, 0.0, -34.0), (-4.0, -24.0), -0.05, false),
     view("town-square-canal", (-6.0, 0.0, -16.0), (-6.0, 8.0), 0.05, false),
     view("weigh-house", (-54.0, 0.0, -36.0), (-32.0, -20.0), -0.05, false),
@@ -541,22 +541,13 @@ impl Tour {
     /// The tour asked for by `ZOMBIES_TOUR`, if any.
     pub fn from_env() -> Option<Self> {
         let name = std::env::var("ZOMBIES_TOUR").ok()?;
-        let (map, views) = match name.to_ascii_lowercase().as_str() {
-            "greybox" => (MapId::Greybox, GREYBOX),
-            "dam" => (MapId::Dam, DAM),
-            "cove" => (MapId::Cove, COVE),
-            "village" => (MapId::Village, VILLAGE),
-            "quarry" => (MapId::Quarry, QUARRY),
-            "polder" => (MapId::Polder, POLDER),
-            "sanatorium" => (MapId::Sanatorium, SANATORIUM),
-            "archive" => (MapId::Archive, ARCHIVE),
-            "refinery" => (MapId::Refinery, REFINERY),
-            other => panic!("ZOMBIES_TOUR={other}: only greybox, dam, cove, village, quarry, polder, sanatorium, archive and refinery have views"),
-        };
+        let map = crate::maps::map::loaded_maps().iter().copied().find(|map| map.name().eq_ignore_ascii_case(&name));
+        let Some(map) = map.filter(|map| !map.layout().tour.is_empty()) else { panic!("ZOMBIES_TOUR={name}: not a Map with views") };
+        let views = map.layout().tour;
         let dir = std::env::var("ZOMBIES_TOUR_OUT").unwrap_or_else(|_| "tour".into());
         std::fs::create_dir_all(&dir).expect("ZOMBIES_TOUR_OUT is writable");
         let switched = std::env::var("ZOMBIES_TOUR_POWER").is_ok_and(|power| power.eq_ignore_ascii_case("on"));
-        let power = map == MapId::Dam && !std::env::var("ZOMBIES_TOUR_POWER").is_ok_and(|power| power.eq_ignore_ascii_case("off"));
+        let power = !map.layout().generators.is_empty() && !std::env::var("ZOMBIES_TOUR_POWER").is_ok_and(|power| power.eq_ignore_ascii_case("off"));
         use crate::maps::tide::TidePhase;
         let tide = std::env::var("ZOMBIES_TOUR_TIDE").ok().map(|phase| match phase.to_ascii_lowercase().as_str() {
             "low" => TidePhase::Low,
@@ -614,7 +605,7 @@ impl Plugin for TourPlugin {
 /// Holds the Tide at the phase `ZOMBIES_TOUR_TIDE` asks for, so a shot shows the water there.
 fn hold_tide(tour: Res<Tour>, mut tide: ResMut<crate::maps::tide::Tide>) {
     if let Some(phase) = tour.tide {
-        *tide = crate::maps::tide::Tide { phase, turn: crate::maps::tide::TurnState::Still };
+        *tide = crate::maps::tide::Tide { phase, turn: crate::maps::tide::TurnState::Still, ..Default::default() };
     }
 }
 
@@ -633,7 +624,7 @@ fn hold_quarantine(tour: Res<Tour>, mut quarantine: ResMut<crate::maps::quaranti
 /// While a Fire view is up, the Rack Line held at the phase it shows; in every other view it is Lit.
 fn hold_fire(tour: Res<Tour>, mut lines: ResMut<crate::maps::fire::FuelLines>) {
     use crate::maps::fire::{FuelLineId, LinePhase};
-    if tour.map != MapId::Refinery || lines.count() == 0 {
+    if tour.map.layout().fuel_lines.is_empty() || lines.count() == 0 {
         return;
     }
     match tour.views.get(tour.shot).and_then(|&(name, ..)| fire_hold(name)) {

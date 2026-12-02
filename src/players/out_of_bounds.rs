@@ -14,7 +14,6 @@ use crate::maps::map::MapId;
 use crate::maps::tide::{Tide, TideLanded};
 use crate::maps::water::{TideLevel, Wading, swamped, water_at};
 use crate::maps::zone::{ActiveZones, ZoneId};
-use crate::maps::teleporter::in_holding_space;
 use crate::players::last_stand::{LastStand, go_down};
 use crate::players::player::{Health, Invincible, Locomotion, Player, Stance, Teleport, take_hits};
 use crate::players::respawn::AwaitingRespawn;
@@ -78,7 +77,7 @@ pub fn catch_out_of_bounds(
         let landed = locomotion.as_deref_mut().is_some_and(|locomotion| std::mem::take(&mut locomotion.left_flight));
         let feet = feet_of(transform, locomotion.as_deref());
         // Deep Water is not Out of Bounds for a Player: `wade_into_deep` washes them up from it.
-        if !layout.off_the_map(feet) || in_holding_space(feet) {
+        if !layout.off_the_map(feet) || layout.in_holding_space(feet) {
             continue;
         }
         if !last_stand && !invincible && !landed {
@@ -124,7 +123,7 @@ pub fn wade_into_deep(
             continue;
         }
         let feet = feet_of(&transform, locomotion);
-        if water_at(layout, level, feet) != Some(Wading::Deep) || in_holding_space(feet) {
+        if water_at(layout, level, feet) != Some(Wading::Deep) || layout.in_holding_space(feet) {
             continue;
         }
         let Some(to) = washed_up_target(&graph, layout, level, feet, zone_at(*map, feet + Vec3::Y * 0.1), open.as_deref(), lit) else { continue };

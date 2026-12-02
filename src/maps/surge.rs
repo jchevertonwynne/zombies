@@ -23,9 +23,21 @@ use crate::tuning::*;
 #[derive(Component)]
 pub struct Surge;
 
-/// The most Surge Zombies alive at once with `up` Players up.
-pub fn surge_cap(up: u32) -> u32 {
-    SURGE_ALIVE_MAX + SURGE_ALIVE_PER_EXTRA_PLAYER * up.saturating_sub(1)
+/// A Map's Surge: how often each Charging Generator sends a Zombie, and how many may be alive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurgeRules {
+    pub gap_secs: f32,
+    pub alive_max: u32,
+    pub per_extra_player: u32,
+}
+
+impl SurgeRules {
+    pub const DEFAULT: SurgeRules = SurgeRules { gap_secs: SURGE_SPAWN_GAP_SECS, alive_max: SURGE_ALIVE_MAX, per_extra_player: SURGE_ALIVE_PER_EXTRA_PLAYER };
+
+    /// The most Surge Zombies alive at once with `up` Players up.
+    pub fn cap(&self, up: u32) -> u32 {
+        self.alive_max + self.per_extra_player * up.saturating_sub(1)
+    }
 }
 
 /// Where a Surge Zombie for the Generator in `own` comes in, from spawn points by Zone: the ones
@@ -55,7 +67,7 @@ impl Plugin for SurgePlugin {
 }
 
 /// Each Generator that's Charging sends a normal Zombie, at the Round's health and speed, through
-/// its Section's Barriers every `SURGE_SPAWN_GAP_SECS`, while there's room under both the Surge's
+/// its Section's Barriers every so often (see `SurgeRules`), while there's room under both the Surge's
 /// cap and the Round's Alive Cap.
 fn surge(
     mut commands: Commands,
@@ -72,11 +84,12 @@ fn surge(
     time: Res<Time>,
 ) {
     let Some(round) = round else { return };
+    let Some(rules) = map.layout().surge else { return };
     let states = generators.states();
     clocks.0.resize(states.len(), 0.0);
     let mut surging = alive.iter().filter(|&surge| surge).count() as u32;
     let mut all = alive.iter().count() as u32;
-    let surge_most = surge_cap(players.up_count());
+    let surge_most = rules.cap(players.up_count());
     let alive_most = resolve_count(Stat::AliveCap, round.alive_cap(), &modifiers.0);
     for (index, state) in states.iter().enumerate() {
         if !state.live() {
@@ -100,7 +113,7 @@ fn surge(
         let (at, kind) = entries[rand::random_range(0..entries.len())];
         let zombie = spawn_normal_zombie(&mut commands, &assets, *map, round.number, &modifiers.0, at, kind);
         commands.entity(zombie).insert((Surge, CarriesOver));
-        *clock = SURGE_SPAWN_GAP_SECS;
+        *clock = rules.gap_secs;
         surging += 1;
         all += 1;
     }
@@ -112,11 +125,11 @@ mod tests {
 
     #[test]
     fn six_surge_zombies_alive_at_most_and_two_more_for_each_player_past_the_first() {
-        assert_eq!(surge_cap(1), 6);
-        assert_eq!(surge_cap(2), 8);
-        assert_eq!(surge_cap(3), 10);
-        assert_eq!(surge_cap(4), 12);
-        assert_eq!(surge_cap(0), 6, "nobody up means nobody Charging, but the cap never wraps");
+        assert_eq!(SurgeRules::DEFAULT.cap(1), 6);
+        assert_eq!(SurgeRules::DEFAULT.cap(2), 8);
+        assert_eq!(SurgeRules::DEFAULT.cap(3), 10);
+        assert_eq!(SurgeRules::DEFAULT.cap(4), 12);
+        assert_eq!(SurgeRules::DEFAULT.cap(0), 6, "nobody up means nobody Charging, but the cap never wraps");
     }
 
     #[test]
@@ -193,7 +206,7 @@ mod surge_tests {
         sim.run(sim.frames(1.5));
         assert_eq!(surge_zombies(&mut sim).len(), 2, "then one every {SURGE_SPAWN_GAP_SECS} s");
         sim.run(sim.frames(8.0));
-        assert_eq!(surge_zombies(&mut sim).len(), surge_cap(1) as usize, "no more than the cap alive");
+        assert_eq!(surge_zombies(&mut sim).len(), SurgeRules::DEFAULT.cap(1) as usize, "no more than the cap alive");
 
         let world = sim.world_mut();
         let turbine_hall: Vec<_> = world

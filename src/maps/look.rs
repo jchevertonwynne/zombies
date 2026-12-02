@@ -350,7 +350,7 @@ impl Plugin for LookPlugin {
 fn set_world(map: Res<MapId>, mut ambient: ResMut<GlobalAmbientLight>, clear: Option<ResMut<ClearColor>>) {
     let layout = map.layout();
     ambient.color = layout.look.ambient_colour;
-    ambient.brightness = layout.look.ambient(layout.darkness);
+    ambient.brightness = layout.look.ambient(layout.dark());
     if let Some(mut clear) = clear {
         clear.0 = layout.look.sky;
     }
@@ -359,7 +359,7 @@ fn set_world(map: Res<MapId>, mut ambient: ResMut<GlobalAmbientLight>, clear: Op
 /// The fog colour the eye wants in `zone`: near-black indoors, the Look's out of doors. Maps
 /// without ceilings (and with Darkness's black fog) keep their Look's.
 pub fn fog_colour(layout: &Layout, zone: ZoneId) -> Color {
-    if layout.roofed && !layout.darkness && layout.indoor(zone) { layout.look.indoor_fog } else { layout.look.fog }
+    if layout.roofed && !layout.dark() && layout.indoor(zone) { layout.look.indoor_fog } else { layout.look.fog }
 }
 
 /// On a roofed Map the fog's colour closes on the eye's Zone's colour, settling in about half a
@@ -371,7 +371,7 @@ fn follow_zone_fog(
     mut fogs: Query<&mut DistanceFog, With<PlayerCamera>>,
 ) {
     let layout = map.layout();
-    if !layout.roofed || layout.darkness {
+    if !layout.roofed || layout.dark() {
         return;
     }
     let Some(zone) = zones.iter().next() else { return };
@@ -415,7 +415,7 @@ fn post_stack(
     let look = layout.look;
     let mut camera = commands.entity(add.entity);
     camera.insert((Hdr, Msaa::Off, Smaa::default(), ScreenSpaceAmbientOcclusion::default(), Tonemapping::TonyMcMapface));
-    if !layout.darkness {
+    if !layout.dark() {
         camera.insert(Bloom { intensity: BLOOM, ..Bloom::NATURAL });
     }
     if let (Some((file, brightness)), Some(asset_server)) = (look.sky_map, asset_server)
@@ -426,7 +426,7 @@ fn post_stack(
         // Under Darkness the sky is only to look at: it lights nothing. Otherwise it lights the Map
         // through the maps `texpack --sky` prefiltered beside it, if they're on disk.
         let (diffuse, specular) = (sibling(file, "diffuse.ktx2"), sibling(file, "specular.ktx2"));
-        if !layout.darkness && on_disk(&diffuse) && on_disk(&specular) {
+        if !layout.dark() && on_disk(&diffuse) && on_disk(&specular) {
             camera.insert(EnvironmentMapLight {
                 diffuse_map: asset_server.load(diffuse),
                 specular_map: asset_server.load(specular),
@@ -435,7 +435,7 @@ fn post_stack(
             });
         }
     }
-    if layout.darkness {
+    if layout.dark() {
         // Darkness brings its own Bloom and fog.
         return;
     }
@@ -485,7 +485,7 @@ mod tests {
             assert_eq!(look.probe_tint, 0.0, "{map:?}");
             assert_eq!(look.probe_colour(Color::srgb(0.1, 0.9, 0.2)), INDOOR_PROBE_COLOUR, "{map:?}");
             for &zone in map.layout().ids() {
-                assert_eq!(fog_colour(map.layout(), zone), if map.layout().roofed && !map.layout().darkness && map.layout().indoor(zone) { INDOOR_FOG } else { look.fog });
+                assert_eq!(fog_colour(map.layout(), zone), if map.layout().roofed && !map.layout().dark() && map.layout().indoor(zone) { INDOOR_FOG } else { look.fog });
             }
         }
         assert_eq!(MapId::Sanatorium.layout().look, FOGBOUND);

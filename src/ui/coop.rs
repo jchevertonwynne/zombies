@@ -12,7 +12,7 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::run::gauntlet::progress::GauntletFile;
 use crate::ui::hud::{ROUND_RED, text};
-use crate::maps::map::MapId;
+use crate::maps::map::loaded_maps;
 use crate::ui::menu::{
     BackTo, HINT_GREY, MENU_BACKGROUND, MenuButtonLook, NEW_BEST_GOLD, button, colored_button,
     screen,
@@ -672,8 +672,9 @@ fn run_actions(
             }
             CoopButton::CycleMap => {
                 if let CoopSession::Host(hosting) = &mut *session {
-                    let at = MapId::ALL.iter().position(|&map| map == hosting.room.map());
-                    let map = MapId::ALL[(at.unwrap_or(0) + 1) % MapId::ALL.len()];
+                    let maps = loaded_maps();
+                    let at = maps.iter().position(|&map| map == hosting.room.map());
+                    let map = maps[(at.unwrap_or(0) + 1) % maps.len()];
                     hosting.edit(|room| room.set_map(map));
                 }
             }

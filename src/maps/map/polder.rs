@@ -25,6 +25,7 @@
 //! nodes and pools (in `data`) are laid out from this file's walls, Props and canals.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -33,6 +34,8 @@ use crate::maps::shifting::{Driver, Leaf, Motion, Piece, Rest};
 use crate::maps::zone::ZoneId;
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
+
+use crate::maps::tide::{Tidal, TideTimes};
 
 use super::build::{Builder, Gap};
 use super::{Canal, Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, Sunken, infill, palette, prop};
@@ -79,7 +82,13 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const POLDER: Layout = Layout {
+    name: "Polder",
+    blurb: "A canal town behind a sea dyke, its bridges and its lock leading to the pumping station.",
+    tour: crate::tour::POLDER,
     zones: zones::ZONES,
+    machines: setup::MACHINES,
+    dressing: setup::DRESSING,
+    sound: crate::audio::ambience::Soundscape::SILENT,
     // In a row across the Square's south side, facing the Canal.
     seats: [at(-10.0, GROUND, -32.0), at(-6.5, GROUND, -32.0), at(-3.0, GROUND, -32.0), at(0.5, GROUND, -32.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -95,12 +104,12 @@ pub(super) const POLDER: Layout = Layout {
     slopes: &SLOPES,
     sunken: &data::SUNKEN,
     water: &data::POOLS,
-    canals: &CANALS,
+    tide: Some(Tidal { canals: &CANALS, bell: zones::PUMPING_STATION, times: TideTimes::DEFAULT }),
     props: PROPS,
     lamps: &data::LAMPS,
     fixed_joins: &[],
     shifting: &SHIFTING,
-    wings: &[],
+    quarantine: None,
     fuel_lines: &[],
     floods: &[],
     nav_nodes: data::NODES,
@@ -110,7 +119,9 @@ pub(super) const POLDER: Layout = Layout {
     sapper: SapperTiming::DEFAULT,
     sections: &[],
     generators: &[],
-    darkness: false,
+    darkness: None,
+    surge: None,
+    charging: crate::maps::generator::ChargeRules::DEFAULT,
     outdoor: &[
         zones::TOWN_SQUARE,
         zones::CHEESE_MARKET,
@@ -260,7 +271,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Brewery, two Doors
 /// from the Square (D1 and D3). None is in the Square, the Sluice House, the Pumping Station or on
 /// the Dyke Road.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Brewery's west wall.
     (zones::BREWERY, at(-79.35, GROUND, -26.0), Vec2::X),
     // Against the Almshouse Court's south wall.
@@ -931,7 +942,7 @@ mod tests {
     fn thirty_barriers_no_risers_or_vents_and_a_hellhound_spawn_in_every_zone() {
         assert_eq!(MapId::Polder.barriers().count(), 30);
         assert!(polder().risers.is_empty() && polder().vents.is_empty());
-        assert!(polder().sections.is_empty() && polder().generators.is_empty() && !polder().darkness);
+        assert!(polder().sections.is_empty() && polder().generators.is_empty() && !polder().dark());
         assert_eq!(polder().hellhound_spawns.len(), 19);
         for &zone in polder().ids() {
             let want = if matches!(zone, zones::TOWN_SQUARE | zones::HERRING_QUAY | zones::SHIPYARD) { 2 } else { 1 };
@@ -939,7 +950,7 @@ mod tests {
         }
         let specials: Vec<ZoneId> = polder().special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::TOWN_SQUARE, zones::HERRING_QUAY, zones::SHIPYARD, zones::DYKE_ROAD]);
-        let boxes: Vec<ZoneId> = MapId::Polder.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Polder.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::BREWERY, zones::ALMSHOUSE_COURT, zones::WAREHOUSE, zones::SHIPYARD, zones::CUSTOMS_HOUSE, zones::COAL_YARD]);
     }
 
@@ -979,7 +990,7 @@ mod tests {
             }
         }
         assert!(polder().water.iter().all(|pool| matches!(pool.level, crate::maps::map::Level::Canal(_))));
-        assert_eq!(polder().canals.len(), 3);
+        assert_eq!(polder().canals().len(), 3);
     }
 
     /// Every dry point of an indoor Zone's floor, clear of walls, is within reach of a lamp.

@@ -303,14 +303,14 @@ impl WorldCheats<'_, '_> {
                 true
             }
             Cheat::TurnTide => {
-                if !self.map.as_ref().is_some_and(|map| !map.layout().canals.is_empty()) {
+                if !self.map.as_ref().is_some_and(|map| !map.layout().canals().is_empty()) {
                     return Some(false);
                 }
                 self.tide.write(TurnTide);
                 true
             }
             Cheat::StepQuarantine => {
-                if !self.map.as_ref().is_some_and(|map| !map.layout().wings.is_empty()) {
+                if !self.map.as_ref().is_some_and(|map| !map.layout().wings().is_empty()) {
                     return Some(false);
                 }
                 self.quarantine.write(StepQuarantine);
