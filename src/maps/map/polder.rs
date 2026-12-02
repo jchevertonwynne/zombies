@@ -25,6 +25,7 @@
 //! nodes and pools (in `data`) are laid out from this file's walls, Props and canals.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -80,6 +81,7 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 
 pub(super) const POLDER: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // In a row across the Square's south side, facing the Canal.
     seats: [at(-10.0, GROUND, -32.0), at(-6.5, GROUND, -32.0), at(-3.0, GROUND, -32.0), at(0.5, GROUND, -32.0)],
     wall_weapons: &WALL_WEAPONS,

@@ -69,7 +69,7 @@ use crate::economy::power_up::{ActivePowerUps, Dropped, PowerUp, PowerUpAssets, 
 use crate::run::round::{Round, RoundEnded, RoundPhase, RoundStarted};
 use crate::state::{Choosing, GameState, Paused, world_runs};
 use crate::players::teammate::HeldWeapon;
-use crate::maps::teleporter::{Mainframe, Pad, TeleporterView, mainframe_use_point};
+use crate::maps::teleporter::{Mainframe, Pad, TeleporterView, placement};
 use crate::maps::fire::{FuelLineId, FuelLines, LinePhase};
 use crate::maps::quarantine::{Quarantine, Stage as QuarantineStage, WingId};
 use crate::maps::shifting::{Lever, PieceId, PiecePhase, PieceState, WheelPost};
@@ -2014,6 +2014,7 @@ fn hear_generators(mut heard: MessageReader<Heard>, generators: Option<ResMut<Ge
 }
 
 fn hear_teleporter(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut teleporter: ResMut<crate::maps::teleporter::Teleporter>,
     mut cues: MessageWriter<PlayCue>,
@@ -2022,16 +2023,17 @@ fn hear_teleporter(
         let WorldEvent::Teleporter(view) = *event else { continue };
         let before = teleporter.view();
         teleporter.show(view);
+        let Some(spots) = placement(*map) else { continue };
         let mut cue = |cue, at| {
             cues.write(PlayCue::new(cue, Some(at)));
         };
         if before.linking.is_some() && view.linking.is_none() && view.linked != before.linked {
-            cue(Cue::MainframeLink, mainframe_use_point());
+            cue(Cue::MainframeLink, spots.mainframe_use_point());
         }
         match (before.trip, view.trip) {
-            (None, Some((pad, false))) => cue(Cue::TeleporterCharge, pad.at()),
-            (Some((_, false)), Some((pad, true))) => cue(Cue::TeleporterFire, pad.at()),
-            (Some(_), None) => cue(Cue::TeleporterArrive, mainframe_use_point()),
+            (None, Some((pad, false))) => cue(Cue::TeleporterCharge, spots.pad(pad)),
+            (Some((_, false)), Some((pad, true))) => cue(Cue::TeleporterFire, spots.pad(pad)),
+            (Some(_), None) => cue(Cue::TeleporterArrive, spots.mainframe_use_point()),
             _ => {}
         }
     }

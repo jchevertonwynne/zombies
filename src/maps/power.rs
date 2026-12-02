@@ -14,7 +14,7 @@ use crate::maps::machine_look;
 use crate::maps::map::textures::{Shape, Textured, box_uv_mesh};
 use crate::maps::zone::ZoneId;
 
-use crate::maps::map::{MapId, STOREY};
+use crate::maps::map::MapId;
 
 use crate::authority::HostSimulation;
 use crate::economy::buy::{Buyable, Purchased};
@@ -142,35 +142,9 @@ impl Supply<'_> {
     }
 }
 
-/// The Greybox's Power Switch: on the Power Room's east wall, at hand height over the control
-/// platform it's thrown from.
-pub(crate) const SWITCH_AT: Vec3 = Vec3::new(25.6, crate::maps::map::CONTROL_PLATFORM.height + 1.3, -20.0);
-const SWITCH_FACING: Vec3 = Vec3::NEG_X;
-
 /// Where the Power Switch is on `map`, and the way it faces. A Map with Generators has none.
 pub(crate) fn switch_spot(map: MapId) -> Option<(Vec3, Vec3)> {
-    if !map.layout().has_power_switch() {
-        return None;
-    }
-    Some(match map {
-        MapId::Greybox => (SWITCH_AT, SWITCH_FACING),
-        // On the Offices' south wall, at hand height: the top of the climb but the Headframe.
-        MapId::Quarry => (Vec3::new(-10.0, 2.0 * STOREY + 1.3, 16.4), Vec3::Z),
-        // On the Mill's west wall, at the far end of the village from Pack-a-Punch.
-        MapId::Village => (Vec3::new(-71.6, 1.3, 19.0), Vec3::X),
-        // It has Generators, so it never gets here.
-        MapId::Dam => return None,
-        // On the Lighthouse's south wall, at hand height, at the foot of its stairs.
-        MapId::Cove => (Vec3::new(-48.0, 3.0 * STOREY + 1.3, 44.4), Vec3::Z),
-        // On the Pumping Station's seaward wall, at hand height, by the beam engine.
-        MapId::Polder => (Vec3::new(62.0, STOREY + 1.3, 59.6), Vec3::NEG_Z),
-        // On the Boiler House's north wall, at hand height, on the boiler front.
-        MapId::Sanatorium => (Vec3::new(-66.0, 1.3, 13.6), Vec3::NEG_Z),
-        // On the Pump Room's east wall, at hand height, on the pump engine's control panel.
-        MapId::Archive => (Vec3::new(35.6, 1.3, 12.0), Vec3::NEG_X),
-        // On the Control House's east wall, at hand height, on the main board.
-        MapId::Refinery => (Vec3::new(55.6, STOREY + 1.3, 80.0), Vec3::NEG_X),
-    })
+    map.layout().machines.power_switch
 }
 
 /// The lever that turns the Power on. Used, not bought: it has a Prompt but no price.
@@ -358,6 +332,7 @@ fn flip_switch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::map::greybox::setup::{SWITCH_AT, SWITCH_FACING};
     use crate::players::player::Stance;
 
     /// Whether a Player standing with their feet at `feet`, looking at the switch, can use it.

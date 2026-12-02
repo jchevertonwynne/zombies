@@ -75,7 +75,7 @@ impl Layout {
     /// Whether the Map has a Power Switch: one with Generators has none, and never turns its
     /// `Power` on.
     pub fn has_power_switch(&self) -> bool {
-        self.generators.is_empty()
+        self.machines.power_switch.is_some()
     }
 
     /// The Zones in `section`: none if it isn't on this Map.

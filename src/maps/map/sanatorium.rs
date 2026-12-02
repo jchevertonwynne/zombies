@@ -30,6 +30,7 @@
 //! `tools/sanatorium_layout.py`.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -105,6 +106,7 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 
 pub(super) const SANATORIUM: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // In a row across the Hall, between its front doors and Quick Revive.
     seats: [at(-4.5, GROUND, 8.0), at(-1.5, GROUND, 8.0), at(1.5, GROUND, 8.0), at(4.5, GROUND, 8.0)],
     wall_weapons: &WALL_WEAPONS,
@@ -993,7 +995,7 @@ mod tests {
             things.push(("a Trap switch".into(), at));
         }
         for perk in crate::economy::perk::Perk::ALL {
-            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Sanatorium).0));
+            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Sanatorium).unwrap().0));
         }
         for &(wall, _, at, _) in equipment_walls(MapId::Sanatorium) {
             things.push((format!("{wall:?}"), at));

@@ -19,6 +19,7 @@
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -97,6 +98,7 @@ const fn barrier(i: u8) -> Gate {
 
 pub(super) const DAM: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // In the middle of the Crest Road, in a row facing Quick Revive.
     seats: [at(-4.5, CREST, 25.0), at(-1.5, CREST, 25.0), at(1.5, CREST, 25.0), at(4.5, CREST, 25.0)],
     wall_weapons: &WALL_WEAPONS,

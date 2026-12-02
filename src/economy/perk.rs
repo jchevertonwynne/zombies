@@ -6,7 +6,7 @@ use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::maps::map::{MapId, STOREY};
+use crate::maps::map::MapId;
 
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
@@ -106,86 +106,14 @@ impl Perk {
 
     /// The Zone its machine stands in on `map`.
     pub fn machine_zone(self, map: MapId) -> Option<ZoneId> {
-        let (at, facing) = self.machine_spot(map);
+        let (at, facing) = self.machine_spot(map)?;
         crate::enemies::nav::zone_at(map, at + facing * PERK_MACHINE_ZONE_PROBE_OUT + Vec3::Y * PERK_MACHINE_ZONE_PROBE_UP)
     }
 
-    /// Where its machine stands on `map`, against a wall of its Zone, and the way it faces.
-    pub(crate) fn machine_spot(self, map: MapId) -> (Vec3, Vec3) {
-        match (map, self) {
-            // West Hall's outer wall.
-            (MapId::Greybox, Perk::Juggernog) => (Vec3::new(-25.2, 0.0, 10.0), Vec3::X),
-            // The Dining Room's south wall, west of the Passage Door.
-            (MapId::Greybox, Perk::SpeedCola) => (Vec3::new(-23.0, 0.0, -25.2), Vec3::Z),
-            // The Power Room's south wall, east of the Tunnel Door.
-            (MapId::Greybox, Perk::DoubleTap) => (Vec3::new(24.0, 0.0, -25.2), Vec3::Z),
-            // The Start Room's north wall, away from its Spawn Points.
-            (MapId::Greybox, Perk::QuickRevive) => (Vec3::new(11.5, 0.0, 25.2), Vec3::NEG_Z),
-            // The Crusher Shed's back wall, against the terrace above.
-            (MapId::Quarry, Perk::Juggernog) => (Vec3::new(-15.0, STOREY, 15.2), Vec3::NEG_Z),
-            // The Winding House's south wall, beside the Door up from the Rail Yard.
-            (MapId::Quarry, Perk::SpeedCola) => (Vec3::new(8.0, 2.0 * STOREY, 16.8), Vec3::Z),
-            // The Offices' north wall.
-            (MapId::Quarry, Perk::DoubleTap) => (Vec3::new(-5.0, 2.0 * STOREY, 27.2), Vec3::NEG_Z),
-            // The Pump House's east wall.
-            (MapId::Quarry, Perk::QuickRevive) => (Vec3::new(7.2, 0.0, -25.0), Vec3::NEG_X),
-            // The Schoolhouse's back wall, east of the Market.
-            (MapId::Village, Perk::Juggernog) => (Vec3::new(37.5, 0.0, 21.2), Vec3::NEG_Z),
-            // The Smithy's back wall, west of the Market.
-            (MapId::Village, Perk::SpeedCola) => (Vec3::new(-37.0, 0.0, 21.2), Vec3::NEG_Z),
-            // The front of the mausoleum, out in the Graveyard.
-            (MapId::Village, Perk::DoubleTap) => (Vec3::new(56.0, 0.0, 39.9), Vec3::NEG_Z),
-            // The Inn's back wall.
-            (MapId::Village, Perk::QuickRevive) => (Vec3::new(5.0, 0.0, 21.2), Vec3::NEG_Z),
-            // The Switchgear Room's south wall, at the foot of the dam.
-            (MapId::Dam, Perk::Juggernog) => (Vec3::new(18.0, 0.0, -51.2), Vec3::Z),
-            // The Spillway Gatehouse's north wall.
-            (MapId::Dam, Perk::SpeedCola) => (Vec3::new(38.0, 2.0 * STOREY, 31.2), Vec3::NEG_Z),
-            // The Tower Head's north wall.
-            (MapId::Dam, Perk::DoubleTap) => (Vec3::new(-38.0, 2.0 * STOREY, 31.2), Vec3::NEG_Z),
-            // The Crest Road's reservoir parapet, between the two cheap guns.
-            (MapId::Dam, Perk::QuickRevive) => (Vec3::new(0.0, 2.0 * STOREY, 29.2), Vec3::NEG_Z),
-            // The Piazza's north wall, the town hall's front.
-            (MapId::Cove, Perk::Juggernog) => (Vec3::new(-17.0, 2.0 * STOREY, 39.2), Vec3::NEG_Z),
-            // The Taverna's north wall.
-            (MapId::Cove, Perk::SpeedCola) => (Vec3::new(14.0, STOREY, 19.2), Vec3::NEG_Z),
-            // The Keeper's Cottage's west wall.
-            (MapId::Cove, Perk::DoubleTap) => (Vec3::new(-11.2, 3.0 * STOREY, 58.5), Vec3::X),
-            // The Strand's sea wall, between the two cheap guns.
-            (MapId::Cove, Perk::QuickRevive) => (Vec3::new(-1.0, 0.0, -13.2), Vec3::Z),
-            // The Herring Quay's front on the dyke, on the cheap way to the Power.
-            (MapId::Polder, Perk::Juggernog) => (Vec3::new(-8.0, 0.0, 47.2), Vec3::NEG_Z),
-            // The Warehouse's north wall.
-            (MapId::Polder, Perk::SpeedCola) => (Vec3::new(-38.0, 0.0, 23.2), Vec3::NEG_Z),
-            // The Shipyard's west wall, on the east axis.
-            (MapId::Polder, Perk::DoubleTap) => (Vec3::new(34.8, 0.0, 20.0), Vec3::X),
-            // The Square's south wall, between the two cheap guns.
-            (MapId::Polder, Perk::QuickRevive) => (Vec3::new(5.0, 0.0, -39.2), Vec3::Z),
-            // The Boiler House's south wall, on the Power route.
-            (MapId::Sanatorium, Perk::Juggernog) => (Vec3::new(-66.0, 0.0, -13.2), Vec3::Z),
-            // The Refectory's south wall, west of the Garden Court's Door.
-            (MapId::Sanatorium, Perk::SpeedCola) => (Vec3::new(-14.0, 0.0, 42.8), Vec3::Z),
-            // The Bath Hall's east wall, inside the East Wing.
-            (MapId::Sanatorium, Perk::DoubleTap) => (Vec3::new(49.2, 0.0, 27.0), Vec3::NEG_X),
-            // The Entrance Hall's north wall.
-            (MapId::Sanatorium, Perk::QuickRevive) => (Vec3::new(5.0, 0.0, 13.2), Vec3::NEG_Z),
-            // The Bindery's south wall, beside D4, on the Power route.
-            (MapId::Archive, Perk::Juggernog) => (Vec3::new(30.0, STOREY, 24.8), Vec3::Z),
-            // The Reading Room's west wall.
-            (MapId::Archive, Perk::SpeedCola) => (Vec3::new(-19.2, 2.0 * STOREY, 17.0), Vec3::X),
-            // The Undercroft's east wall, off the flood.
-            (MapId::Archive, Perk::DoubleTap) => (Vec3::new(-0.8, 0.0, 28.0), Vec3::NEG_X),
-            // The Catalogue Hall's east wall.
-            (MapId::Archive, Perk::QuickRevive) => (Vec3::new(19.2, 2.0 * STOREY, 7.0), Vec3::NEG_X),
-            // The Rack Walk's south end wall, on the Power route.
-            (MapId::Refinery, Perk::Juggernog) => (Vec3::new(0.0, STOREY, 20.8), Vec3::Z),
-            // The Fitting Shop's south wall.
-            (MapId::Refinery, Perk::SpeedCola) => (Vec3::new(50.0, 0.0, 0.8), Vec3::Z),
-            // The Substation's north blast wall.
-            (MapId::Refinery, Perk::DoubleTap) => (Vec3::new(40.0, 0.0, 89.2), Vec3::NEG_Z),
-            // The Gatehouse's south blast wall, between the two cheap guns.
-            (MapId::Refinery, Perk::QuickRevive) => (Vec3::new(0.0, 0.0, 0.8), Vec3::Z),
-        }
+    /// Where its machine stands on `map`, against a wall of its Zone, and the way it faces, if
+    /// the Map has one.
+    pub(crate) fn machine_spot(self, map: MapId) -> Option<(Vec3, Vec3)> {
+        map.layout().machines.perk_machines.iter().find(|&&(perk, ..)| perk == self).map(|&(_, at, facing)| (at, facing))
     }
 
     pub fn colour(self) -> Color {
@@ -416,8 +344,7 @@ fn spawn_machines(
 ) {
     let body = Cuboid::new(1.2, 2.2, 0.9);
     let sign = Cuboid::new(1.0, 0.4, 0.05);
-    for perk in Perk::ALL {
-        let (at, facing) = perk.machine_spot(*map);
+    for &(perk, at, facing) in map.layout().machines.perk_machines {
         let centre = at + Vec3::Y * body.half_size.y;
         let lit = materials.add(StandardMaterial {
             base_color: perk.colour(),

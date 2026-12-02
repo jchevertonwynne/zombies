@@ -5,6 +5,7 @@
 //! Zombie around it, with a random aftereffect and an arrival drop. All its kills are Unpaid.
 //! Linking both Pads opens the Gazebo, and Pack-a-Punch inside it (see `door::OpensOnLinks`).
 
+#[cfg(test)]
 use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -30,7 +31,7 @@ use crate::tuning::*;
 use crate::enemies::zombie::{Attack, DamageZombie, Dying, Heavyweight, HitZone, Zombie};
 use crate::maps::map::MapId;
 use crate::maps::map::textures::{Material, Shape, Textured, box_uv_mesh, cylinder_uv_mesh};
-use crate::maps::zone::PlayerZone;
+use crate::maps::zone::{PlayerZone, ZoneId};
 
 /// One of the two Pads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -45,43 +46,66 @@ impl PadId {
     fn index(self) -> usize {
         self as usize
     }
+}
 
+/// Where a Map's Teleporter stands: its two Pads, the Mainframe, where a trip lands and the
+/// holding space it waits in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TeleporterPlacement {
+    /// The Pads' centres on the floor, in `PadId` order.
+    pub pads: [Vec3; 2],
+    /// The Mainframe's centre on the floor, and the way it faces.
+    pub mainframe_at: Vec3,
+    pub mainframe_facing: Vec3,
+    /// Where the Player lands, in front of the Mainframe, and the Zone that is in.
+    pub arrival_at: Vec3,
+    pub arrival_zone: ZoneId,
+    /// Teleporter hounds land in a ring round this point, which must keep the whole ring in the arrival Zone.
+    pub hounds_around: Vec3,
+    /// The holding space's floor centre: a sealed black box far outside the Map.
+    pub holding_at: Vec3,
+}
+
+impl TeleporterPlacement {
     /// The Pad's centre on the floor.
-    pub fn at(self) -> Vec3 {
-        match self {
-            // The far corners of the south wing, a long walk from the Mainframe and each other.
-            PadId::Workshop => Vec3::new(-28.0, 0.0, -44.5),
-            PadId::Generator => Vec3::new(28.0, 0.0, -44.5),
-        }
+    pub fn pad(&self, pad: PadId) -> Vec3 {
+        self.pads[pad.index()]
+    }
+
+    /// Where the Mainframe is used from: in front of its screen.
+    pub fn mainframe_use_point(&self) -> Vec3 {
+        self.mainframe_at + Vec3::Y * 1.3 + self.mainframe_facing * (MAINFRAME_SIZE.z / 2.0 + 0.2)
+    }
+
+    /// Whether a Player with their feet at `feet` is in the holding space, riders' spacing and all.
+    /// It lies past the Map's plan, but a rider waiting in it isn't Out of Bounds.
+    pub fn in_holding_space(&self, feet: Vec3) -> bool {
+        let from = self.holding_at - Vec3::new(HOLDING_SIZE.x, 1.0, HOLDING_SIZE.z);
+        let to = self.holding_at + rider_offset(3) + Vec3::new(HOLDING_SIZE.x, HOLDING_SIZE.y + 1.0, HOLDING_SIZE.z);
+        feet.cmpge(from).all() && feet.cmple(to).all()
     }
 }
 
-/// The Mainframe's centre on the floor, against the Start Room's north wall, facing into the room.
-pub const MAINFRAME_AT: Vec3 = Vec3::new(-10.5, 0.0, 25.4);
-const MAINFRAME_FACING: Vec3 = Vec3::NEG_Z;
 const MAINFRAME_SIZE: Vec3 = Vec3::new(1.4, 2.0, 0.8);
-
-/// Where the Mainframe is used from: in front of its screen.
-pub fn mainframe_use_point() -> Vec3 {
-    MAINFRAME_AT + Vec3::Y * 1.3 + MAINFRAME_FACING * (MAINFRAME_SIZE.z / 2.0 + 0.2)
-}
-/// Where the Player lands, in front of the Mainframe.
-pub(crate) const ARRIVAL_AT: Vec3 = Vec3::new(-10.5, 0.0, 23.0);
-/// Teleporter hounds land in a ring round this point, which keeps the whole ring in the Start Room.
-pub(crate) const HOUNDS_AROUND: Vec3 = Vec3::new(-8.0, 0.0, 20.0);
-/// The holding space's floor centre: a sealed black box far outside the Map.
-const HOLDING_AT: Vec3 = Vec3::new(0.0, 0.0, 300.0);
 const HOLDING_SIZE: Vec3 = Vec3::new(4.0, 3.0, 4.0);
 
-/// Whether a Player with their feet at `feet` is in the holding space, riders' spacing and all.
-/// It lies past the Greybox's plan, but a rider waiting in it isn't Out of Bounds.
-pub fn in_holding_space(feet: Vec3) -> bool {
-    let from = HOLDING_AT - Vec3::new(HOLDING_SIZE.x, 1.0, HOLDING_SIZE.z);
-    let to = HOLDING_AT + rider_offset(3) + Vec3::new(HOLDING_SIZE.x, HOLDING_SIZE.y + 1.0, HOLDING_SIZE.z);
-    feet.cmpge(from).all() && feet.cmple(to).all()
+/// The Teleporter of `map`, if it has one.
+pub fn placement(map: MapId) -> Option<&'static TeleporterPlacement> {
+    map.layout().machines.teleporter
 }
 
-/// Where the `index`th rider of a trip waits in the holding space, on its floor.
+#[cfg(test)]
+pub(crate) use crate::maps::map::greybox::setup::{ARRIVAL_AT, HOLDING_AT, HOUNDS_AROUND, MAINFRAME_AT};
+
+#[cfg(test)]
+impl PadId {
+    /// Where the Greybox's Pad is, on the floor.
+    pub fn at(self) -> Vec3 {
+        crate::maps::map::greybox::setup::TELEPORTER.pad(self)
+    }
+}
+
+/// Where the `index`th rider of a trip waits in the Greybox's holding space, on its floor.
 #[cfg(test)]
 pub fn holding_feet(index: usize) -> Vec3 {
     HOLDING_AT + rider_offset(index)
@@ -530,9 +554,10 @@ impl Plugin for TeleporterPlugin {
     }
 }
 
-/// Whether `map` has the Teleporter. Only the Greybox does; its spots are the ones here.
+/// Whether `map` has a Teleporter.
+#[cfg(test)]
 pub fn stands_on(map: MapId) -> bool {
-    map == MapId::Greybox
+    placement(map).is_some()
 }
 
 fn spawn_teleporter(
@@ -541,9 +566,7 @@ fn spawn_teleporter(
     mut materials: ResMut<Assets<StandardMaterial>>,
     map: Res<MapId>,
 ) {
-    if !stands_on(*map) {
-        return;
-    }
+    let Some(spots) = placement(*map) else { return };
     let lamp = |materials: &mut Assets<StandardMaterial>, colour: Color, glow: f32| {
         materials.add(StandardMaterial {
             base_color: colour,
@@ -577,7 +600,7 @@ fn spawn_teleporter(
     let ring = meshes.add(Cylinder::new(TELEPORTER_PAD_RADIUS * 0.8, 0.02));
     let beam = meshes.add(Cylinder::new(TELEPORTER_PAD_RADIUS * 0.9, 3.0));
     for pad in PadId::ALL {
-        let at = pad.at();
+        let at = spots.pad(pad);
         commands.spawn((
             InRun,
             Name::new("Teleporter Pad"),
@@ -620,8 +643,8 @@ fn spawn_teleporter(
         Mesh3d(meshes.add(box_uv_mesh(MAINFRAME_SIZE, Vec3::ZERO, Quat::IDENTITY, frame.tile()))),
         MeshMaterial3d(metal.clone()),
         Textured { material: frame, shape: Shape::Baked },
-        Transform::from_translation(MAINFRAME_AT + Vec3::Y * MAINFRAME_SIZE.y / 2.0)
-            .looking_to(MAINFRAME_FACING, Vec3::Y),
+        Transform::from_translation(spots.mainframe_at + Vec3::Y * MAINFRAME_SIZE.y / 2.0)
+            .looking_to(spots.mainframe_facing, Vec3::Y),
         RigidBody::Static,
         Collider::from(body),
         CollisionLayers::new(GameLayer::World, LayerMask::ALL),
@@ -667,7 +690,7 @@ fn spawn_teleporter(
             Name::new("Teleporter Holding Space"),
             Mesh3d(meshes.add(shape)),
             MeshMaterial3d(black.clone()),
-            Transform::from_translation(HOLDING_AT + offset),
+            Transform::from_translation(spots.holding_at + offset),
             RigidBody::Static,
             Collider::from(shape),
             CollisionLayers::new(GameLayer::World, LayerMask::ALL),
@@ -685,7 +708,9 @@ fn use_teleporter(
     mainframes: Query<(), With<Mainframe>>,
     mut teleporter: ResMut<Teleporter>,
     mut cues: MessageWriter<PlayCue>,
+    map: Res<MapId>,
 ) {
+    let Some(spots) = placement(*map) else { return };
     for &Purchased { player, buyable } in purchases.read() {
         if let Ok(pad) = pads.get(buyable) {
             if teleporter.linked(pad.pad) {
@@ -693,14 +718,14 @@ fn use_teleporter(
                 teleporter.depart(pad.pad);
                 if idle && teleporter.in_use() {
                     teleporter.payer = Some(player);
-                    cues.write(PlayCue::new(Cue::TeleporterCharge, Some(pad.pad.at())));
+                    cues.write(PlayCue::new(Cue::TeleporterCharge, Some(spots.pad(pad.pad))));
                 }
             } else {
                 teleporter.activate(pad.pad);
             }
         } else if mainframes.contains(buyable) {
             if teleporter.linking().is_some() {
-                cues.write(PlayCue::new(Cue::MainframeLink, Some(mainframe_use_point())));
+                cues.write(PlayCue::new(Cue::MainframeLink, Some(spots.mainframe_use_point())));
             }
             teleporter.link();
         }
@@ -733,9 +758,10 @@ fn run_trips(
     mut shellshocks: MessageWriter<Shellshock>,
     mut cues: MessageWriter<PlayCue>,
     round: Option<Res<Round>>,
-    settings: Res<Settings>,
+    (settings, map): (Res<Settings>, Res<MapId>),
     time: Res<Time>,
 ) {
+    let Some(spots) = placement(*map) else { return };
     let Some(event) = teleporter.advance(time.delta_secs()) else {
         return;
     };
@@ -760,27 +786,28 @@ fn run_trips(
     };
     match event {
         TripEvent::Charged(pad) => {
+            let pad = spots.pad(pad);
             kill(
-                pad.at(),
+                pad,
                 TELEPORTER_CHARGE_KILL_RADIUS,
                 TELEPORTER_CHARGE_KILL_MAX,
             );
             // Everyone standing on the Pad goes; the trip is off if the Player who paid isn't.
             let riders: Vec<Entity> = players
                 .iter()
-                .filter(|&(_, transform, last_stand, ..)| stays_for_trip(pad.at(), transform.translation, last_stand))
+                .filter(|&(_, transform, last_stand, ..)| stays_for_trip(pad, transform.translation, last_stand))
                 .map(|(entity, ..)| entity)
                 .collect();
             if payer.is_none_or(|payer| riders.contains(&payer)) && !riders.is_empty() {
                 for (index, &rider) in riders.iter().enumerate() {
                     teleport.write(Teleport {
                         player: rider,
-                        feet: HOLDING_AT + rider_offset(index),
+                        feet: spots.holding_at + rider_offset(index),
                         facing: None,
                     });
                 }
                 teleporter.riders = riders;
-                cues.write(PlayCue::new(Cue::TeleporterFire, Some(pad.at())));
+                cues.write(PlayCue::new(Cue::TeleporterFire, Some(pad)));
             } else {
                 teleporter.abort();
             }
@@ -794,14 +821,14 @@ fn run_trips(
                 let Ok((.., mut zone, local)) = players.get_mut(rider) else { continue };
                 teleport.write(Teleport {
                     player: rider,
-                    feet: ARRIVAL_AT + rider_offset(index),
-                    facing: Some(Quat::from_rotation_arc(Vec3::NEG_Z, MAINFRAME_FACING)),
+                    feet: spots.arrival_at + rider_offset(index),
+                    facing: Some(Quat::from_rotation_arc(Vec3::NEG_Z, spots.mainframe_facing)),
                 });
-                zone.0 = zones::greybox::START_ROOM;
+                zone.0 = spots.arrival_zone;
                 local_rides |= local;
             }
-            kill(MAINFRAME_AT, TELEPORTER_ARRIVAL_KILL_RADIUS, usize::MAX);
-            cues.write(PlayCue::new(Cue::TeleporterArrive, Some(ARRIVAL_AT)));
+            kill(spots.mainframe_at, TELEPORTER_ARRIVAL_KILL_RADIUS, usize::MAX);
+            cues.write(PlayCue::new(Cue::TeleporterArrive, Some(spots.arrival_at)));
 
             let rng = &mut rand::rng();
             let effect = Aftereffect::ALL[rng.random_range(0..Aftereffect::ALL.len())];
@@ -853,7 +880,9 @@ fn drop_arrives(
     mut power_ups: MessageWriter<DropPowerUp>,
     mut hounds: MessageWriter<SpawnHellhounds>,
     time: Res<Time>,
+    map: Res<MapId>,
 ) {
+    let Some(spots) = placement(*map) else { return };
     let dt = time.delta_secs();
     if let Some((drop, left)) = &mut aftermath.drop {
         *left -= dt;
@@ -863,13 +892,13 @@ fn drop_arrives(
         match *drop {
             ArrivalDrop::PowerUp => {
                 power_ups.write(DropPowerUp {
-                    at: ARRIVAL_AT,
+                    at: spots.arrival_at,
                     power_up: None,
                 });
             }
             ArrivalDrop::Hellhounds(count) => {
                 hounds.write(SpawnHellhounds {
-                    around: HOUNDS_AROUND,
+                    around: spots.hounds_around,
                     count,
                 });
             }
@@ -886,7 +915,9 @@ fn prompt_teleporter(
     mut mainframes: Query<(Entity, &mut Mainframe)>,
     teleporter: Res<Teleporter>,
     power: Res<Power>,
+    map: Res<MapId>,
 ) {
+    let Some(spots) = placement(*map) else { return };
     let mut set = |entity: Entity,
                    shown: &mut TeleporterPrompt,
                    want: TeleporterPrompt,
@@ -930,7 +961,7 @@ fn prompt_teleporter(
     };
     for (entity, mut pad) in &mut pads {
         let want = pad_prompt(power.is_on(), &teleporter, pad.pad);
-        let use_point = pad.pad.at() + Vec3::Y * 0.3;
+        let use_point = spots.pad(pad.pad) + Vec3::Y * 0.3;
         set(
             entity,
             &mut pad.shown,
@@ -941,7 +972,7 @@ fn prompt_teleporter(
     }
     for (entity, mut mainframe) in &mut mainframes {
         let want = mainframe_prompt(power.is_on(), &teleporter);
-        set(entity, &mut mainframe.shown, want, mainframe_use_point(), USE_RANGE);
+        set(entity, &mut mainframe.shown, want, spots.mainframe_use_point(), USE_RANGE);
     }
 }
 

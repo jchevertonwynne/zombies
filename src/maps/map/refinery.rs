@@ -21,6 +21,7 @@
 //! round the plant, the Infills, the pens and the bays. Every machine builds all of it from the same Layout: nothing is on the wire.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -96,6 +97,7 @@ const fn v(x: f32, z: f32) -> Vec2 {
 
 pub(super) const REFINERY: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // In a row across the Gatehouse, between its south wall's chalk and the weighbridge island.
     seats: [at(-4.5, GROUND, 3.5), at(-1.5, GROUND, 3.5), at(1.5, GROUND, 3.5), at(4.5, GROUND, 3.5)],
     wall_weapons: &WALL_WEAPONS,
@@ -825,7 +827,7 @@ mod tests {
             things.push((format!("the {wall:?} wall"), at));
         }
         for perk in Perk::ALL {
-            things.push((format!("{perk:?}"), perk.machine_spot(MapId::Refinery).0));
+            things.push((format!("{perk:?}"), perk.machine_spot(MapId::Refinery).unwrap().0));
         }
         things.push(("the Power Switch".into(), crate::maps::power::switch_spot(MapId::Refinery).unwrap().0));
         things.push(("Pack-a-Punch".into(), crate::weapons::pack_a_punch::machine_at(MapId::Refinery)));

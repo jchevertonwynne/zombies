@@ -24,6 +24,7 @@
 //! nodes, lamps, windows, stairwells and Props (in `data`) are laid out by `tools/archive_layout.py`.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -86,6 +87,7 @@ const fn v(x: f32, z: f32) -> Vec2 {
 
 pub(super) const ARCHIVE: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // In a row across the Catalogue Hall, between the south wall's chalk and the card catalogues.
     seats: [at(-4.5, READING, 3.5), at(-1.5, READING, 3.5), at(1.5, READING, 3.5), at(4.5, READING, 3.5)],
     wall_weapons: &WALL_WEAPONS,
@@ -933,7 +935,7 @@ mod tests {
             things.push(("a Trap switch".into(), at));
         }
         for perk in crate::economy::perk::Perk::ALL {
-            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Archive).0));
+            things.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Archive).unwrap().0));
         }
         for &(wall, _, at, _) in equipment_walls(MapId::Archive) {
             things.push((format!("{wall:?}"), at));
@@ -1680,7 +1682,7 @@ mod tests {
             points.push(("a Trap switch".into(), at, 1.5));
         }
         for perk in crate::economy::perk::Perk::ALL {
-            points.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Archive).0, 1.3));
+            points.push((format!("{perk:?}'s machine"), perk.machine_spot(MapId::Archive).unwrap().0, 1.3));
         }
         for &(wall, _, at, _) in crate::weapons::equipment::equipment_walls(MapId::Archive) {
             points.push((format!("{wall:?}"), at, 1.5));

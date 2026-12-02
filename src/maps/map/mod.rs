@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::weapons::arsenal::WeaponId;
 use crate::economy::buy::{Buyable, Offers};
+use crate::economy::perk::Perk;
+use crate::maps::teleporter::TeleporterPlacement;
+use crate::maps::trap::TrapSpot;
+use crate::weapons::equipment::EquipmentSpot;
 use crate::enemies::nav::Gate;
 use crate::state::{GameState, InRun};
 use crate::tuning::*;
@@ -49,6 +53,7 @@ pub(crate) mod zones {
     pub(crate) use super::refinery::zones as refinery;
 }
 
+#[cfg(test)]
 pub use greybox::CONTROL_PLATFORM;
 #[cfg(test)]
 pub use greybox::PLAYER_START;
@@ -154,10 +159,26 @@ impl MapId {
     }
 }
 
+/// The machines and Buyables placed in a Map, each with its own settings. (Box Locations, Wall
+/// Weapons, Generators, Jump Pads and Ziplines are lists of the `Layout`'s own.)
+pub struct Machines {
+    /// Each Perk Machine: its Perk, where it stands against a wall, and the way it faces.
+    pub perk_machines: &'static [(Perk, Vec3, Vec3)],
+    /// Where Pack-a-Punch stands, on the floor, facing +Z.
+    pub pack_a_punch: Vec3,
+    /// Where the Power Switch is and the way it faces. `None` on a Map without one (its Power comes
+    /// from Generators).
+    pub power_switch: Option<(Vec3, Vec3)>,
+    pub traps: &'static [TrapSpot],
+    pub equipment_walls: &'static [EquipmentSpot],
+    /// The Teleporter's Pads and Mainframe, if the Map has one.
+    pub teleporter: Option<&'static TeleporterPlacement>,
+}
+
 /// What one Map is made of: everything placed in it that the rest of the game reads, as data.
-/// Things a system owns, like the Perk machines, the Power Switch, Pack-a-Punch and the Traps,
-/// keep their spots with that system, by `MapId`.
 pub struct Layout {
+    /// The machines and Buyables.
+    pub machines: Machines,
     /// The Map's Zones. A `ZoneId` is a Zone's place in this list, and the first is where every Run
     /// starts.
     pub zones: &'static [ZoneDef],
@@ -328,6 +349,11 @@ impl Layout {
     /// The Zone every Run starts in.
     pub fn start_zone(&self) -> ZoneId {
         ZoneId(0)
+    }
+
+    /// Whether `feet` is in the Teleporter's holding space, if the Map has a Teleporter.
+    pub fn in_holding_space(&self, feet: Vec3) -> bool {
+        self.machines.teleporter.is_some_and(|teleporter| teleporter.in_holding_space(feet))
     }
 
     /// Where the Player in Seat `seat` starts.
@@ -2529,7 +2555,7 @@ pub(crate) mod tests {
                 assert!(!in_a_pool(prop.zone, min, max) || on_the_bed, "a {:?} at {} stands in a pool on the {}", prop.kind, prop.at, map.name());
             }
             for perk in Perk::ALL {
-                let at = perk.machine_spot(map).0;
+                let at = perk.machine_spot(map).unwrap().0;
                 let spot = Vec2::new(at.x, at.z);
                 // In its own Zone (a pool on another storey is nowhere near it).
                 for zone in layout.ids().iter().copied().filter(|&zone| crate::enemies::nav::zone_at(map, at + Vec3::Y * 0.1) == Some(zone)) {
@@ -2829,7 +2855,7 @@ pub(crate) mod tests {
             fixtures.push((format!("window {}", barrier.0), at, WINDOW_WIDTH / 2.0));
         }
         for perk in Perk::ALL {
-            fixtures.push((format!("{perk:?}"), perk.machine_spot(map).0, 0.7));
+            fixtures.push((format!("{perk:?}"), perk.machine_spot(map).unwrap().0, 0.7));
         }
         for &(wall, _, at, _) in equipment_walls(map) {
             fixtures.push((format!("{wall:?} chalk"), at, 0.6));
@@ -2885,7 +2911,7 @@ pub(crate) mod tests {
         use crate::layers::GameLayer;
         for map in MapId::ALL {
             let mut standing: Vec<(String, Vec3)> = map.box_locations().map(|i| (format!("Box Location {i}"), map.layout().box_locations[i].1)).collect();
-            standing.extend(crate::economy::perk::Perk::ALL.map(|perk| (format!("{perk:?}"), perk.machine_spot(map).0)));
+            standing.extend(crate::economy::perk::Perk::ALL.map(|perk| (format!("{perk:?}"), perk.machine_spot(map).unwrap().0)));
             standing.push(("Pack-a-Punch".into(), crate::weapons::pack_a_punch::machine_at(map)));
             standing.extend(map.layout().jump_pads.iter().map(|pad| ("a Jump Pad".to_string(), pad.at)));
             standing.extend(map.layout().generators.iter().map(|generator| (format!("the {} Generator's plate", generator.section.name()), generator.at)));

@@ -6,6 +6,7 @@
 //! inside: the Power alone doesn't, so Pack-a-Punch is earned with a trip round the south wing.
 
 pub mod zones;
+pub(crate) mod setup;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 
@@ -30,6 +31,7 @@ const CHALK: f32 = 1.5;
 
 pub(super) const GREYBOX: Layout = Layout {
     zones: zones::ZONES,
+    machines: setup::MACHINES,
     // Seats beside the first, in the Start Room clear of the Box, the Wall Weapons and the Yard
     // Door.
     seats: [PLAYER_START, Vec3::new(-3.0, 0.0, 20.0), Vec3::new(3.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 17.0)],
