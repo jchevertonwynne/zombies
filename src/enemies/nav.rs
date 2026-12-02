@@ -146,6 +146,7 @@ pub fn zone_at(map: MapId, point: Vec3) -> Option<ZoneId> {
 
 
 
+#[derive(Debug, Clone)]
 pub struct Node {
     /// Its name, for drawing the graph and for tests.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -158,6 +159,7 @@ pub struct Node {
     pub vent: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
 pub struct Edge {
     pub from: usize,
     pub to: usize,
@@ -210,6 +212,11 @@ impl NavGraph {
                 gate,
             })
             .collect();
+        Self::from_parts(map, nodes, edges)
+    }
+
+    /// The graph of `nodes` and `edges`, on `map`.
+    pub fn from_parts(map: MapId, nodes: Vec<Node>, edges: Vec<Edge>) -> Self {
         let mut exits = vec![Vec::new(); nodes.len()];
         for (i, edge) in edges.iter().enumerate() {
             exits[edge.from].push(i);

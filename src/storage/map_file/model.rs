@@ -361,6 +361,10 @@ pub struct Prop {
     /// `box`, `hull` or none.
     #[serde(default)]
     pub collider: Option<String>,
+    /// How big the box round its collider is before `scale`, standing on `at`, for what has to
+    /// know without loading the model: path-node generation steers round it.
+    #[serde(default)]
+    pub size: Option<Xyz>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]

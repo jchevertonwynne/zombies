@@ -145,6 +145,9 @@ pub(super) struct Builder<'a, 'w, 's> {
     /// Every Wall built so far, for converting the Map to Walls (see `porting`).
     #[cfg(test)]
     log: Vec<porting::WallCall>,
+    /// Every solid box laid, as (size, centre).
+    #[cfg(test)]
+    blocks: Vec<(Vec3, Vec3)>,
 }
 
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {
@@ -159,7 +162,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let cylinder = meshes.add(Cylinder::new(0.5, 1.0));
         let door = materials.add(Color::srgb(0.85, 0.45, 0.1));
         let power_door = materials.add(Color::srgb(0.5, 0.3, 0.8));
-        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None, #[cfg(test)] log: Vec::new() }
+        Self { commands, meshes, materials, cube, cylinder, paints: HashMap::new(), door, power_door, repaint: None, repaint_wall: None, outside_wall: None, outside_floor: None, windows, map, drawn: Vec::new(), stacks: stacks_look::Kit::default(), pool: None, flame: None, #[cfg(test)] log: Vec::new(), #[cfg(test)] blocks: Vec::new() }
     }
 
     /// The material for a flat colour.
@@ -282,6 +285,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
 
     /// A solid box drawn in `colour` until `material` (if any) has loaded, then in that.
     pub fn block_in(&mut self, size: Vec3, at: Vec3, colour: Color, material: Option<Material>) -> Entity {
+        #[cfg(test)]
+        self.blocks.push((size, at));
         self.shape_in(size, at, Quat::IDENTITY, colour, material);
         self.bare(Collider::cuboid(size.x, size.y, size.z), at, Quat::IDENTITY)
     }
@@ -1335,6 +1340,21 @@ pub(crate) mod porting {
         with_builder(&mut world, map, |b| {
             (map.layout().build)(b);
             std::mem::take(&mut b.log)
+        })
+    }
+
+    /// Every solid box `map` lays by hand (decks, parapets, rock, posts): what its `build`, its
+    /// Ziplines and its Generators make besides walls.
+    pub(crate) fn hand_blocks(map: MapId) -> Vec<(Vec3, Vec3)> {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        with_builder(&mut world, map, |b| {
+            let layout = map.layout();
+            (layout.build)(b);
+            layout.ziplines.iter().for_each(|line| b.zipline(line));
+            layout.generators.iter().enumerate().for_each(|(i, generator)| b.generator(i, generator));
+            std::mem::take(&mut b.blocks)
         })
     }
 

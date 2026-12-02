@@ -16,6 +16,7 @@ use crate::maps::zone::ZoneId;
 use crate::storage::map_file::model::{DoorKind, Footprint, Machine, MapFile, OnWall};
 
 pub mod footprint;
+pub mod paths;
 pub mod spawn;
 pub mod wall;
 pub mod zones;
