@@ -9,8 +9,8 @@
 //! and an Intermission does not.
 
 #[cfg(test)]
-use crate::maps::map::Wing;
 use crate::maps::map::zones;
+use crate::maps::map::Wing;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 

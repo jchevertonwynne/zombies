@@ -75,6 +75,9 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const COVE: Layout = Layout {
+    name: "Cove",
+    blurb: "A cliffside town, climbed by stairs from the beach to its lighthouse.",
+    tour: crate::tour::COVE,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

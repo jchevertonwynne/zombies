@@ -30,6 +30,9 @@ pub const PLAYER_START: Vec3 = Vec3::new(0.0, 0.0, 20.0);
 const CHALK: f32 = 1.5;
 
 pub(super) const GREYBOX: Layout = Layout {
+    name: "Greybox",
+    blurb: "A house round a courtyard, and a wing across the field.",
+    tour: crate::tour::GREYBOX,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

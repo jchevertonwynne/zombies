@@ -67,17 +67,10 @@ impl Bench {
     /// stopping for.
     pub fn from_env() -> Option<Self> {
         let name = std::env::var("ZOMBIES_BENCH").ok()?;
-        let map = match name.to_ascii_lowercase().as_str() {
-            "greybox" => MapId::Greybox,
-            "quarry" => MapId::Quarry,
-            "village" => MapId::Village,
-            "dam" => MapId::Dam,
-            "cove" => MapId::Cove,
-            "polder" => MapId::Polder,
-            "sanatorium" => MapId::Sanatorium,
-            "archive" => MapId::Archive,
-            "refinery" => MapId::Refinery,
-            other => panic!("ZOMBIES_BENCH={other}: expected greybox, quarry, village, dam, cove, polder, sanatorium, archive or refinery"),
+        let maps = crate::maps::map::loaded_maps();
+        let Some(&map) = maps.iter().find(|map| map.name().eq_ignore_ascii_case(&name)) else {
+            let names: Vec<&str> = maps.iter().map(|map| map.name()).collect();
+            panic!("ZOMBIES_BENCH={name}: expected one of {}", names.join(", "));
         };
         Some(Self { map })
     }

@@ -57,7 +57,7 @@ impl Room {
         Room {
             code: String::new(),
             mode,
-            map: MapId::default(),
+            map: Default::default(),
             heat: [0; 8],
             dev: DevMode::Off,
             listed: true,

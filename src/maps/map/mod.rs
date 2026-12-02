@@ -41,12 +41,14 @@ pub(crate) mod quarry;
 pub(crate) mod sanatorium;
 pub mod textures;
 pub(crate) mod village;
+mod shipped;
 
 use build::{Builder, Gap};
 #[cfg(test)]
 pub(crate) use build::{Gap as BoxGap, porting};
 
-/// Each Map's Zones, by Map, for the code that names one.
+/// Each Map's Zones, by Map, for the tests that name one.
+#[cfg(test)]
 pub(crate) mod zones {
     pub(crate) use super::greybox::zones as greybox;
     pub(crate) use super::quarry::zones as quarry;
@@ -85,84 +87,99 @@ const RAIL_HEIGHT: f32 = 1.1;
 /// How thick a roof's parapet is. It stands as high as a rail.
 const PARAPET_THICKNESS: f32 = 0.3;
 
-/// Which Map a Run is played on. As a resource, it's the Map of the current (or just-ended) Run.
-#[derive(Resource, Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MapId {
-    /// Five rooms ringing the Yard, the Balcony, and the south wing.
-    #[default]
-    Greybox,
-    /// An open-cast quarry climbed terrace by terrace, from the pit floor to the Headframe.
-    Quarry,
-    /// A village strung along its High Street and the lanes behind it, the Power at one end and
-    /// Pack-a-Punch at the other.
-    Village,
-    /// A dam in the dark: a road along its crest, galleries inside it and a turbine hall at its
-    /// foot, Pack-a-Punch in the Control Room in its middle.
-    Dam,
-    /// A cliffside town on four levels, climbed by stairs from the beach to a clifftop
-    /// lighthouse, the Power at the lighthouse's foot and Pack-a-Punch in a cave on the shore.
-    Cove,
-    /// A canal town behind a sea dyke: two Canals crossed by Swing Bridges, a twin lock with
-    /// Pack-a-Punch on its island, and the Power in the pumping station on the dyke.
-    Polder,
-    /// A hospital on a fogbound hill: wards and corridors ringing a garden court, three Wings off
-    /// the ring, the Power in the boiler house and Pack-a-Punch in the operating theatre.
-    Sanatorium,
-    /// A flooded library under a university: three levels going down from reading halls through a ring of stack
-    /// halls to a flooded cellar, the Power in its pump room and Pack-a-Punch in its strong room.
-    Archive,
-    /// An oil refinery at night: a grid of yards and sheds under a web of catwalks, its lanes cut by burning Fuel Lines, the Power in its
-    /// control house and Pack-a-Punch on the deck at the top of its column.
-    Refinery,
-}
+/// Which Map a Run is played on: a handle to a loaded Map, by its place among them. As a resource,
+/// it's the Map of the current (or just-ended) Run. Saves write its name and the wire its number.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MapId(u8);
 
 impl MapId {
-    pub const ALL: [MapId; 9] =
-        [MapId::Greybox, MapId::Quarry, MapId::Village, MapId::Dam, MapId::Cove, MapId::Polder, MapId::Sanatorium, MapId::Archive, MapId::Refinery];
-
     pub fn name(self) -> &'static str {
-        match self {
-            MapId::Greybox => "Greybox",
-            MapId::Quarry => "Quarry",
-            MapId::Village => "Village",
-            MapId::Dam => "Dam",
-            MapId::Cove => "Cove",
-            MapId::Polder => "Polder",
-            MapId::Sanatorium => "Sanatorium",
-            MapId::Archive => "Archive",
-            MapId::Refinery => "Refinery",
-        }
+        self.layout().name
     }
 
     /// A line on what the Map is like, for choosing it.
     pub fn blurb(self) -> &'static str {
-        match self {
-            MapId::Greybox => "A house round a courtyard, and a wing across the field.",
-            MapId::Quarry => "A pit and its works, climbed terrace by terrace.",
-            MapId::Village => "A long village of streets and lanes, walked end to end.",
-            MapId::Dam => "A dam's crest, its galleries and the turbine hall at its foot.",
-            MapId::Cove => "A cliffside town, climbed by stairs from the beach to its lighthouse.",
-            MapId::Polder => "A canal town behind a sea dyke, its bridges and its lock leading to the pumping station.",
-            MapId::Sanatorium => "A hospital on a fogbound hill, its wards sealed in turn by the Quarantine.",
-            MapId::Archive => "A flooded library under a university, its stacks rolling on rails at the Players' hand.",
-            MapId::Refinery => "An oil refinery at night, its lanes cut by burning Fuel Lines.",
-        }
+        self.layout().blurb
     }
 
     /// What the Map is made of.
     pub const fn layout(self) -> &'static Layout {
-        match self {
-            MapId::Greybox => &greybox::GREYBOX,
-            MapId::Quarry => &quarry::QUARRY,
-            MapId::Village => &village::VILLAGE,
-            MapId::Dam => &dam::DAM,
-            MapId::Cove => &cove::COVE,
-            MapId::Polder => &polder::POLDER,
-            MapId::Sanatorium => &sanatorium::SANATORIUM,
-            MapId::Archive => &archive::ARCHIVE,
-            MapId::Refinery => &refinery::REFINERY,
-        }
+        shipped::LAYOUTS[self.0 as usize]
     }
+}
+
+impl std::fmt::Debug for MapId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Written as a variant of an enum of the loaded Maps: its name in a save, its number on the wire.
+impl Serialize for MapId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_unit_variant("MapId", self.0.into(), self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for MapId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_enum("MapId", &shipped::NAMES, MapVisitor)
+    }
+}
+
+struct MapVisitor;
+
+impl<'de> serde::de::Visitor<'de> for MapVisitor {
+    type Value = MapId;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a loaded Map")
+    }
+
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, data: A) -> Result<MapId, A::Error> {
+        use serde::de::VariantAccess;
+        let (map, variant) = data.variant::<MapName>()?;
+        variant.unit_variant()?;
+        Ok(map.0)
+    }
+}
+
+/// A Map as it's named in what's read: by its name or its number.
+struct MapName(MapId);
+
+impl<'de> Deserialize<'de> for MapName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_identifier(MapNameVisitor)
+    }
+}
+
+struct MapNameVisitor;
+
+impl serde::de::Visitor<'_> for MapNameVisitor {
+    type Value = MapName;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a loaded Map's name or number")
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, number: u64) -> Result<MapName, E> {
+        let map = usize::try_from(number).ok().and_then(|number| loaded_maps().get(number));
+        map.map(|&map| MapName(map)).ok_or_else(|| E::custom(format_args!("no Map {number}")))
+    }
+
+    fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<MapName, E> {
+        let map = loaded_maps().iter().find(|map| map.name() == name);
+        map.map(|&map| MapName(map)).ok_or_else(|| E::unknown_variant(name, &shipped::NAMES))
+    }
+
+    fn visit_bytes<E: serde::de::Error>(self, name: &[u8]) -> Result<MapName, E> {
+        self.visit_str(std::str::from_utf8(name).map_err(E::custom)?)
+    }
+}
+
+/// Every loaded Map, in the order they're offered.
+pub fn loaded_maps() -> &'static [MapId] {
+    &shipped::IDS
 }
 
 /// The machines and Buyables placed in a Map, each with its own settings. (Box Locations, Wall
@@ -268,6 +285,11 @@ impl Dressing {
 
 /// What one Map is made of: everything placed in it that the rest of the game reads, as data.
 pub struct Layout {
+    pub name: &'static str,
+    /// A line on what the Map is like, for choosing it.
+    pub blurb: &'static str,
+    /// The shots `ZOMBIES_TOUR` takes of it.
+    pub tour: &'static [crate::tour::View],
     /// Its ambient sound.
     pub sound: Soundscape,
     /// What its Zones wear, and the touches that are its own.

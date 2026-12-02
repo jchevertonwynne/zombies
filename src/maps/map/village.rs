@@ -46,6 +46,9 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const VILLAGE: Layout = Layout {
+    name: "Village",
+    blurb: "A long village of streets and lanes, walked end to end.",
+    tour: crate::tour::VILLAGE,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

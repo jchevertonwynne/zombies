@@ -62,7 +62,7 @@ impl Default for Settings {
             special_zombies: SpecialZombies::default(),
             stance_keys: StanceMode::default(),
             last_mode: Mode::default(),
-            last_map: MapId::default(),
+            last_map: Default::default(),
             bindings: Bindings::default(),
             name: String::new(),
         }

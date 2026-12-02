@@ -100,6 +100,9 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const DAM: Layout = Layout {
+    name: "Dam",
+    blurb: "A dam's crest, its galleries and the turbine hall at its foot.",
+    tour: crate::tour::DAM,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

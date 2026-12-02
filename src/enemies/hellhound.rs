@@ -6,8 +6,8 @@
 //! bodies, the lightning, the fog, and `SpawnHellhounds` for anything that calls hounds in.
 
 #[cfg(test)]
-use crate::maps::darkness::Darkness;
 use crate::maps::map::zones;
+use crate::maps::darkness::Darkness;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use avian3d::prelude::*;

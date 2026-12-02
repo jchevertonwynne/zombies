@@ -6,14 +6,11 @@
 //! A model that isn't on disk (a headless run, or a missing file) is simply not drawn; the Prop's own box is what's solid either way.
 
 use crate::maps::map::MapId;
-#[cfg(test)]
-use crate::maps::map::zones;
-use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
 use super::textures::on_disk;
-use super::{CANDLES, ENCYCLOPEDIAS, MARBLE_BUST, Prop, PropKind, READING_LAMP, SCHOOL_CHAIR};
+use super::{CANDLES, Prop};
 
 /// Where each of a candle cluster's three flames burns over its foot (the unit's x, up and z), above its wicks.
 const FLAMES: [Vec3; 3] = [Vec3::new(-0.05, 0.184, -0.03), Vec3::new(0.06, 0.234, 0.02), Vec3::new(0.01, 0.144, -0.07)];
@@ -105,6 +102,9 @@ pub(super) fn put_on_garnish(mut commands: Commands, asset_server: Res<AssetServ
 
 #[cfg(test)]
 mod tests {
+    use crate::maps::map::zones;
+    use crate::maps::map::{ENCYCLOPEDIAS, MARBLE_BUST, PropKind, READING_LAMP, SCHOOL_CHAIR};
+    use std::f32::consts::FRAC_PI_2;
     use crate::maps::map::archive::setup::READING_TABLE_MAX;
     use super::*;
     use crate::maps::map::MapId;

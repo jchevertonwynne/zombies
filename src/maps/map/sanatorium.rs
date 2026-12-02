@@ -107,6 +107,9 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const SANATORIUM: Layout = Layout {
+    name: "Sanatorium",
+    blurb: "A hospital on a fogbound hill, its wards sealed in turn by the Quarantine.",
+    tour: crate::tour::SANATORIUM,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

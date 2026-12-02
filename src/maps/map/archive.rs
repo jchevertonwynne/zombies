@@ -86,6 +86,9 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 pub(super) const ARCHIVE: Layout = Layout {
+    name: "Archive",
+    blurb: "A flooded library under a university, its stacks rolling on rails at the Players' hand.",
+    tour: crate::tour::ARCHIVE,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

@@ -67,6 +67,9 @@ const fn barrier(i: u8) -> Gate {
 }
 
 pub(super) const QUARRY: Layout = Layout {
+    name: "Quarry",
+    blurb: "A pit and its works, climbed terrace by terrace.",
+    tour: crate::tour::QUARRY,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

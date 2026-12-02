@@ -96,6 +96,9 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 pub(super) const REFINERY: Layout = Layout {
+    name: "Refinery",
+    blurb: "An oil refinery at night, its lanes cut by burning Fuel Lines.",
+    tour: crate::tour::REFINERY,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

@@ -114,7 +114,7 @@ impl RunMap {
 
 impl Default for RunMap {
     fn default() -> Self {
-        Self::of(MapId::default())
+        Self::of(Default::default())
     }
 }
 

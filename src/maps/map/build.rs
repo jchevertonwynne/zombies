@@ -1,7 +1,6 @@
 //! How the Map's data becomes the world: solid walls each face painted for the Zone it looks
 //! into, floors, and the boxes everything else is drawn with.
 
-use crate::maps::map::zones;
 use std::collections::HashMap;
 
 use avian3d::prelude::*;
@@ -1508,6 +1507,7 @@ pub(super) fn wall_faces(map: MapId, a: Vec2, b: Vec2, s: f32, e: f32, y0: f32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::map::zones;
 
     /// What a wall piece's faces wear: the way each looks (x, z), its span along the wall and up
     /// it in decimetres, and its Zone, sorted.

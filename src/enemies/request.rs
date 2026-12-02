@@ -147,7 +147,7 @@ pub struct Entry<'w, 's> {
 impl Entry<'_, '_> {
     /// The Map the Run is on.
     pub fn map(&self) -> MapId {
-        self.map.as_ref().map_or_else(MapId::default, |map| **map)
+        self.map.as_ref().map(|map| **map).unwrap_or_default()
     }
 
     /// Plays a special's cue, for the kinds that announce their entry.
@@ -179,7 +179,7 @@ impl Entry<'_, '_> {
         match at {
             SpawnAt::Point(point) => Some((point, None)),
             SpawnAt::BarrierInActiveZone => {
-                let start = self.map.as_ref().map_or_else(MapId::default, |map| **map).layout().start_zone();
+                let start = self.map.as_ref().map(|map| **map).unwrap_or_default().layout().start_zone();
                 let windows = window_candidates(
                     self.spawn_points.iter().filter_map(|(t, point)| match point.kind {
                         SpawnKind::Window(barrier) => Some((point.zone, (t.translation, barrier))),

@@ -82,6 +82,9 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const POLDER: Layout = Layout {
+    name: "Polder",
+    blurb: "A canal town behind a sea dyke, its bridges and its lock leading to the pumping station.",
+    tour: crate::tour::POLDER,
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,

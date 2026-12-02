@@ -519,7 +519,7 @@ pub(crate) fn load_assets(
 }
 
 fn reset(mut commands: Commands, map: Option<Res<MapId>>) {
-    let map = map.map_or_else(MapId::default, |map| *map);
+    let map = map.map(|map| *map).unwrap_or_default();
     commands.insert_resource(SapperCadence::for_map(&map.layout().sapper));
     commands.insert_resource(SapperPlan::default());
 }
@@ -635,7 +635,7 @@ fn spawn_sapper(
         cue: Cue::SapperSmash,
         at: Some(point),
     });
-    let map = map.map_or_else(MapId::default, |map| *map);
+    let map = map.map(|map| *map).unwrap_or_default();
     cadence.appeared(round.number, map.layout().sapper.gap());
     *plan = SapperPlan {
         round: round.number,

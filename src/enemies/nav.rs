@@ -395,7 +395,7 @@ pub struct NavPlugin;
 impl Plugin for NavPlugin {
     fn build(&self, app: &mut App) {
         app.init_gizmo_group::<NavGizmos>()
-            .insert_resource(NavGraph::new(MapId::default()))
+            .insert_resource(NavGraph::new(Default::default()))
             .add_systems(OnEnter(GameState::Playing), build_graph)
             .add_systems(
                 Update,
