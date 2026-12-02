@@ -131,7 +131,6 @@ pub enum Material {
 }
 
 impl Material {
-    #[cfg(test)]
     pub const ALL: [Material; 92] = [
         Material::DarkWoodenPlanks,
         Material::DamagedPlaster,
@@ -226,6 +225,11 @@ impl Material {
         Material::ContainerSide,
         Material::CorrugatedIron03,
     ];
+
+    /// The material whose directory under `assets/materials/` is `name`, as a Map File names it.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|material| material.def().0 == name)
+    }
 
     /// Its directory under `assets/materials/`, and the real-world size of one repeat in metres,
     /// as its source gives it.

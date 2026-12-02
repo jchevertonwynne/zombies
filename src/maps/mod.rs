@@ -6,6 +6,8 @@ pub mod door;
 pub mod fire;
 pub mod fire_look;
 pub mod generator;
+#[cfg_attr(not(test), allow(dead_code, unused_imports, reason = "no Run plays a Map File yet: the Shipped Map ports (#551 on) build theirs with this"))]
+pub mod geometry;
 pub mod jump_pad;
 pub mod look;
 pub mod machine_look;

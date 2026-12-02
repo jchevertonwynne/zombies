@@ -60,6 +60,11 @@ impl Sim {
 
     /// `map` and the Player in its first Seat, with the Power off.
     pub fn on(map: MapId, fps: f64) -> Self {
+        Self::build(map, fps, |world| world.run_system_once(crate::maps::map::spawn_map).unwrap())
+    }
+
+    /// The Player in a world `spawn` builds, with `map` as the Run's Map.
+    pub fn build(map: MapId, fps: f64, spawn: impl FnOnce(&mut World)) -> Self {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -99,7 +104,7 @@ impl Sim {
         configure_look(&mut app);
         app.finish();
         app.cleanup();
-        app.world_mut().run_system_once(crate::maps::map::spawn_map).unwrap();
+        spawn(app.world_mut());
         app.world_mut().run_system_once(spawn_player).unwrap();
         let mut sim = Self {
             app,

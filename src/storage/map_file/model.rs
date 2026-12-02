@@ -48,6 +48,10 @@ pub struct MapFile {
     /// The Zones, in the order the game numbers them. The first is where the Run starts.
     #[serde(default)]
     pub zones: Vec<Zone>,
+    /// Floors outside every Zone: the ground where Zombies gather outside the windows, and wells
+    /// that stand in bays outside every Zone. Solid, but never part of a Zone.
+    #[serde(default)]
+    pub ground: Vec<Ground>,
     #[serde(default)]
     pub walls: Vec<Wall>,
     #[serde(default)]
@@ -93,6 +97,7 @@ impl MapFile {
             thumbnail: None,
             assets: Vec::new(),
             zones: Vec::new(),
+            ground: Vec::new(),
             walls: Vec::new(),
             windows: Vec::new(),
             doors: Vec::new(),
@@ -172,18 +177,80 @@ pub struct Footprint {
 pub struct Zone {
     /// How the Zone reads in the editor and on the Map's own screens.
     pub name: String,
+    /// The Zone's floor, less any Sunken areas cut in it. With `sunken`, the Zone's outline.
     #[serde(default)]
     pub floor: Footprint,
-    /// Raised Floors, Sunken areas, Pools and Infills inside or on the Zone.
+    /// Sunken areas: floors lower than the Zone's, in the holes its `floor` leaves. They are part
+    /// of the Zone, whose volume reaches down to them.
+    #[serde(default)]
+    pub sunken: Vec<Footprint>,
+    /// Stairwells and other holes in the floor that are still part of the Zone: its volume covers
+    /// them from these heights up, and nothing is built.
+    #[serde(default)]
+    pub wells: Vec<Footprint>,
+    /// Raised Floors standing on the floor, the vertex heights their tops.
+    #[serde(default)]
+    pub raised: Vec<Footprint>,
+    /// Ramps and flights of steps between floors.
+    #[serde(default)]
+    pub ramps: Vec<Ramp>,
+    /// Infills: solid from the vertex heights up to the Zone's ceiling.
     #[serde(default)]
     pub infills: Vec<Footprint>,
+    /// Pools of water, the vertex heights their beds.
+    #[serde(default)]
+    pub pools: Vec<Pool>,
     /// The height its volume is pushed up to.
     #[serde(default)]
     pub top: f32,
-    /// An indoor Zone gets a ceiling from its Footprint at its top.
+    /// The height of its ceiling and of the tops of its Infills; `None` for `top`.
+    #[serde(default)]
+    pub ceiling: Option<f32>,
+    /// An indoor Zone gets a ceiling from its Footprint.
     #[serde(default)]
     pub indoor: bool,
     /// The material set of its floor, a name in the catalogue or a custom asset's hash.
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+impl Zone {
+    /// Every Footprint the Zone has.
+    pub fn footprints(&self) -> impl Iterator<Item = &Footprint> {
+        std::iter::once(&self.floor)
+            .chain(&self.sunken)
+            .chain(&self.wells)
+            .chain(&self.raised)
+            .chain(self.ramps.iter().map(|ramp| &ramp.footprint))
+            .chain(&self.infills)
+            .chain(self.pools.iter().map(|pool| &pool.footprint))
+    }
+}
+
+/// A sloped floor between two others, solid and smooth to walk.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Ramp {
+    pub footprint: Footprint,
+    /// Drawn as steps rather than a plain ramp.
+    #[serde(default)]
+    pub steps: bool,
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+/// Still water over a bed.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Pool {
+    pub footprint: Footprint,
+    /// The height of its surface.
+    #[serde(default)]
+    pub surface: f32,
+}
+
+/// A floor outside every Zone.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Ground {
+    pub footprint: Footprint,
     #[serde(default)]
     pub material: Option<String>,
 }
@@ -206,7 +273,7 @@ pub struct Wall {
     pub look: Option<String>,
 }
 
-/// Where along a Wall a window, Door or Opening is placed.
+/// Where along a Wall a window, Door, Opening or wall-mounted machine is placed.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct OnWall {
     /// Index into `walls`.
@@ -223,6 +290,11 @@ pub struct Window {
     pub riser: Option<Footprint>,
     #[serde(default)]
     pub boards: u8,
+    /// Which face of the Wall looks out, `true` for the back (see [`Mount::back`]). `None` works
+    /// it out: the face with no Zone. Only a window with Zones on both faces, such as one in a
+    /// partition across a Zone's corner, has to say.
+    #[serde(default)]
+    pub out_back: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -231,6 +303,24 @@ pub struct Door {
     /// What it costs to open, in Points.
     #[serde(default)]
     pub cost: u32,
+    #[serde(default)]
+    pub kind: DoorKind,
+    /// The Zones (indices into `zones`) it joins. `None` works them out: the ones on its two
+    /// faces. Only a Door onto stairs that stand outside every Zone has to say.
+    #[serde(default)]
+    pub joins: Option<(u8, u8)>,
+}
+
+/// What opens a Door.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DoorKind {
+    /// Bought with Points.
+    #[default]
+    Bought,
+    /// A Power Door, which opens when the Power comes on.
+    Power,
+    /// Opens once every Teleporter Pad is Linked.
+    Linked,
 }
 
 /// An archway: a gap in a Wall with no Door.
@@ -239,6 +329,9 @@ pub struct Opening {
     pub on: OnWall,
     #[serde(default)]
     pub width: f32,
+    /// `None` for a Door's height.
+    #[serde(default)]
+    pub height: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -295,6 +388,22 @@ pub struct Machine {
     /// Its settings beyond that, as `key = value` text the owning system reads.
     #[serde(default)]
     pub settings: Vec<(String, String)>,
+    /// For a Wall Weapon or an Equipment wall: where on a Wall it sits, in place of `at`.
+    #[serde(default)]
+    pub mount: Option<Mount>,
+}
+
+/// Where on a Wall's face something hangs.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Mount {
+    pub on: OnWall,
+    /// Which face: the one to the left walking from the Wall's `from` to its `to`, as seen from
+    /// above with x east and z south, or with this the other.
+    #[serde(default)]
+    pub back: bool,
+    /// How high above the Wall's base its centre is; `None` for the height of a chalk outline.
+    #[serde(default)]
+    pub height: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]

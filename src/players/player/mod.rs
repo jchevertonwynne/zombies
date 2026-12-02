@@ -1497,7 +1497,7 @@ impl Health {
 }
 
 #[cfg(test)]
-mod headless;
+pub(crate) mod headless;
 
 #[cfg(test)]
 pub(crate) mod two_players;
