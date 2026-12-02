@@ -500,7 +500,7 @@ fn catalogue_list(ui: &mut egui::Ui, editor: &mut Editor) {
             }
         });
     }
-    ui.weak("Jump Pads, Ziplines and Generators can't yet be played from a Map File.");
+    ui.weak("Jump Pads and Ziplines can't yet be played from a Map File.");
 }
 
 #[cfg(test)]

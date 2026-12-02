@@ -47,10 +47,8 @@ const fn view(name: &'static str, feet: (f32, f32, f32), at: (f32, f32), pitch: 
 
 /// The views of the Shipped Map File whose Map id is `map`; a Map of a Player's own has none.
 pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
-    match crate::storage::records::shipped_key("Greybox") {
-        Some(key) if key.id == map => GREYBOX,
-        _ => &[],
-    }
+    let shipped = [("Greybox", GREYBOX), ("Dam", DAM)];
+    shipped.into_iter().find(|(name, _)| crate::storage::records::shipped_key(name).is_some_and(|key| key.id == map)).map_or(&[], |(_, views)| views)
 }
 
 const GREYBOX: &[View] = &[
@@ -138,7 +136,7 @@ pub(crate) const QUARRY: &[View] = &[
 
 /// The Dam: a view of each of its 12 Zones, then a Generator's plate from off it and from on it,
 /// the Weapon Light down a gallery, and the Spillway Gallery's plate from behind it.
-pub(crate) const DAM: &[View] = &[
+const DAM: &[View] = &[
     view("crest-road", (-20.0, 8.0, 26.0), (15.0, 26.0), 0.12, false),
     view("crest-sky", (-4.0, 8.0, 25.0), (8.0, 22.0), 0.45, false),
     view("tower-head", (-32.0, 8.0, 21.0), (-44.0, 30.0), -0.12, false),
