@@ -147,7 +147,7 @@ pub(super) struct Builder<'a, 'w, 's> {
     log: Vec<porting::WallCall>,
     /// Every solid box laid, as (size, centre).
     #[cfg(test)]
-    blocks: Vec<(Vec3, Vec3)>,
+    pub(super) blocks: Vec<(Vec3, Vec3)>,
 }
 
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {
@@ -1338,7 +1338,7 @@ pub(crate) mod porting {
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
         with_builder(&mut world, map, |b| {
-            (map.layout().build)(b);
+            map.layout().lay(b);
             std::mem::take(&mut b.log)
         })
     }
@@ -1351,7 +1351,7 @@ pub(crate) mod porting {
         world.init_resource::<Assets<StandardMaterial>>();
         with_builder(&mut world, map, |b| {
             let layout = map.layout();
-            (layout.build)(b);
+            layout.lay(b);
             layout.ziplines.iter().for_each(|line| b.zipline(line));
             layout.generators.iter().enumerate().for_each(|(i, generator)| b.generator(i, generator));
             std::mem::take(&mut b.blocks)

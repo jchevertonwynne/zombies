@@ -234,6 +234,7 @@ pub fn check(map: &MapFile) -> Result<(), MapFileError> {
     let sections = [
         ("zones", map.zones.len()),
         ("walls", map.walls.len()),
+        ("blocks", map.blocks.len()),
         ("windows", map.windows.len()),
         ("doors", map.doors.len()),
         ("openings", map.openings.len()),

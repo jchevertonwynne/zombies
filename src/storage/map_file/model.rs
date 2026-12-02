@@ -54,6 +54,9 @@ pub struct MapFile {
     pub ground: Vec<Ground>,
     #[serde(default)]
     pub walls: Vec<Wall>,
+    /// Solid boxes laid by hand: decks, parapets, posts, a roof. Their tops can be walked.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
     #[serde(default)]
     pub windows: Vec<Window>,
     #[serde(default)]
@@ -82,6 +85,10 @@ pub struct MapFile {
     /// Which built-in mechanics the Map uses, with their numbers and placed parts.
     #[serde(default)]
     pub mechanics: Mechanics,
+    /// The corners `[x, z]` of the part of the world the Map takes up: everything playable is
+    /// inside it, and past its edge is Out of Bounds. `None` works it out from the floors.
+    #[serde(default)]
+    pub plan: Option<(Xz, Xz)>,
 }
 
 impl MapFile {
@@ -111,6 +118,8 @@ impl MapFile {
             look: Look::default(),
             ambient: Ambient::default(),
             mechanics: Mechanics::default(),
+            blocks: Vec::new(),
+            plan: None,
         }
     }
 }
@@ -212,6 +221,58 @@ pub struct Zone {
     /// The material set of its floor, a name in the catalogue or a custom asset's hash.
     #[serde(default)]
     pub material: Option<String>,
+    /// Its paints, walls and the rest of how it is dressed.
+    #[serde(default)]
+    pub dressing: Option<ZoneDressing>,
+}
+
+/// An sRGB colour.
+pub type Rgb = [f32; 3];
+
+/// The flat colours of a floor, its walls and the trim along their foot and top, and the tint of
+/// its lamps.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Paint {
+    pub floor: Rgb,
+    pub wall: Rgb,
+    pub trim: Rgb,
+    pub light: Rgb,
+}
+
+/// How a Zone is dressed, beyond its floor's material.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct ZoneDressing {
+    pub paint: Paint,
+    /// The material its walls wear, a name in the catalogue.
+    #[serde(default)]
+    pub wall_material: Option<String>,
+    /// The family of decals its walls or floor wear, by name.
+    #[serde(default)]
+    pub decals: Option<String>,
+    /// The Prop kinds it dresses its own way, each with the names of their variants: a model in
+    /// the catalogue, or a material for a textured box.
+    #[serde(default)]
+    pub props: Vec<(String, Vec<String>)>,
+    /// The paint of each of its Raised Floors, in their order, until their material has loaded.
+    #[serde(default)]
+    pub raised: Vec<Rgb>,
+    /// Which of its Sunken areas (by index) have a stone coping round their rim.
+    #[serde(default)]
+    pub rims: Vec<u32>,
+}
+
+/// A solid box laid by hand.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Block {
+    /// Its middle.
+    pub at: Xyz,
+    /// Its width (x), height and depth (z).
+    pub size: Xyz,
+    /// What it is painted until its material has loaded.
+    #[serde(default)]
+    pub paint: Rgb,
+    #[serde(default)]
+    pub material: Option<String>,
 }
 
 impl Zone {
@@ -236,6 +297,9 @@ pub struct Ramp {
     pub steps: bool,
     #[serde(default)]
     pub material: Option<String>,
+    /// What it is painted until its material has loaded.
+    #[serde(default)]
+    pub paint: Option<Rgb>,
 }
 
 /// Still water over a bed.
@@ -271,6 +335,10 @@ pub struct Wall {
     pub material: Option<String>,
     #[serde(default)]
     pub look: Option<String>,
+    /// Painted this way on both faces, in place of the paints of the Zones they look into; its
+    /// `material`, if any, is then what both faces wear.
+    #[serde(default)]
+    pub paint: Option<Paint>,
 }
 
 /// Where along a Wall a window, Door, Opening or wall-mounted machine is placed.
@@ -350,6 +418,24 @@ pub struct SpawnPoint {
     /// Index into `zones`.
     #[serde(default)]
     pub zone: u8,
+    #[serde(default)]
+    pub kind: SpawnKind,
+}
+
+/// What comes up at a Spawn Point. (A window's own Spawn Point comes with the window.)
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SpawnKind {
+    /// In open ground: a Zombie climbs out of the dirt.
+    #[default]
+    Riser,
+    /// On the bed under Shallow Water.
+    Wading,
+    /// Where a Hellhound arrives.
+    Hellhound,
+    /// Where a Special rises.
+    Special,
+    /// On the floor under a Vent.
+    Vent,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -379,6 +465,10 @@ pub struct Lamp {
     pub range: f32,
     #[serde(default)]
     pub shadows: bool,
+    /// The Zone (index into `zones`) whose tint it takes, for one that hangs above its Zone's
+    /// volume; `None` for the Zone it hangs in.
+    #[serde(default)]
+    pub zone: Option<u8>,
 }
 
 /// A placed machine or Buyable with its own settings.
@@ -436,6 +526,22 @@ pub struct Machines {
     pub jump_pads: Vec<Machine>,
     #[serde(default)]
     pub generators: Vec<Machine>,
+    /// The Teleporter's Mainframe, and the spots a trip uses.
+    #[serde(default)]
+    pub mainframe: Option<Mainframe>,
+}
+
+/// The Teleporter's Mainframe and the spots that go with it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Mainframe {
+    /// Its middle on the floor, and the way it faces.
+    pub at: Placement,
+    /// Where a Player lands after a trip, in front of it.
+    pub arrival: Xyz,
+    /// The point a ring of Teleporter hounds lands round.
+    pub hounds: Xyz,
+    /// The floor of the holding space a trip waits in, outside the Map.
+    pub holding: Xyz,
 }
 
 /// The path-node graph is generated; these are the hand edits to it.
@@ -464,6 +570,25 @@ pub struct Look {
     pub fog_color: [f32; 3],
     #[serde(default)]
     pub fog_density: f32,
+    /// A Look in the game's catalogue, by name; the fields above are for one made from scratch.
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// The way the sun's (or moon's) light falls.
+    #[serde(default)]
+    pub sun: Option<Xyz>,
+    /// Whether indoor Zones are under ceilings, lit by spot lamps and light probes.
+    #[serde(default)]
+    pub roofed: bool,
+    /// What the ground and the walls' faces outside every Zone wear.
+    #[serde(default)]
+    pub outside: Option<Outside>,
+}
+
+/// The materials of the outside, by name.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Outside {
+    pub floor: String,
+    pub wall: String,
 }
 
 /// The Map's ambient sound slots: a name in the sound catalogue or a custom sound's hash.

@@ -32,7 +32,7 @@ const CHALK: f32 = 1.5;
 pub(super) const GREYBOX: Layout = Layout {
     name: "Greybox",
     blurb: "A house round a courtyard, and a wing across the field.",
-    tour: crate::tour::GREYBOX,
+    tour: &[],
     zones: zones::ZONES,
     machines: setup::MACHINES,
     dressing: setup::DRESSING,
@@ -81,6 +81,7 @@ pub(super) const GREYBOX: Layout = Layout {
     bulb_zones: &[],
     plan: (Vec2::new(-40.0, -56.0), Vec2::new(40.0, 32.0)),
     build,
+    file: None,
 };
 
 /// The chalk outlines: each Wall Weapon, the Zone it's in, where on a wall's face its centre
@@ -142,7 +143,7 @@ pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 21] = [
 /// The flat roof outside the Balcony's window, up at the first storey over the Dining Room: its
 /// corners (x, z). The Balcony's own wall bounds its north side, and a parapet the other three:
 /// below them all is the open Dining Room.
-const BALCONY_ROOF: (Vec2, Vec2) = (Vec2::new(-14.5, -18.5), Vec2::new(-9.5, -14.0));
+pub(super) const BALCONY_ROOF: (Vec2, Vec2) = (Vec2::new(-14.5, -18.5), Vec2::new(-9.5, -14.0));
 
 /// The Yard's Risers, where Zombies climb out of the ground, on open ground clear of the sunken
 /// garden.
@@ -223,7 +224,7 @@ const FIXED_JOINS: [(ZoneId, ZoneId); 4] = [
 ];
 
 /// The Pack-a-Punch Gazebo's own look, inside and out.
-const GAZEBO: Palette = paints((0.2, 0.18, 0.22), (0.3, 0.22, 0.36), (0.66, 0.54, 0.24), (1.0, 0.8, 0.5));
+pub(super) const GAZEBO: Palette = paints((0.2, 0.18, 0.22), (0.3, 0.22, 0.36), (0.66, 0.54, 0.24), (1.0, 0.8, 0.5));
 
 /// The lamps: the Zone whose tint each takes, and where it hangs. Every point of an indoor
 /// floor, clear of the walls, is within `LAMP_REACH` of one in its Zone (a test checks).

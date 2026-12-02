@@ -292,12 +292,11 @@ impl PackAPunch {
 pub(crate) fn machine_at(map: MapId) -> Vec3 {
     map.layout().machines.pack_a_punch
 }
-const MACHINE_SIZE: Vec3 = Vec3::new(1.6, 1.6, 0.9);
 
 /// Where the Weapon on the machine's tray rests when it's out, and where it is when fully inside,
 /// from the machine's centre. The slot is in the top, so the body hides it going in.
-const TRAY_OUT: Vec3 = Vec3::new(0.0, MACHINE_SIZE.y / 2.0 + 0.25, 0.1);
-const TRAY_IN: Vec3 = Vec3::new(0.0, MACHINE_SIZE.y / 2.0 - 0.3, 0.1);
+const TRAY_OUT: Vec3 = Vec3::new(0.0, PACK_A_PUNCH_SIZE.y / 2.0 + 0.25, 0.1);
+const TRAY_IN: Vec3 = Vec3::new(0.0, PACK_A_PUNCH_SIZE.y / 2.0 - 0.3, 0.1);
 
 /// The Weapon on the machine's tray, shown while one is sliding in or out or waiting. It is
 /// plain while it's worked on and has the Upgraded glint colour once it's Ready.
@@ -330,7 +329,7 @@ fn spawn_machine(
     guns: Res<GunModels>,
     map: Res<MapId>,
 ) {
-    let body = Cuboid::from_size(MACHINE_SIZE);
+    let body = Cuboid::from_size(PACK_A_PUNCH_SIZE);
     let centre = machine_at(*map) + Vec3::Y * body.half_size.y;
     let glow = materials.add(StandardMaterial {
         base_color: UPGRADED_PURPLE,
@@ -450,7 +449,7 @@ fn run_machine(mut machines: Query<&mut PackAPunch>, time: Res<Time>) {
 
 /// Where the machine standing at `at` is used from, in front of it.
 pub fn use_point(at: Vec3) -> Vec3 {
-    at + Vec3::Z * (MACHINE_SIZE.z / 2.0 + 0.1)
+    at + Vec3::Z * (PACK_A_PUNCH_SIZE.z / 2.0 + 0.1)
 }
 
 /// The machine owns its Buyable, so it keeps the Prompt, price and refusal current, and the hold

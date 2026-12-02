@@ -45,7 +45,15 @@ const fn view(name: &'static str, feet: (f32, f32, f32), at: (f32, f32), pitch: 
     (name, Vec3::new(feet.0, feet.1, feet.2), Vec3::new(at.0, 0.0, at.1), pitch, doors_hidden)
 }
 
-pub(crate) const GREYBOX: &[View] = &[
+/// The views of the Shipped Map File whose Map id is `map`; a Map of a Player's own has none.
+pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
+    match crate::storage::records::shipped_key("Greybox") {
+        Some(key) if key.id == map => GREYBOX,
+        _ => &[],
+    }
+}
+
+const GREYBOX: &[View] = &[
     view("start-room", (9.0, 0.0, 24.0), (-12.0, 16.0), -0.08, false),
     view("start-room-wall", (4.0, 0.0, 19.0), (-2.0, 25.0), -0.2, false),
     view("west-hall", (-20.0, 0.0, 24.0), (-20.0, -10.0), 0.08, false),

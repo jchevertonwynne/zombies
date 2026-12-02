@@ -1,0 +1,729 @@
+//! Playing a Map File (ADR 0011): a loaded, validated `map.ron` resolved into the `Layout` the rest
+//! of the game reads, with the walls, ground and blocks it is built from.
+//!
+//! Everything a Run needs comes from the file: the Zones and what is in them, the windows, Doors
+//! and Openings cut in the Walls (built through the same `Builder` as every Map, so its Barriers
+//! and Doors are the synced ones), the Spawn Points, Props, lamps, machines and Buyables, and the
+//! path-node graph generated from its geometry. Every machine in a Co-op Run resolves the same
+//! file, so Zones, windows and path nodes are numbered alike.
+//!
+//! What the game can't play yet is refused with its reason, never skipped: floors that aren't
+//! boxes, Walls that slant, climb or are off the usual thickness, pools, Jump Pads, Ziplines,
+//! Generators, the built-in mechanics, a window's own Riser and custom assets. The later ports and
+//! the editor add them.
+
+use std::path::{Path, PathBuf};
+
+use bevy::asset::io::file::FileAssetReader;
+use bevy::prelude::*;
+
+use crate::audio::ambience::Soundscape;
+use crate::economy::perk::Perk;
+use crate::enemies::nav::Gate;
+use crate::enemies::sapper::SapperTiming;
+use crate::maps::geometry::paths::PathGraph;
+use crate::maps::geometry::{Geometry, Mounted};
+use crate::maps::teleporter::TeleporterPlacement;
+use crate::maps::trap::TrapSpot;
+use crate::maps::zone::{ZoneDef, ZoneId};
+use crate::storage::map_file::MapHash;
+use crate::storage::map_file::load::{self, LoadedMap, MapSource};
+use crate::storage::map_file::model::{
+    DoorKind, Footprint, Machine, MapFile, Paint, SpawnKind as FileSpawn, Xyz, Zone,
+};
+use crate::tuning::*;
+use crate::weapons::arsenal::WeaponId;
+use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
+
+use super::build::{Builder, Gap};
+use super::textures::Material;
+use super::decals::DecalFamily;
+use super::{
+    BarrierId, DOOR_HEIGHT, Dressing, Infill, LampStyle, Layout, Machines, MaterialSet, Outside, Palette,
+    Prop, PropKind, PropVariant, RailStyle, RaisedFloor, Slope, STOREY, Sunken, WALL_THICKNESS, boxed, named_variant,
+};
+
+/// What a Zone that names no material wears.
+const PLAIN_FLOOR: Material = Material::ConcreteFloor02;
+const PLAIN_WALL: Material = Material::PlasteredStoneWall;
+/// The `look` of a Wall drawn as an open railing.
+const OPEN_LOOK: &str = "open";
+/// How far two numbers that should be the same may differ.
+const SAME: f32 = 1e-3;
+/// How far in from the edge of its floors the Map's plan reaches, when the file doesn't say.
+const PLAN_MARGIN: f32 = 6.0;
+
+/// What a `Layout` that came from a Map File keeps of it.
+pub struct FileMap {
+    /// The file as loaded, and its hash: what names this version of the Map.
+    pub map: MapFile,
+    pub hash: MapHash,
+    pub source: MapSource,
+    /// The file's geometry worked out; its Zone index answers which Zone a point is in.
+    pub geometry: Geometry,
+    walls: Vec<WallBuild>,
+    ground: Vec<SolidBuild>,
+    blocks: Vec<SolidBuild>,
+}
+
+/// One Wall and what is cut in it, as the `Builder` takes it.
+struct WallBuild {
+    a: Vec2,
+    b: Vec2,
+    y0: f32,
+    height: f32,
+    gaps: Vec<(f32, Gap)>,
+    open: bool,
+    paint: Option<Palette>,
+    material: Option<Material>,
+}
+
+/// A solid box. Without a `colour` it is ground of the outside.
+struct SolidBuild {
+    size: Vec3,
+    at: Vec3,
+    colour: Option<Color>,
+    material: Option<Material>,
+}
+
+impl FileMap {
+    /// The Walls, ground and blocks of the Map.
+    pub(super) fn build(&self, b: &mut Builder) {
+        for solid in &self.ground {
+            match (solid.colour, solid.material) {
+                (None, None) => b.ground(solid.size, solid.at),
+                (colour, material) => b.block_in(solid.size, solid.at, colour.unwrap_or(super::OUTSIDE_PALETTE.floor), material),
+            };
+        }
+        for wall in &self.walls {
+            b.repaint = wall.paint;
+            b.repaint_wall = wall.paint.and(wall.material);
+            if wall.open {
+                b.rail_as(RailStyle::Open, wall.a, wall.b, wall.y0, wall.height);
+            } else {
+                b.wall(wall.a, wall.b, wall.y0, wall.height, &wall.gaps);
+            }
+        }
+        b.repaint = None;
+        b.repaint_wall = None;
+        for solid in &self.blocks {
+            b.block_in(solid.size, solid.at, solid.colour.unwrap_or(super::OUTSIDE_PALETTE.floor), solid.material);
+        }
+    }
+}
+
+/// Why a Map File can't be played, each reason said.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", .0.join("; "))]
+pub struct Unplayable(pub Vec<String>);
+
+fn leak_str(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn leak<T>(list: Vec<T>) -> &'static [T] {
+    Box::leak(list.into_boxed_slice())
+}
+
+fn colour(rgb: [f32; 3]) -> Color {
+    Color::srgb(rgb[0], rgb[1], rgb[2])
+}
+
+fn palette(paint: &Paint) -> Palette {
+    Palette { floor: colour(paint.floor), wall: colour(paint.wall), trim: colour(paint.trim), light: colour(paint.light) }
+}
+
+/// A coordinate with the rounding error of working it out from an angle taken off.
+fn snap(value: f32) -> f32 {
+    [-1.0_f32, 0.0, 1.0].into_iter().find(|near| (value - near).abs() < 1e-6).unwrap_or(value)
+}
+
+/// The way a placed thing faces: `yaw` radians about the vertical from +z.
+pub fn facing(yaw: f32) -> Vec3 {
+    let (sin, cos) = libm::sincosf(yaw);
+    Vec3::new(snap(sin), 0.0, snap(cos))
+}
+
+/// The rectangle a Footprint covers (x, z) and its height, if it is a level rectangle.
+fn rect(footprint: &Footprint) -> Option<(Vec2, Vec2, f32)> {
+    let (min, max) = bounds(std::iter::once(footprint))?;
+    let height = footprint.vertices.first()?[2];
+    let level = footprint.vertices.iter().all(|v| (v[2] - height).abs() < SAME);
+    let area = (max.x - min.x) * (max.y - min.y);
+    (level && (ground_covered(footprint) - area).abs() < SAME * area.max(1.0)).then_some((min, max, height))
+}
+
+fn ground_covered(footprint: &Footprint) -> f32 {
+    footprint.solid_triangles().map(|triangle| crate::maps::geometry::footprint::ground_area(&triangle.0)).sum()
+}
+
+fn bounds<'a>(footprints: impl Iterator<Item = &'a Footprint>) -> Option<(Vec2, Vec2)> {
+    let corners = footprints.flat_map(Footprint::solid_triangles).flat_map(|triangle| triangle.0);
+    let (min, max) = corners.fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), c| (lo.min(Vec2::new(c.x, c.z)), hi.max(Vec2::new(c.x, c.z))));
+    (min.x < max.x && min.y < max.y).then_some((min, max))
+}
+
+/// The Slope a ramp's Footprint makes: a rectangle climbing along x or z.
+fn slope(zone: ZoneId, footprint: &Footprint, steps: bool, paint: Color) -> Option<Slope> {
+    let (min, max) = bounds(std::iter::once(footprint))?;
+    let corners: Vec<Vec3> = footprint.solid_triangles().flat_map(|triangle| triangle.0).collect();
+    let low = corners.iter().map(|c| c.y).fold(f32::INFINITY, f32::min);
+    let high = corners.iter().map(|c| c.y).fold(f32::NEG_INFINITY, f32::max);
+    if high - low < SAME || corners.iter().any(|c| (c.y - low).abs() > SAME && (c.y - high).abs() > SAME) {
+        return None;
+    }
+    // The middle of its low edge and of its high one.
+    let middle = |y: f32| {
+        let (lo, hi) = corners.iter().filter(|c| (c.y - y).abs() <= SAME).fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), c| (lo.min(Vec2::new(c.x, c.z)), hi.max(Vec2::new(c.x, c.z))));
+        (lo + hi) / 2.0
+    };
+    let (foot, top) = (middle(low), middle(high));
+    let along = top - foot;
+    let (up, run, width) = if along.x.abs() < SAME {
+        (Vec2::new(0.0, along.y.signum()), along.y.abs(), max.x - min.x)
+    } else if along.y.abs() < SAME {
+        (Vec2::new(along.x.signum(), 0.0), along.x.abs(), max.y - min.y)
+    } else {
+        return None;
+    };
+    let whole = (max.x - min.x) * (max.y - min.y);
+    ((ground_covered(footprint) - whole).abs() < SAME * whole.max(1.0)).then_some(Slope { zone, foot: Vec3::new(foot.x, low, foot.y), up, run, rise: high - low, width, steps, colour: paint })
+}
+
+struct Resolve<'a> {
+    map: &'a MapFile,
+    wrong: Vec<String>,
+}
+
+impl Resolve<'_> {
+    fn refuse(&mut self, why: impl Into<String>) {
+        self.wrong.push(why.into());
+    }
+
+    fn material(&mut self, name: &str) -> Option<Material> {
+        let found = Material::named(name);
+        if found.is_none() {
+            self.refuse(format!("there is no material called {name:?}"));
+        }
+        found
+    }
+
+    fn optional_material(&mut self, name: Option<&String>) -> Option<Material> {
+        name.and_then(|name| self.material(name))
+    }
+
+    fn zones(&mut self) -> Zones {
+        let mut out = Zones::default();
+        for (i, zone) in self.map.zones.iter().enumerate().take(usize::from(u8::MAX) + 1) {
+            let id = ZoneId(i as u8);
+            let Some(def) = self.zone_def(zone) else {
+                self.refuse(format!("Zone {:?} isn't a box with a level floor, which the game can't play yet", zone.name));
+                continue;
+            };
+            out.defs.push(def);
+            if !zone.indoor {
+                out.outdoor.push(id);
+            }
+            if !zone.wells.is_empty() || !zone.pools.is_empty() {
+                self.refuse(format!("Zone {:?} has stairwells or pools, which the game can't play yet", zone.name));
+            }
+            if zone.ceiling.is_some_and(|ceiling| (ceiling - (zone.top / STOREY).ceil() * STOREY).abs() > SAME) {
+                self.refuse(format!("Zone {:?} has a ceiling of its own height, which the game can't play yet", zone.name));
+            }
+            self.parts(id, zone, def, &mut out);
+        }
+        out
+    }
+
+    /// The box `zone` is: all of it floor and Sunken areas, at one height each.
+    fn zone_def(&self, zone: &Zone) -> Option<ZoneDef> {
+        let height = zone.floor.vertices.first()?[2];
+        if zone.floor.vertices.iter().any(|v| (v[2] - height).abs() > SAME) {
+            return None;
+        }
+        let (min, max) = bounds(std::iter::once(&zone.floor).chain(&zone.sunken))?;
+        let covered: f32 = std::iter::once(&zone.floor).chain(&zone.sunken).map(ground_covered).sum();
+        let area = (max.x - min.x) * (max.y - min.y);
+        ((covered - area).abs() < SAME * area).then(|| ZoneDef::new(leak_str(&zone.name), height, (min.x, max.x, height - crate::maps::geometry::zones::FLOOR_SLACK, zone.top, min.y, max.y)))
+    }
+
+    /// What is in a Zone and what it wears.
+    fn parts(&mut self, id: ZoneId, zone: &Zone, def: ZoneDef, out: &mut Zones) {
+        let dressing = zone.dressing.clone().unwrap_or_default();
+        let paints = zone.dressing.as_ref().map_or(super::OUTSIDE_PALETTE, |dressing| palette(&dressing.paint));
+        out.palettes.push((id, paints));
+        let floor = self.optional_material(zone.material.as_ref());
+        let wall = self.optional_material(dressing.wall_material.as_ref());
+        let decals = dressing.decals.as_ref().and_then(|name| {
+            let family = [DecalFamily::Leaks, DecalFamily::OilStains, DecalFamily::Pages, DecalFamily::Soot].into_iter().find(|family| format!("{family:?}") == *name);
+            if family.is_none() {
+                self.refuse(format!("there is no decal family called {name:?}"));
+            }
+            family
+        });
+        let props = dressing.props.iter().filter_map(|(kind, variants)| {
+            let kind = self.prop_kind(kind)?;
+            let variants: Vec<PropVariant> = variants
+                .iter()
+                .filter_map(|name| {
+                    let variant = named_variant(name).or_else(|| Material::named(name).map(boxed));
+                    if variant.is_none() {
+                        self.refuse(format!("there is no Prop variant or material called {name:?}"));
+                    }
+                    variant
+                })
+                .collect();
+            Some((kind, leak(variants)))
+        });
+        let props = leak(props.collect());
+        out.materials.push((id, MaterialSet { floor: floor.unwrap_or(PLAIN_FLOOR), wall: wall.unwrap_or(PLAIN_WALL), decals, props }));
+        for (n, sunken) in zone.sunken.iter().enumerate() {
+            match rect(sunken) {
+                Some((min, max, y)) if y < def.floor => out.sunken.push(Sunken { zone: id, min, max, depth: def.floor - y, rim: dressing.rims.contains(&(n as u32)) }),
+                _ => self.refuse(format!("a Sunken area of Zone {:?} isn't a level box under its floor", zone.name)),
+            }
+        }
+        for (n, raised) in zone.raised.iter().enumerate() {
+            let paint = dressing.raised.get(n).map_or(paints.floor, |&rgb| colour(rgb));
+            match rect(raised) {
+                Some((min, max, height)) => out.raised.push(RaisedFloor { zone: id, min, max, height, colour: paint }),
+                None => self.refuse(format!("a Raised Floor of Zone {:?} isn't a level box", zone.name)),
+            }
+        }
+        for infill in &zone.infills {
+            match rect(infill) {
+                Some((min, max, _)) => out.infills.push(Infill { zone: id, min, max }),
+                None => self.refuse(format!("an Infill of Zone {:?} isn't a level box", zone.name)),
+            }
+        }
+        for ramp in &zone.ramps {
+            if ramp.material.is_some() {
+                self.refuse(format!("a ramp of Zone {:?} has a material of its own, which the game can't play yet", zone.name));
+            }
+            let paint = ramp.paint.map_or(paints.floor, colour);
+            match slope(id, &ramp.footprint, ramp.steps, paint) {
+                Some(slope) => out.slopes.push(slope),
+                None => self.refuse(format!("a ramp of Zone {:?} doesn't climb a box along x or z", zone.name)),
+            }
+        }
+    }
+
+    fn prop_kind(&mut self, name: &str) -> Option<PropKind> {
+        let found = PropKind::ALL.into_iter().find(|kind| format!("{kind:?}") == name);
+        if found.is_none() {
+            self.refuse(format!("there is no Prop called {name:?}"));
+        }
+        found
+    }
+
+    fn walls(&mut self, geometry: &Geometry) -> Vec<WallBuild> {
+        let mut out = Vec::new();
+        for built in &geometry.walls {
+            let source = &self.map.walls[built.index];
+            let (a, b) = (Vec2::from(source.from), Vec2::from(source.to));
+            if (a.x != b.x && a.y != b.y) || source.base[0] != source.base[1] || (source.thickness - WALL_THICKNESS).abs() > SAME {
+                self.refuse(format!("Wall {} slants, climbs or isn't {WALL_THICKNESS} m thick, which the game can't play yet", built.index));
+                continue;
+            }
+            let open = match source.look.as_deref() {
+                None => false,
+                Some(OPEN_LOOK) => true,
+                Some(other) => {
+                    self.refuse(format!("there is no Wall look called {other:?}"));
+                    false
+                }
+            };
+            let here = |wall: u32| wall as usize == built.index;
+            let mut gaps: Vec<(f32, Gap)> = Vec::new();
+            gaps.extend(geometry.windows.iter().filter(|window| here(self.map.windows[usize::from(window.barrier.0)].on.wall)).map(|window| (self.map.windows[usize::from(window.barrier.0)].on.at, Gap::Window)));
+            for door in geometry.doors.iter().filter(|door| here(self.map.doors[door.index].on.wall)) {
+                let gap = match door.kind {
+                    DoorKind::Bought => Gap::Door(door.joins, Some(u64::from(door.cost))),
+                    DoorKind::Power => Gap::Door(door.joins, None),
+                    DoorKind::Linked => Gap::LinkedDoor(door.joins),
+                };
+                gaps.push((self.map.doors[door.index].on.at, gap));
+            }
+            for opening in self.map.openings.iter().filter(|opening| here(opening.on.wall)) {
+                gaps.push((opening.on.at, Gap::Open { width: opening.width, height: opening.height.unwrap_or(DOOR_HEIGHT) }));
+            }
+            if open && !gaps.is_empty() {
+                self.refuse(format!("Wall {} is an open railing with gaps in it, which the game can't play yet", built.index));
+            }
+            gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let paint = source.paint.as_ref().map(palette);
+            let material = self.optional_material(source.material.as_ref());
+            if material.is_some() && paint.is_none() {
+                self.refuse(format!("Wall {} has a material and no paint, which the game can't play yet", built.index));
+            }
+            out.push(WallBuild { a, b, y0: source.base[0], height: source.height, gaps, open, paint, material });
+        }
+        out
+    }
+
+    fn solids(&mut self) -> (Vec<SolidBuild>, Vec<SolidBuild>) {
+        let mut ground = Vec::new();
+        for (i, floor) in self.map.ground.iter().enumerate() {
+            let Some((min, max, y)) = rect(&floor.footprint) else {
+                self.refuse(format!("ground {i} isn't a level box, which the game can't play yet"));
+                continue;
+            };
+            let (size, middle) = (max - min, (min + max) / 2.0);
+            let material = self.optional_material(floor.material.as_ref());
+            const THICK: f32 = 0.2;
+            ground.push(SolidBuild { size: Vec3::new(size.x, THICK, size.y), at: Vec3::new(middle.x, y - THICK / 2.0, middle.y), colour: None, material });
+        }
+        let mut blocks = Vec::new();
+        for block in &self.map.blocks {
+            let material = self.optional_material(block.material.as_ref());
+            blocks.push(SolidBuild { size: Vec3::from(block.size), at: Vec3::from(block.at), colour: Some(colour(block.paint)), material });
+        }
+        (ground, blocks)
+    }
+
+    /// The Zone a thing at `at`, standing on a floor, is in.
+    fn zone_of(&mut self, geometry: &Geometry, at: Xyz, what: &str) -> ZoneId {
+        let at = Vec3::from(at);
+        geometry.zone_at(at + Vec3::Y * 0.1).unwrap_or_else(|| {
+            self.refuse(format!("{what} at {at} is in no Zone"));
+            ZoneId(0)
+        })
+    }
+
+    fn trap(&mut self, machine: &Machine) -> Option<TrapSpot> {
+        let value = |key: &str| machine.settings.iter().find(|(name, _)| name == key).and_then(|(_, value)| value.parse::<f32>().ok());
+        let zone = |key: &str| value(key).map(|zone| ZoneId(zone as u8)).filter(|zone| usize::from(zone.0) < self.map.zones.len());
+        let spot = zone("from").zip(zone("to")).zip(value("switch"));
+        if spot.is_none() {
+            self.refuse("a Trap needs `from`, `to` and `switch` settings");
+        }
+        spot.map(|(joins, switch)| (joins, Vec3::from(machine.at.at), switch))
+    }
+
+    fn teleporter(&mut self, geometry: &Geometry) -> Option<&'static TeleporterPlacement> {
+        let pads = &self.map.machines.teleporters;
+        let Some(mainframe) = &self.map.machines.mainframe else {
+            if !pads.is_empty() {
+                self.refuse("the Teleporter has no Mainframe");
+            }
+            return None;
+        };
+        let [a, b] = pads.as_slice() else {
+            self.refuse("the Teleporter needs exactly two Pads");
+            return None;
+        };
+        let arrival_zone = self.zone_of(geometry, mainframe.arrival, "the Teleporter's arrival");
+        Some(Box::leak(Box::new(TeleporterPlacement {
+            pads: [Vec3::from(a.at.at), Vec3::from(b.at.at)],
+            mainframe_at: Vec3::from(mainframe.at.at),
+            mainframe_facing: facing(mainframe.at.yaw),
+            arrival_at: Vec3::from(mainframe.arrival),
+            arrival_zone,
+            hounds_around: Vec3::from(mainframe.hounds),
+            holding_at: Vec3::from(mainframe.holding),
+        })))
+    }
+
+    fn wall_weapons(&mut self, geometry: &Geometry) -> Vec<(WeaponId, ZoneId, Vec3, Vec2)> {
+        if geometry.wall_weapons.len() != self.map.machines.wall_weapons.len() {
+            self.refuse("every Wall Weapon hangs on a Wall");
+        }
+        geometry
+            .wall_weapons
+            .iter()
+            .filter_map(|mount: &Mounted| {
+                let weapon = WeaponId::ALL.into_iter().find(|weapon| format!("{weapon:?}") == mount.kind);
+                let Some(weapon) = weapon.filter(|&weapon| crate::weapons::wall_weapon::wall_price(weapon).is_some()) else {
+                    self.refuse(format!("there is no Wall Weapon called {:?}", mount.kind));
+                    return None;
+                };
+                Some((weapon, mount.zone, mount.centre, mount.facing))
+            })
+            .collect()
+    }
+
+    fn equipment(&mut self, geometry: &Geometry) -> Vec<EquipmentSpot> {
+        if geometry.equipment_walls.len() != self.map.machines.equipment_walls.len() {
+            self.refuse("every Equipment wall hangs on a Wall");
+        }
+        geometry
+            .equipment_walls
+            .iter()
+            .filter_map(|mount| {
+                let wall = [EquipmentWall::Frags, EquipmentWall::Claymore, EquipmentWall::BowieKnife].into_iter().find(|wall| format!("{wall:?}") == mount.kind);
+                let Some(wall) = wall else {
+                    self.refuse(format!("there is no Equipment wall called {:?}", mount.kind));
+                    return None;
+                };
+                Some((wall, mount.zone, mount.centre, Vec3::new(mount.facing.x, 0.0, mount.facing.y)))
+            })
+            .collect()
+    }
+
+    fn unsupported(&mut self) {
+        let map = self.map;
+        let mechanics = &map.mechanics;
+        let used = [&mechanics.darkness, &mechanics.tide, &mechanics.shifting, &mechanics.sections, &mechanics.sapper, &mechanics.quarantine, &mechanics.surge];
+        if used.into_iter().any(Option::is_some) {
+            self.refuse("it uses built-in mechanics, which the game can't play from a file yet");
+        }
+        let machines = &map.machines;
+        if !machines.jump_pads.is_empty() || !machines.ziplines.is_empty() || !machines.generators.is_empty() {
+            self.refuse("it has Jump Pads, Ziplines or Generators, which the game can't play from a file yet");
+        }
+        if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
+            self.refuse("it has custom assets or ambient sound, which the game can't play from a file yet");
+        }
+        let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters];
+        if priced.into_iter().flatten().chain(machines.power_switch.as_ref()).any(|machine| machine.cost != 0) {
+            self.refuse("it prices a machine other than a Door, which the game can't do yet");
+        }
+        if map.lamps.iter().any(|lamp| lamp.shadows || lamp.intensity != 0.0 || lamp.range != 0.0 || lamp.color != [0.0; 3]) {
+            self.refuse("it sets a lamp's light, which the game can't do yet");
+        }
+        if map.windows.iter().any(|window| window.riser.is_some() || (window.boards != 0 && window.boards != BARRIER_PLANKS)) {
+            self.refuse("a window has its own Riser or number of boards, which the game can't play yet");
+        }
+    }
+}
+
+/// What the file's Zones come to.
+#[derive(Default)]
+struct Zones {
+    defs: Vec<ZoneDef>,
+    outdoor: Vec<ZoneId>,
+    palettes: Vec<(ZoneId, Palette)>,
+    materials: Vec<(ZoneId, MaterialSet)>,
+    sunken: Vec<Sunken>,
+    raised: Vec<RaisedFloor>,
+    infills: Vec<Infill>,
+    slopes: Vec<Slope>,
+}
+
+/// The generated graph's nodes and edges named, as a `Layout` lists them: a window's two nodes
+/// `w<n>_out` and `w<n>_in`, a Vent's opening `vent_<n>`, the rest `p<n>`.
+type Named = (Vec<(&'static str, f32, f32, f32)>, Vec<(&'static str, &'static str, Gate)>);
+
+fn name_graph(graph: &PathGraph) -> Named {
+    let mut names: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    for edge in &graph.edges {
+        if let Gate::Barrier(BarrierId(n)) = edge.gate {
+            names[edge.from] = Some(format!("w{n}_out"));
+            names[edge.to] = Some(format!("w{n}_in"));
+        }
+    }
+    let mut vents = 0;
+    let names: Vec<&'static str> = names
+        .into_iter()
+        .zip(&graph.nodes)
+        .enumerate()
+        .map(|(i, (name, node))| {
+            let name = name.unwrap_or_else(|| {
+                if node.vent {
+                    vents += 1;
+                    format!("vent_{}", vents - 1)
+                } else {
+                    format!("p{i}")
+                }
+            });
+            leak_str(&name)
+        })
+        .collect();
+    let nodes = graph.nodes.iter().zip(&names).map(|(node, &name)| (name, node.at.x, node.at.y, node.at.z)).collect();
+    let edges = graph.edges.iter().map(|edge| (names[edge.from], names[edge.to], edge.gate)).collect();
+    (nodes, edges)
+}
+
+/// `loaded` as a `Layout`, with `geometry` and `graph` its own (see `validate::inspect`). It is
+/// leaked: a Map once loaded lasts as long as the game.
+pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Result<&'static Layout, Unplayable> {
+    let LoadedMap { map, hash, source, .. } = loaded;
+    let mut resolve = Resolve { map: &map, wrong: Vec::new() };
+    resolve.unsupported();
+    let zones = resolve.zones();
+    let walls = resolve.walls(&geometry);
+    let (ground, blocks) = resolve.solids();
+    let windows: Vec<(ZoneId, Vec3, Vec2)> = geometry.windows.iter().map(|window| (window.zone, window.centre, window.out)).collect();
+    if windows.len() != map.windows.len() || geometry.doors.len() != map.doors.len() {
+        resolve.refuse("a window or Door couldn't be built");
+    }
+    if map.seats.len() < ROOM_SEATS {
+        resolve.refuse(format!("it needs {ROOM_SEATS} Seats"));
+    }
+    let seats: [Vec3; 4] = std::array::from_fn(|i| map.seats.get(i).map_or(Vec3::ZERO, |seat| Vec3::from(seat.at)));
+
+    let spawns = |kind: FileSpawn| -> Vec<(ZoneId, Vec3)> { map.spawn_points.iter().filter(|spawn| spawn.kind == kind).map(|spawn| (ZoneId(spawn.zone), Vec3::from(spawn.at.at))).collect() };
+    let props: Vec<Prop> = map
+        .props
+        .iter()
+        .filter_map(|prop| {
+            let kind = resolve.prop_kind(&prop.model)?;
+            let Some(size) = prop.size.filter(|_| prop.collider.as_deref() == Some("box")) else {
+                resolve.refuse(format!("the {} at {:?} needs a box collider and its size", prop.model, prop.at.at));
+                return None;
+            };
+            let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
+            let quarters = prop.at.yaw / std::f32::consts::FRAC_PI_2;
+            if (quarters - quarters.round()).abs() > SAME {
+                resolve.refuse(format!("the {} at {:?} is turned by other than quarter turns", prop.model, prop.at.at));
+            }
+            let zone = resolve.zone_of(&geometry, prop.at.at, "a Prop");
+            Some(Prop { kind, zone, at: Vec3::from(prop.at.at), size: Vec3::from(size) * scale, turn: (quarters.round() as i32).rem_euclid(4) as u8 })
+        })
+        .collect();
+    let lamps: Vec<(ZoneId, Vec3)> = map
+        .lamps
+        .iter()
+        .map(|lamp| {
+            let zone = lamp.zone.map(ZoneId).filter(|zone| usize::from(zone.0) < map.zones.len()).unwrap_or_else(|| resolve.zone_of(&geometry, lamp.at, "a lamp"));
+            (zone, Vec3::from(lamp.at))
+        })
+        .collect();
+
+    let machines = &map.machines;
+    let perk_machines: Vec<(Perk, Vec3, Vec3)> = machines
+        .perk_machines
+        .iter()
+        .filter_map(|machine| {
+            let perk = Perk::ALL.into_iter().find(|perk| perk.name() == machine.kind);
+            if perk.is_none() {
+                resolve.refuse(format!("there is no Perk called {:?}", machine.kind));
+            }
+            Some((perk?, Vec3::from(machine.at.at), facing(machine.at.yaw)))
+        })
+        .collect();
+    let pack_a_punch = match machines.pack_a_punch.as_slice() {
+        [one] => Vec3::from(one.at.at),
+        _ => {
+            resolve.refuse("it needs exactly one Pack-a-Punch");
+            Vec3::ZERO
+        }
+    };
+    let power_switch = machines.power_switch.as_ref().map(|switch| (Vec3::from(switch.at.at), facing(switch.at.yaw)));
+    let traps: Vec<TrapSpot> = machines.traps.iter().filter_map(|trap| resolve.trap(trap)).collect();
+    let teleporter = resolve.teleporter(&geometry);
+    let equipment = resolve.equipment(&geometry);
+    let wall_weapons = resolve.wall_weapons(&geometry);
+    let box_locations: Vec<(ZoneId, Vec3, Vec2)> = machines
+        .box_locations
+        .iter()
+        .map(|machine| {
+            let front = facing(machine.at.yaw);
+            (resolve.zone_of(&geometry, machine.at.at, "a Box Location"), Vec3::from(machine.at.at), Vec2::new(front.x, front.z))
+        })
+        .collect();
+    if box_locations.is_empty() {
+        resolve.refuse("it needs a Box Location");
+    }
+
+    let look = match map.look.preset.as_deref() {
+        None => crate::maps::look::NIGHT,
+        Some(name) => crate::maps::look::preset(name).unwrap_or_else(|| {
+            resolve.refuse(format!("there is no Look called {name:?}"));
+            crate::maps::look::NIGHT
+        }),
+    };
+    let outside = map.look.outside.as_ref().and_then(|outside| Some(Outside { floor: resolve.material(&outside.floor)?, wall: resolve.material(&outside.wall)? }));
+    let sun = map.look.sun.map_or(Vec3::new(-1.0, -3.0, -2.0), Vec3::from);
+    let plan = map.plan.map(|(min, max)| (Vec2::from(min), Vec2::from(max))).unwrap_or_else(|| {
+        let floors = map.zones.iter().flat_map(Zone::footprints).chain(map.ground.iter().map(|ground| &ground.footprint));
+        let (min, max) = bounds(floors).unwrap_or_default();
+        (min - Vec2::splat(PLAN_MARGIN), max + Vec2::splat(PLAN_MARGIN))
+    });
+
+    let wrong = std::mem::take(&mut resolve.wrong);
+    if !wrong.is_empty() {
+        return Err(Unplayable(wrong));
+    }
+
+    let (nodes, edges) = name_graph(graph);
+    let (risers, wading, hellhound_spawns, special_spawns, vents) = (spawns(FileSpawn::Riser), spawns(FileSpawn::Wading), spawns(FileSpawn::Hellhound), spawns(FileSpawn::Special), spawns(FileSpawn::Vent));
+    let name = leak_str(&map.name);
+    let blurb = leak_str(&map.description);
+    let tour = crate::tour::views(map.id);
+    let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks }));
+    let layout = Layout {
+        name,
+        blurb,
+        tour,
+        sound: Soundscape::SILENT,
+        dressing: Dressing { palettes: leak(zones.palettes), materials: leak(zones.materials), ..Dressing::PLAIN },
+        machines: Machines {
+            perk_machines: leak(perk_machines),
+            pack_a_punch,
+            power_switch,
+            traps: leak(traps),
+            equipment_walls: leak(equipment),
+            teleporter,
+        },
+        zones: leak(zones.defs),
+        seats,
+        wall_weapons: leak(wall_weapons),
+        windows: leak(windows),
+        box_locations: leak(box_locations),
+        risers: leak(risers),
+        wading: leak(wading),
+        hellhound_spawns: leak(hellhound_spawns),
+        special_spawns: leak(special_spawns),
+        vents: leak(vents),
+        raised_floors: leak(zones.raised),
+        infills: leak(zones.infills),
+        slopes: leak(zones.slopes),
+        sunken: leak(zones.sunken),
+        water: &[],
+        tide: None,
+        props: leak(props),
+        lamps: leak(lamps),
+        fixed_joins: leak(graph.joins.clone()),
+        shifting: &[],
+        quarantine: None,
+        fuel_lines: &[],
+        floods: &[],
+        nav_nodes: leak(nodes),
+        nav_edges: leak(edges),
+        jump_pads: &[],
+        ziplines: &[],
+        sapper: SapperTiming::DEFAULT,
+        sections: &[],
+        generators: &[],
+        darkness: None,
+        surge: None,
+        charging: crate::maps::generator::ChargeRules::DEFAULT,
+        outdoor: leak(zones.outdoor),
+        roofed: file.map.look.roofed,
+        outside,
+        sun,
+        look,
+        lamp_style: LampStyle::Bulb,
+        rail_style: RailStyle::Solid,
+        bulb_zones: &[],
+        plan,
+        build: |_| {},
+        file: Some(file),
+    };
+    Ok(Box::leak(Box::new(layout)))
+}
+
+/// The game's `assets/` folder, as Bevy finds it: under `BEVY_ASSET_ROOT`, the crate under
+/// `cargo`, or beside the exe.
+fn assets_root() -> PathBuf {
+    FileAssetReader::get_base_path().join("assets")
+}
+
+/// Loads, validates and resolves the Map File in `dir`.
+pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable> {
+    let loaded = load::load_dir(dir, source).map_err(|error| Unplayable(vec![error.to_string()]))?;
+    let (report, built) = crate::maps::validate::inspect(&loaded.map, loaded.source, &loaded.dir);
+    let errors: Vec<String> = report.errors().map(|finding| finding.to_string()).collect();
+    match built {
+        Some((geometry, graph)) if errors.is_empty() => layout_of(loaded, geometry, &graph),
+        _ => Err(Unplayable(errors)),
+    }
+}
+
+/// The Shipped Map in `assets/maps/<folder>/`. The game can't start without it, so one that is
+/// missing or can't be played stops the game, saying why.
+pub(super) fn shipped(folder: &str) -> &'static Layout {
+    let dir = assets_root().join("maps").join(folder);
+    load(&dir, MapSource::Shipped).unwrap_or_else(|why| panic!("the Shipped Map in {} can't be played (is assets/ beside the game, or BEVY_ASSET_ROOT set?): {why}", dir.display()))
+}

@@ -36,12 +36,19 @@ fn add_block(file: &mut MapFile, size: Vec3, at: Vec3) {
 /// lays by hand, its Props, and its Pieces standing where a Run starts them.
 pub(crate) fn converted(map: MapId) -> MapFile {
     let layout = map.layout();
+    // A Map that is a file already is itself.
+    if let Some(file) = layout.file {
+        return file.map.clone();
+    }
     let mut file = from_layout(map);
     for (size, at) in porting::hand_blocks(map) {
         add_block(&mut file, size, at);
     }
     for prop in layout.props {
         file.props.push(Prop { model: "prop".into(), at: Placement { at: prop.at.to_array(), yaw: 0.0 }, scale: 1.0, collider: Some("box".into()), size: Some(prop.size.to_array()) });
+    }
+    for &(zone, at) in layout.vents {
+        file.spawn_points.push(crate::storage::map_file::model::SpawnPoint { at: Placement { at: at.to_array(), yaw: 0.0 }, zone: zone.0, kind: crate::storage::map_file::model::SpawnKind::Vent });
     }
     for piece in layout.shifting {
         for (leaf, &pose) in piece.leaves.iter().zip(piece.rests[usize::from(piece.start)].at) {
@@ -65,8 +72,7 @@ fn generated(map: MapId) -> (MapFile, PathGraph) {
     let file = converted(map);
     let geometry = Geometry::new(&file);
     let (scene, _) = Scene::new(&file, &geometry);
-    let extras = Extras { vents: map.layout().vents.iter().map(|&(_, at)| at).collect() };
-    let graph = generate_over(&scene, &file, &geometry, &extras, Vec::new());
+    let graph = generate_over(&scene, &file, &geometry, Vec::new());
     (file, graph)
 }
 

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::storage::map_file::model::{Footprint, MapFile, Prop, Zone};
+use crate::storage::map_file::model::{Block, Footprint, Machine, MapFile, Prop, Zone};
 use crate::tuning::*;
 
 use super::super::footprint::{Triangle, flat, sensible};
@@ -235,17 +235,45 @@ impl Scene {
         }
         let Some(size) = prop.size else { return false };
         let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
-        let size = Vec3::from(size) * scale;
-        let at = Vec3::from(prop.at.at);
-        if ![at.x, at.y, at.z, size.x, size.y, size.z, prop.at.yaw].into_iter().all(sensible) || size.min_element() <= 0.0 {
-            return true;
+        self.standing(Vec3::from(prop.at.at), Vec3::from(size) * scale, prop.at.yaw);
+        true
+    }
+
+    /// A box standing on `at`, `size` before it is turned by `yaw`.
+    fn standing(&mut self, at: Vec3, size: Vec3, yaw: f32) {
+        if ![at.x, at.y, at.z, size.x, size.y, size.z, yaw].into_iter().all(sensible) || size.min_element() <= 0.0 {
+            return;
         }
         // `libm`, so every machine turns it alike.
-        let (sin, cos) = libm::sincosf(prop.at.yaw);
+        let (sin, cos) = libm::sincosf(yaw);
         let (x, z) = (Vec2::new(cos, -sin) * size.x / 2.0, Vec2::new(sin, cos) * size.z / 2.0);
         let middle = flat(at);
         self.solid(Solid::new(vec![middle - x - z, middle + x - z, middle + x + z, middle - x + z], Level::flat(at.y), Level::flat(at.y + size.y)));
-        true
+    }
+
+    /// A block laid by hand: solid, and its top walked as anything solid is.
+    fn block(&mut self, block: &Block) {
+        let (at, size) = (Vec3::from(block.at), Vec3::from(block.size));
+        if ![at.x, at.y, at.z, size.x, size.y, size.z].into_iter().all(sensible) || size.min_element() <= 0.0 {
+            return;
+        }
+        let (half, middle) = (Vec2::new(size.x, size.z) / 2.0, flat(at));
+        self.floor(&Footprint::rect(middle - half, middle + half, at.y + size.y / 2.0));
+        self.standing(at - Vec3::Y * size.y / 2.0, size, 0.0);
+    }
+
+    /// The machines that stand on the floor, which a Zombie walks round.
+    fn machines(&mut self, map: &MapFile) {
+        let machines = &map.machines;
+        let lists: [(&[Machine], Vec3); 3] = [(&machines.perk_machines, PERK_MACHINE_SIZE), (&machines.pack_a_punch, PACK_A_PUNCH_SIZE), (&machines.box_locations, MYSTERY_BOX_SIZE)];
+        for (list, size) in lists {
+            for machine in list {
+                self.standing(Vec3::from(machine.at.at), size, machine.at.yaw);
+            }
+        }
+        if let Some(mainframe) = &machines.mainframe {
+            self.standing(Vec3::from(mainframe.at.at), MAINFRAME_SIZE, mainframe.at.yaw);
+        }
     }
 
     /// The scene of `map`, whose geometry is `geometry`, and the Props that couldn't be put in it.
@@ -267,6 +295,10 @@ impl Scene {
                 scene.floor(&Footprint::quad([a, b, c, d]));
             }
         }
+        for block in &map.blocks {
+            scene.block(block);
+        }
+        scene.machines(map);
         for (i, door) in geometry.doors.iter().enumerate() {
             let cut = &door.cut;
             let slab = Piece { start: cut.start, end: cut.end, bottom: [cut.bottom; 2], top: [cut.head; 2] };

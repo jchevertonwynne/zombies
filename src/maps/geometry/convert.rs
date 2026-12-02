@@ -53,7 +53,7 @@ pub fn ramp(slope: &Slope) -> Ramp {
     let end = foot + along * slope.run;
     let at = |ground: Vec2, y: f32| Vec3::new(ground.x, y, ground.y);
     let top = slope.foot.y + slope.rise;
-    Ramp { footprint: Footprint::quad([at(foot - across, slope.foot.y), at(foot + across, slope.foot.y), at(end + across, top), at(end - across, top)]), steps: slope.steps, material: None }
+    Ramp { footprint: Footprint::quad([at(foot - across, slope.foot.y), at(foot + across, slope.foot.y), at(end + across, top), at(end - across, top)]), steps: slope.steps, material: None, paint: None }
 }
 
 /// `map`'s Zones, floors and walls. Its machines, Props, lamps and the rest are the ports'.
@@ -129,6 +129,7 @@ pub fn from_layout(map: MapId) -> MapFile {
             thickness: WALL_THICKNESS,
             material: None,
             look: call.open.then(|| "open".to_string()),
+            paint: None,
         });
         for &(at, gap) in &call.gaps {
             let on = OnWall { wall: index as u32, at };

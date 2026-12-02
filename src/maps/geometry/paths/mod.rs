@@ -17,7 +17,7 @@ use pathfinding::prelude::{dijkstra, strongly_connected_components};
 use crate::enemies::nav::{Edge, Gate, Node};
 use crate::maps::map::BarrierId;
 use crate::maps::zone::ZoneId;
-use crate::storage::map_file::model::{Footprint, MapFile};
+use crate::storage::map_file::model::{SpawnKind, Footprint, MapFile};
 use crate::tuning::*;
 
 use super::Geometry;
@@ -633,23 +633,15 @@ fn floors(map: &MapFile) -> impl Iterator<Item = &Footprint> {
     zones.flat_map(|zone| std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.raised)).chain(map.ground.iter().map(|ground| &ground.footprint))
 }
 
-/// What `generate_over` is given besides the Map File: what a Zombie walks that the file doesn't
-/// describe yet.
-#[derive(Debug, Default)]
-pub struct Extras {
-    /// The spot on the floor under each Vent.
-    pub vents: Vec<Vec3>,
-}
-
 /// `map`'s path-node graph. `geometry` is its own.
 pub fn generate(map: &MapFile, geometry: &Geometry) -> PathGraph {
     let (scene, unsized_props) = Scene::new(map, geometry);
     let problems = unsized_props.into_iter().map(PathProblem::UnsizedProp).collect();
-    generate_over(&scene, map, geometry, &Extras::default(), problems)
+    generate_over(&scene, map, geometry, problems)
 }
 
 /// `map`'s graph over `scene`, which is `Scene::new`'s and whatever more the caller put in it.
-pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, extras: &Extras, mut problems: Vec<PathProblem>) -> PathGraph {
+pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut problems: Vec<PathProblem>) -> PathGraph {
     let covered: f32 = floors(map).flat_map(Footprint::solid_triangles).map(|triangle| ground_area(&triangle.0)).sum();
     if covered > MOST_NODES as f32 * GRID * GRID {
         problems.push(PathProblem::TooBig);
@@ -665,7 +657,8 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, extras: 
     floors(map).for_each(|footprint| making.grid(footprint));
     floors(map).for_each(|footprint| making.ledges(footprint));
     let mut vents = Vec::new();
-    for &at in extras.vents.iter().filter(|at| sensible(at.x) && sensible(at.y) && sensible(at.z)) {
+    let under_vents = map.spawn_points.iter().filter(|spawn| spawn.kind == SpawnKind::Vent).map(|spawn| Vec3::from(spawn.at.at));
+    for at in under_vents.filter(|at| sensible(at.x) && sensible(at.y) && sensible(at.z)) {
         let floor = making.node(at);
         vents.push((floor, at + Vec3::Y * NOVA_VENT_HEIGHT));
     }

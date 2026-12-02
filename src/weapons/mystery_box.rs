@@ -31,7 +31,6 @@ use crate::tuning::*;
 use crate::weapons::weapon::{Loadout, WeaponCopy};
 
 /// The Box's size: long side, height, depth.
-const BOX_SIZE: Vec3 = Vec3::new(1.6, 0.8, 0.9);
 const BEAM_HEIGHT: f32 = 60.0;
 const BEAM_RADIUS: f32 = 0.3;
 /// How fast the Teddy Bear flies up, in metres a second.
@@ -242,7 +241,7 @@ impl FromWorld for BoxAssets {
             })
         };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let body = meshes.add(Cuboid::from_size(BOX_SIZE));
+        let body = meshes.add(Cuboid::from_size(MYSTERY_BOX_SIZE));
         let beam = meshes.add(Cylinder::new(BEAM_RADIUS, BEAM_HEIGHT));
         let prize = meshes.add(Cuboid::new(0.9, 0.16, 0.08));
         let teddy = meshes.add(Cuboid::new(0.3, 0.45, 0.22));
@@ -365,7 +364,7 @@ const LEAVING_SECS: f32 = BOX_TEDDY_RISE_SECS + BOX_TEDDY_FLY_SECS + BOX_SHAKE_S
 /// Where a Box at a Box Location sits: its centre, turned so its front faces the Player's side.
 fn location_transform(map: MapId, location: usize) -> Transform {
     let (_, at, facing) = map.layout().box_locations[location];
-    Transform::from_translation(at + Vec3::Y * BOX_SIZE.y / 2.0).with_rotation(Quat::from_rotation_y(facing.x.atan2(facing.y)))
+    Transform::from_translation(at + Vec3::Y * MYSTERY_BOX_SIZE.y / 2.0).with_rotation(Quat::from_rotation_y(facing.x.atan2(facing.y)))
 }
 
 /// Spawns a Box at a Box Location. The Run's own Box is spawned here too; Fire Sale can add more.
@@ -409,7 +408,7 @@ pub fn spawn_box(commands: &mut Commands, assets: &BoxAssets, (map, location): (
             Transform::from_xyz(0.0, 1.2, 0.0),
         ))
         .id();
-    let shape = Cuboid::from_size(BOX_SIZE);
+    let shape = Cuboid::from_size(MYSTERY_BOX_SIZE);
     commands
         .spawn((
             InRun,
@@ -479,7 +478,7 @@ fn spawn_boxes(mut commands: Commands, assets: Res<BoxAssets>, mut run: ResMut<B
                 .spawn((
                     Mesh3d(assets.rubble.clone()),
                     MeshMaterial3d(assets.rubble_mat.clone()),
-                    Transform::from_xyz(x, -BOX_SIZE.y / 2.0 + 0.125, z).with_rotation(Quat::from_rotation_y(yaw)),
+                    Transform::from_xyz(x, -MYSTERY_BOX_SIZE.y / 2.0 + 0.125, z).with_rotation(Quat::from_rotation_y(yaw)),
                 ))
                 .id()
         });
@@ -660,7 +659,7 @@ fn run_boxes(
 
 /// Where a Box standing at `transform` is used from: the middle of the lid's front edge.
 pub fn box_use_point(transform: &Transform) -> Vec3 {
-    transform.translation + transform.back() * (BOX_SIZE.z / 2.0) + Vec3::Y * (BOX_SIZE.y / 2.0)
+    transform.translation + transform.back() * (MYSTERY_BOX_SIZE.z / 2.0) + Vec3::Y * (MYSTERY_BOX_SIZE.y / 2.0)
 }
 
 /// Each Box owns its Buyable: a spin while idle, the Prize while one waits, and nothing otherwise

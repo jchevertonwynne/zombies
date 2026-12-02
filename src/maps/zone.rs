@@ -172,6 +172,9 @@ impl Layout {
 /// (`min`..`max`) is inside the new one; until then they stay in the old Zone.
 pub fn track_zone(map: MapId, current: ZoneId, min: Vec3, max: Vec3) -> ZoneId {
     let layout = map.layout();
+    if let Some(file) = layout.file {
+        return file.geometry.zones.track(current, min, max);
+    }
     let fully_inside = |zone: ZoneId| layout.holds(zone, min, max);
     if fully_inside(current) {
         return current;
@@ -327,7 +330,9 @@ mod tests {
     use super::*;
 
     /// The Greybox's joins that never close.
-    const JOINS: &[(ZoneId, ZoneId)] = MapId::Greybox.layout().fixed_joins;
+    fn joins() -> &'static [(ZoneId, ZoneId)] {
+        MapId::Greybox.layout().fixed_joins
+    }
 
     /// A Player-sized box with its feet at `(x, y, z)`.
     fn body(x: f32, y: f32, z: f32) -> (Vec3, Vec3) {
@@ -400,38 +405,38 @@ mod tests {
 
     #[test]
     fn the_start_room_alone_is_active_with_every_door_shut() {
-        let active = active_zones(zones::greybox::START_ROOM, JOINS.iter().copied());
+        let active = active_zones(zones::greybox::START_ROOM, joins().iter().copied());
         assert_eq!(active.iter().collect::<Vec<_>>(), vec![zones::greybox::START_ROOM]);
     }
 
     #[test]
     fn open_doors_activate_the_zone_on_the_other_side() {
-        let active = active_zones(zones::greybox::START_ROOM, JOINS.iter().copied().chain([(zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]));
+        let active = active_zones(zones::greybox::START_ROOM, joins().iter().copied().chain([(zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]));
         assert!(active.contains(zones::greybox::WEST_HALL));
         assert!(!active.contains(zones::greybox::BALCONY), "only one join away counts");
     }
 
     #[test]
     fn west_hall_activates_the_balcony_but_not_the_yard() {
-        let active = active_zones(zones::greybox::WEST_HALL, JOINS.iter().copied());
+        let active = active_zones(zones::greybox::WEST_HALL, joins().iter().copied());
         assert!(active.contains(zones::greybox::BALCONY));
         assert!(!active.contains(zones::greybox::YARD));
     }
 
     #[test]
     fn the_balcony_activates_west_hall_and_the_yard() {
-        let active = active_zones(zones::greybox::BALCONY, JOINS.iter().copied());
+        let active = active_zones(zones::greybox::BALCONY, joins().iter().copied());
         assert_eq!(active, ZoneSet::from_iter([zones::greybox::BALCONY, zones::greybox::WEST_HALL, zones::greybox::YARD]));
     }
 
     #[test]
     fn the_drop_counts_both_ways_for_activation() {
-        assert!(active_zones(zones::greybox::YARD, JOINS.iter().copied()).contains(zones::greybox::BALCONY));
+        assert!(active_zones(zones::greybox::YARD, joins().iter().copied()).contains(zones::greybox::BALCONY));
     }
 
     #[test]
     fn a_far_open_door_activates_nothing() {
-        let active = active_zones(zones::greybox::START_ROOM, JOINS.iter().copied().chain([(zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM)]));
+        let active = active_zones(zones::greybox::START_ROOM, joins().iter().copied().chain([(zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM)]));
         assert_eq!(active, ZoneSet::from_iter([zones::greybox::START_ROOM]));
     }
 }

@@ -886,11 +886,11 @@ mod tests {
 
     #[test]
     fn drops_land_only_in_zones_the_player_can_reach() {
-        const JOINS: &[(ZoneId, ZoneId)] = MapId::Greybox.layout().fixed_joins;
-        let start_only = reachable_zones(zones::greybox::START_ROOM, JOINS);
+        let fixed = MapId::Greybox.layout().fixed_joins;
+        let start_only = reachable_zones(zones::greybox::START_ROOM, fixed);
         assert_eq!(start_only.iter().collect::<Vec<_>>(), [zones::greybox::START_ROOM]);
 
-        let joins = [JOINS[0], JOINS[1], (zones::greybox::START_ROOM, zones::greybox::WEST_HALL)];
+        let joins = [fixed[0], fixed[1], (zones::greybox::START_ROOM, zones::greybox::WEST_HALL)];
         let reached = reachable_zones(zones::greybox::START_ROOM, &joins);
         for zone in [zones::greybox::START_ROOM, zones::greybox::WEST_HALL, zones::greybox::BALCONY, zones::greybox::YARD] {
             assert!(reached.contains(zone));

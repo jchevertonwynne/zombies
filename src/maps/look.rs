@@ -64,6 +64,12 @@ pub struct Look {
     pub water: Option<Color>,
 }
 
+/// The Look a Map File names, e.g. `dusk`.
+pub fn preset(name: &str) -> Option<Look> {
+    let presets = [("night", NIGHT), ("dam_night", DAM_NIGHT), ("village_night", VILLAGE_NIGHT), ("dusk", DUSK), ("golden_hour", GOLDEN_HOUR), ("overcast", OVERCAST), ("northern_dusk", NORTHERN_DUSK), ("fogbound", FOGBOUND), ("lamplight", LAMPLIGHT), ("flare_night", FLARE_NIGHT)];
+    presets.into_iter().find(|(known, _)| *known == name).map(|(_, look)| look)
+}
+
 /// The look every Map had before Looks: a dim, cold moon over a near-black night, the lamps full.
 pub const NIGHT: Look = Look {
     sun_colour: Color::srgb(0.7, 0.75, 1.0),

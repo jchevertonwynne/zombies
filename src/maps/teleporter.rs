@@ -86,7 +86,6 @@ impl TeleporterPlacement {
     }
 }
 
-const MAINFRAME_SIZE: Vec3 = Vec3::new(1.4, 2.0, 0.8);
 const HOLDING_SIZE: Vec3 = Vec3::new(4.0, 3.0, 4.0);
 
 /// The Teleporter of `map`, if it has one.

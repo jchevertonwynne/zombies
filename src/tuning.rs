@@ -2025,6 +2025,13 @@ pub const TRAP_RUN_SECS: f32 = 40.0;
 /// After running, how long until the Trap can be bought again.
 pub const TRAP_COOLDOWN_SECS: f32 = 60.0;
 /// A Trap's volume across its doorway: width along the wall, height, depth through the doorway.
+/// How big the machines that stand on a floor are: what they block, and what a Zombie's path
+/// goes round.
+pub const PERK_MACHINE_SIZE: Vec3 = Vec3::new(1.2, 2.2, 0.9);
+pub const PACK_A_PUNCH_SIZE: Vec3 = Vec3::new(1.6, 1.6, 0.9);
+pub const MYSTERY_BOX_SIZE: Vec3 = Vec3::new(1.6, 0.8, 0.9);
+pub const MAINFRAME_SIZE: Vec3 = Vec3::new(1.4, 2.0, 0.8);
+
 pub const TRAP_SIZE: Vec3 = Vec3::new(2.4, 3.0, 2.5);
 /// A Zombie touching a running Trap dies after a random delay up to this.
 pub const TRAP_KILL_DELAY_MAX_SECS: f32 = 1.25;

@@ -164,6 +164,7 @@ pub(super) const REFINERY: Layout = Layout {
     bulb_zones: &[zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE],
     plan: (Vec2::new(-60.0, 0.0), Vec2::new(60.0, 90.0)),
     build,
+    file: None,
 };
 
 /// The one fixed join: the archway from the Pipe Bridge into the Control House (F1).

@@ -387,9 +387,9 @@ fn a_second_pair_of_teleporter_pads_is_refused() {
 #[test]
 fn a_spawn_point_outside_its_zone_is_refused() {
     let mut map = clean();
-    map.spawn_points = vec![SpawnPoint { at: at(-4.0, 0.0), zone: 0 }];
+    map.spawn_points = vec![SpawnPoint { at: at(-4.0, 0.0), zone: 0, kind: Default::default() }];
     spared(&map, Check::SpawnPointOutsideZone);
-    map.spawn_points.push(SpawnPoint { at: at(-4.0, 0.0), zone: 1 });
+    map.spawn_points.push(SpawnPoint { at: at(-4.0, 0.0), zone: 1, kind: Default::default() });
     trips(&map, Check::SpawnPointOutsideZone, Place::SpawnPoint(1));
     map.spawn_points[1].zone = 9;
     trips(&map, Check::SpawnPointOutsideZone, Place::SpawnPoint(1));

@@ -43,6 +43,16 @@ fn bounds(map: &MapFile, report: &mut Report) {
         let ends = [(wall.from, wall.base[0]), (wall.to, wall.base[1])];
         bound(report, Place::Wall(i), ends.map(|([x, z], y)| [x, y, z]), ends.map(|(_, y)| y + wall.height));
     }
+    for block in &map.blocks {
+        let (at, size) = (Vec3::from(block.at), Vec3::from(block.size));
+        bound(report, Place::Map, [(at - size / 2.0).to_array(), (at + size / 2.0).to_array()], []);
+    }
+    if let Some((min, max)) = map.plan {
+        bound(report, Place::Map, [[min[0], 0.0, min[1]], [max[0], 0.0, max[1]]], []);
+    }
+    if let Some(mainframe) = &map.machines.mainframe {
+        bound(report, Place::Map, [mainframe.at.at, mainframe.arrival, mainframe.hounds, mainframe.holding], []);
+    }
     for (i, window) in map.windows.iter().enumerate() {
         bound(report, Place::Window(i), window.riser.iter().flat_map(corners), []);
     }

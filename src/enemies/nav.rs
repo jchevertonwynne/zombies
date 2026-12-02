@@ -141,6 +141,10 @@ pub fn floor_ledge(spatial: &SpatialQuery, from: Vec3, to: Vec3, filter: &Spatia
 /// looked at, so two Maps' Zones may overlap in space.
 pub fn zone_at(map: MapId, point: Vec3) -> Option<ZoneId> {
     let layout = map.layout();
+    // A Map File's floors are Footprints, looked up through its index of them.
+    if let Some(file) = layout.file {
+        return file.geometry.zone_at(point);
+    }
     layout.zone_ids().find(|&zone| layout.has(zone, point))
 }
 
