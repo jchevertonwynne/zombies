@@ -9515,6 +9515,7 @@ dependencies = [
  "bevy_transform_interpolation",
  "bytes",
  "iroh",
+ "libm",
  "pathfinding",
  "postcard",
  "rand",

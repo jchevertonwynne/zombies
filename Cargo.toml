@@ -12,6 +12,8 @@ bevy = { version = "0.20", features = ["serialize"] }
 # avian's own interpolation, named directly only to cut a teleport cleanly (see `Teleport`).
 bevy_transform_interpolation = "0.6"
 iroh = "1"
+# Deterministic sines and cosines, so every machine generates the same path nodes from a Map File.
+libm = "0.2"
 pathfinding = "4"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rand = "0.10.3"
