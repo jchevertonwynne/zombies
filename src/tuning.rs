@@ -1660,7 +1660,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors. The Greybox's prices are in its Map File.
+// Doors. The Greybox's and the Village's prices are in their Map Files.
 /// The Quarry's Doors, dearer the higher the climb: out of the Pump House, up the ramp to the
 /// Rail Yard, into the Crusher Shed, up the steps to the Winding House, through to the Offices,
 /// and out to the Headframe.
@@ -1676,24 +1676,6 @@ pub const DOOR_PRICE_FLOOR_DOCK: u64 = 750;
 pub const DOOR_PRICE_FLOOR_INCLINE: u64 = 1000;
 pub const DOOR_PRICE_INCLINE_CRUSHER: u64 = 1000;
 pub const DOOR_PRICE_INCLINE_OFFICES: u64 = 1250;
-/// The Village's Doors: out of the Inn either way, into the Bakery, along the High Street past
-/// the barricades, and through each building between the street and its lane. The buildings at
-/// the far ends, the Mill with the Power and the Church with Pack-a-Punch, cost most to get into
-/// from the street.
-pub const DOOR_PRICE_INN_MARKET: u64 = 750;
-pub const DOOR_PRICE_INN_BACK_LANE: u64 = 750;
-pub const DOOR_PRICE_MARKET_BAKERY: u64 = 1000;
-pub const DOOR_PRICE_BAKERY_BACK_LANE: u64 = 750;
-pub const DOOR_PRICE_MARKET_WEST_END: u64 = 1000;
-pub const DOOR_PRICE_MARKET_EAST_END: u64 = 1000;
-pub const DOOR_PRICE_WEST_END_SMITHY: u64 = 1000;
-pub const DOOR_PRICE_SMITHY_MILL_LANE: u64 = 1000;
-pub const DOOR_PRICE_WEST_END_MILL: u64 = 1250;
-pub const DOOR_PRICE_MILL_MILL_LANE: u64 = 1000;
-pub const DOOR_PRICE_EAST_END_SCHOOLHOUSE: u64 = 1000;
-pub const DOOR_PRICE_SCHOOLHOUSE_CHURCH_LANE: u64 = 1000;
-pub const DOOR_PRICE_EAST_END_CHURCH: u64 = 1250;
-pub const DOOR_PRICE_CHURCH_CHURCH_LANE: u64 = 1000;
 /// The Dam's Doors: off the Crest Road either way, down into the dark, round the two loops of the
 /// Control Room, and the foot ring along the toe that closes them.
 pub const DOOR_PRICE_CREST_TOWER_HEAD: u64 = 750;

@@ -662,7 +662,9 @@ mod tests {
         for map in MapId::ALL {
             let graph = NavGraph::new(map);
             assert_eq!(graph.edges.len(), map.layout().nav_edges.len());
-            assert!((40..=600).contains(&graph.nodes.len()), "the {} has {} nodes", map.name(), graph.nodes.len());
+            // A graph generated from a Map File is a grid, so denser than a hand-listed one.
+            let most = if map.layout().file.is_some() { 1000 } else { 600 };
+            assert!((40..=most).contains(&graph.nodes.len()), "the {} has {} nodes", map.name(), graph.nodes.len());
             for (i, n) in graph.nodes.iter().enumerate() {
                 assert_eq!(graph.node(n.name), Some(i), "{} is listed twice", n.name);
                 assert!(n.zone.is_none_or(|zone| usize::from(zone.0) < map.layout().zones.len()), "{} is in another Map's Zone", n.name);
@@ -736,17 +738,19 @@ mod tests {
     #[test]
     fn the_villages_lanes_join_up_only_with_the_power() {
         let graph = NavGraph::new(MapId::Village);
-        let named = |name: &str| graph.node(name).unwrap();
+        // Its graph is generated from its Map File, so its nodes are found by where they are.
+        let near = |x: f32| graph.nearest(Vec3::new(x, 0.0, 26.0));
+        let back_lane = near(0.0);
         // Every Door bought, but the Power's gates are not bought: they open with the Power.
         let gates = [(zones::village::BACK_LANE, zones::village::MILL_LANE), (zones::village::BACK_LANE, zones::village::CHURCH_LANE)];
         let gated = |&(a, b): &(ZoneId, ZoneId)| gates.contains(&(a, b)) || gates.contains(&(b, a));
         let bought: Vec<_> = all_doors(MapId::Village).into_iter().filter(|join| !gated(join)).collect();
-        for lane in ["ml_c", "cl_c"] {
+        for (lane, at) in [("Mill Lane", near(-56.0)), ("Church Lane", near(56.0))] {
             // The long way round, down through a building, along the High Street and back up.
-            let around = graph.plan(named("bl_c"), named(lane), NavState::new(&bought, &windows_open)).expect("the long way round");
+            let around = graph.plan(back_lane, at, NavState::new(&bought, &windows_open)).expect("the long way round");
             assert!(around.iter().any(|&i| graph.nodes[i].zone == Some(zones::village::MARKET)), "to {lane} without the Power: {around:?}");
             let gated: Vec<_> = bought.iter().copied().chain(gates).collect();
-            let through = graph.plan(named("bl_c"), named(lane), NavState::new(&gated, &windows_open)).unwrap();
+            let through = graph.plan(back_lane, at, NavState::new(&gated, &windows_open)).unwrap();
             assert!(through.iter().all(|&i| matches!(graph.nodes[i].zone, Some(zones::village::BACK_LANE | zones::village::MILL_LANE | zones::village::CHURCH_LANE))), "to {lane} with the Power: {through:?}");
         }
     }

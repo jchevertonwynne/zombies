@@ -43,7 +43,9 @@ fn whole(map: MapId) -> (MapFile, Vec<String>) {
     let layout = map.layout();
     // A Map that is a file already is checked as it is.
     if let Some(file) = layout.file {
-        return (file.map.clone(), Vec::new());
+        let machines = &file.map.machines;
+        let chalk = machines.wall_weapons.iter().chain(&machines.equipment_walls);
+        return (file.map.clone(), chalk.filter(|chalk| chalk.mount.is_none()).map(|chalk| chalk.kind.clone()).collect());
     }
     let mut file = converted(map);
     file.creator = SHIPPED_CREATOR.into();
