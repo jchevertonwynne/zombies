@@ -3,18 +3,18 @@
 use std::sync::LazyLock;
 
 use super::{Layout, MapId};
-use super::{file, quarry, village, dam, cove, polder, sanatorium, archive, refinery};
+use super::{file, quarry, village, cove, polder, sanatorium, archive, refinery};
 
 /// The Greybox, from `assets/maps/greybox/`.
 static GREYBOX: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("greybox"));
 
-/// The Maps still written in Rust, from the second on.
-const BUILT_IN: [&Layout; 8] = [&quarry::QUARRY, &village::VILLAGE, &dam::DAM, &cove::COVE, &polder::POLDER, &sanatorium::SANATORIUM, &archive::ARCHIVE, &refinery::REFINERY];
+/// The Dam, from `assets/maps/dam/`.
+static DAM: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("dam"));
 
 pub(super) const IDS: [MapId; 9] = [MapId::Greybox, MapId::Quarry, MapId::Village, MapId::Dam, MapId::Cove, MapId::Polder, MapId::Sanatorium, MapId::Archive, MapId::Refinery];
 
 /// The Maps' names, in the same order.
-pub(super) const NAMES: [&str; 9] = ["Greybox", quarry::QUARRY.name, village::VILLAGE.name, dam::DAM.name, cove::COVE.name, polder::POLDER.name, sanatorium::SANATORIUM.name, archive::ARCHIVE.name, refinery::REFINERY.name];
+pub(super) const NAMES: [&str; 9] = ["Greybox", quarry::QUARRY.name, village::VILLAGE.name, "Dam", cove::COVE.name, polder::POLDER.name, sanatorium::SANATORIUM.name, archive::ARCHIVE.name, refinery::REFINERY.name];
 
 /// The number of the first `MapId` of a version of a Map the Map Editor is trying (see
 /// `editor::trial`): they count on from here, above any loaded Map.
@@ -27,9 +27,17 @@ pub(super) fn layout(number: u8) -> &'static Layout {
     if let Some(slot) = number.checked_sub(FIRST_TRIAL) {
         return crate::editor::trial::layout(slot);
     }
-    match usize::from(number).checked_sub(1) {
-        None => *GREYBOX,
-        Some(built_in) => BUILT_IN[built_in],
+    match number {
+        0 => *GREYBOX,
+        1 => &quarry::QUARRY,
+        2 => &village::VILLAGE,
+        3 => *DAM,
+        4 => &cove::COVE,
+        5 => &polder::POLDER,
+        6 => &sanatorium::SANATORIUM,
+        7 => &archive::ARCHIVE,
+        8 => &refinery::REFINERY,
+        _ => unreachable!("there is no Map {number}"),
     }
 }
 

@@ -583,9 +583,30 @@ fn rail(b: &mut Builder, min: Vec2, max: Vec2, y: f32, colour: Color) {
     b.block(Vec3::new(size.x.max(0.2), 1.6, size.y.max(0.2)), Vec3::new(mid.x, y + 0.8, mid.y), colour);
 }
 
-/// A pocket of floor outside the window at `centre` looking `out`, walled in, where Zombies gather.
+/// How far a window's pocket reaches out from its wall, and how wide it is along it.
+const POCKET: f32 = 4.0;
+/// How tall the walls round a pocket are: too tall to jump, so nothing is knocked out of it.
+const POCKET_WALL: f32 = 2.6;
+
+/// A pocket of floor outside the window at `centre` looking `out`, where Zombies gather: solid down
+/// to the ground, with a wall round its three open sides.
 fn pocket(b: &mut Builder, centre: Vec3, out: Vec2) {
-    super::dam::pocket(b, centre, out);
+    let out3 = Vec3::new(out.x, 0.0, out.y);
+    let across = Vec3::new(out.y.abs(), 0.0, out.x.abs());
+    let depth = out3.abs();
+    let floor = centre.y;
+    let middle = centre + out3 * POCKET / 2.0;
+    let thick = 0.2_f32.max(floor);
+    let size = across * POCKET + depth * POCKET + Vec3::Y * thick;
+    b.ground(size, Vec3::new(middle.x, floor - thick / 2.0, middle.z));
+    let wall = 0.3;
+    let rise = Vec3::Y * (floor + POCKET_WALL / 2.0);
+    let far = centre + out3 * (POCKET - wall / 2.0);
+    b.outer(across * POCKET + depth * wall + Vec3::Y * POCKET_WALL, Vec3::new(far.x, 0.0, far.z) + rise);
+    for side in [-1.0, 1.0] {
+        let end = middle + across * side * (POCKET / 2.0 - wall / 2.0);
+        b.outer(across * wall + depth * POCKET + Vec3::Y * POCKET_WALL, Vec3::new(end.x, 0.0, end.z) + rise);
+    }
 }
 
 /// The walls and Doors of the four levels, the roofs and the pockets outside the windows.

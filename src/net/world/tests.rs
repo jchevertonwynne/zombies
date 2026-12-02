@@ -224,6 +224,67 @@ fn a_client_buys_a_door_and_every_machine_sees_it_open() {
     assert_eq!(run.seen(2).bought, 0);
 }
 
+/// A two-Player Run on the Dam as far as a Held Generator, each machine having built it from the
+/// Map File for itself: they number its Doors and path nodes alike, the client buys a Door and a
+/// Generator's Claim, and stands on the plate until the Section is Powered in both games.
+#[test]
+fn a_two_player_run_on_the_dam_claims_and_holds_a_generator() {
+    use crate::enemies::nav::NavGraph;
+    use crate::maps::generator::{GeneratorPlate, GeneratorPlugin, GeneratorState, Generators};
+    use crate::maps::map::{MapId, dam::zones};
+
+    let mut run = Run::on(MapId::Dam, 1, &|app| {
+        app.add_message::<crate::audio::PlayCue>().insert_resource(crate::state::RunType::Coop).add_plugins(GeneratorPlugin);
+        app.world_mut().insert_resource(Generators::for_map(MapId::Dam));
+    });
+    run.give_points(1, 20_000);
+    let built: Vec<(Vec<u16>, usize, usize)> = (0..2)
+        .map(|on| {
+            let world = run.world(on);
+            let mut doors: Vec<u16> = world.query::<(&NetId, &Door)>().iter(world).map(|(id, _)| id.0).collect();
+            doors.sort_unstable();
+            let graph = NavGraph::new(*world.resource::<MapId>());
+            (doors, graph.nodes.len(), graph.edges.len())
+        })
+        .collect();
+    assert_eq!(built[0], built[1], "both games build the file alike");
+    assert_eq!(built[0].0.len(), 14);
+
+    let door = run.find::<Door>(1, |door| door.route() == Some((zones::CREST_ROAD, zones::TOWER_HEAD)));
+    let id = *run.world(1).get::<NetId>(door).unwrap();
+    run.use_buyable(1, door, false);
+    run.step(20);
+    for on in 0..2 {
+        let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+        assert!(run.world(on).get::<Door>(door).unwrap().open, "game {on} still has the Door shut");
+    }
+
+    let plate = run.find::<GeneratorPlate>(1, |plate| plate.0 == 0);
+    let generator = MapId::Dam.layout().generators[0];
+    let before = run.balance(1);
+    run.use_buyable(1, plate, false);
+    run.step(20);
+    assert_eq!(run.balance(1), before - generator.price, "the Host charged the client for the Claim");
+    for on in 0..2 {
+        assert!(matches!(run.world(on).resource::<Generators>().states()[0], GeneratorState::Charging { .. }), "game {on}");
+    }
+
+    // The client stands on the plate for the Charge.
+    let ticks = (crate::maps::generator::ChargeRules::DEFAULT.claim_secs * FIXED_HZ as f32) as u32 + FIXED_HZ * 3;
+    for _ in 0..ticks {
+        for on in 0..2 {
+            let player = run.player(on, 1);
+            let at = generator.at + Vec3::Y * crate::enemies::target::half_height_above_feet(None);
+            run.world(on).get_mut::<Transform>(player).unwrap().translation = at;
+            run.world(on).entity_mut(player).insert(avian3d::prelude::Position(at));
+        }
+        run.step(1);
+    }
+    for on in 0..2 {
+        assert_eq!(run.world(on).resource::<Generators>().states()[0], GeneratorState::Held, "game {on}");
+    }
+}
+
 /// A two-Player Run on the Greybox as far as the Power, each machine having built it from the Map
 /// File for itself: they number its Doors, windows and path nodes alike, the client buys its way
 /// from the Start Room round to the Power Room, its Planks are torn for both, it throws the Power

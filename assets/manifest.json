@@ -3374,6 +3374,13 @@
       "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
       "licence": "made in this repo",
       "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/dam",
+      "name": "The Dam's Map File",
+      "source": "made in this repo: converted from the Dam's former Rust Map data (#554)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
     }
   ]
 }
