@@ -54,6 +54,8 @@ pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
         QUARRY
     } else if of("Village") {
         VILLAGE
+    } else if of("Dam") {
+        DAM
     } else {
         &[]
     }

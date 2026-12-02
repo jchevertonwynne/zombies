@@ -279,6 +279,11 @@ impl Scene {
         if let Some(mainframe) = &machines.mainframe {
             self.standing(Vec3::from(mainframe.at.at), MAINFRAME_SIZE, mainframe.at.yaw);
         }
+        // A Generator's console, behind its plate.
+        for placed in &machines.generators {
+            let (foot, size) = crate::maps::map::file::contested::console(placed);
+            self.standing(foot, size, 0.0);
+        }
     }
 
     /// The scene of `map`, whose geometry is `geometry`, and the Props that couldn't be put in it.
