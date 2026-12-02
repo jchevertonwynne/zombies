@@ -12,7 +12,7 @@
 //! shows, so a client and a late joiner see what the Host does. The idle flicker's timing is local
 //! (its phase isn't synced) and is no gameplay fact.
 
-use crate::maps::map::{MapId, zones};
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::maps::quarantine::Stage;
@@ -114,7 +114,7 @@ impl LampFlicker {
             zone,
             at,
             stutters: (hash >> 8).is_multiple_of(3),
-            bursts: hash.is_multiple_of(6) && !(map == MapId::Sanatorium && zone == zones::sanatorium::OPERATING_THEATRE),
+            bursts: hash.is_multiple_of(6) && !map.layout().dressing.steady_lamps.contains(&zone),
             dormant: DORMANT_LEVEL,
             burst: Burst::Waiting { until: 0.0 },
             powered: None,

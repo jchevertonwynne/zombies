@@ -25,7 +25,6 @@
 //! the parts are drawn from code when they are not, so headless runs need no asset files. With no sprites on disk the cards are left
 //! out and the rest still builds.
 
-use crate::maps::map::zones;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -590,9 +589,9 @@ fn pipe_mesh(radius: f32, length: f32, tile: f32) -> Mesh {
     mesh.with_generated_tangents().expect("a cylinder has everything tangents need")
 }
 
-/// Whether a Blaze in `zone` of `map` is the Furnace's, which burns under the Column Platform's grating.
+/// Whether a Blaze in `zone` of `map` burns under a grating (the Furnace's, under the Column Platform).
 fn under_the_grating(map: MapId, zone: ZoneId) -> bool {
-    map == MapId::Refinery && zone == zones::refinery::COLUMN_YARD
+    map.layout().dressing.grated_fires.contains(&zone)
 }
 
 /// A line's Blazes (each with its bed, kerb, glow quad, nozzles and light) and its feed pipe.

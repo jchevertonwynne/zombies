@@ -1,4 +1,4 @@
-//! The Refinery's machines and Buyables, as its data.
+//! The Refinery's machines, Buyables and dressing, as its data.
 
 use bevy::prelude::*;
 
@@ -7,6 +7,11 @@ use crate::maps::map::Machines;
 use crate::maps::map::STOREY;
 use crate::maps::trap::TrapSpot;
 use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
+
+use crate::maps::map::{Dressing, MaterialSet, Palette, paints, wears, PropKind, Layout, BARREL_01, BARREL_03, CAGE_LADDER, COMPRESSOR, JERRYCAN, JERSEY_BARRIER, LOADING_ARM, METAL_RACK, OFFICE_DESK, PIPE_MANIFOLD, PIPE_RUN, PUMP_SET, TANKER, TRANSFORMER, UTILITY_BOX, WELDING_CART};
+use crate::maps::map::textures::Material;
+use crate::maps::map::decals::DecalFamily;
+use crate::maps::zone::ZoneId;
 
 use super::zones;
 
@@ -51,4 +56,74 @@ pub(super) const MACHINES: Machines = Machines {
     traps: TRAPS,
     equipment_walls: EQUIPMENT_WALLS,
     teleporter: None,
+};
+
+/// Each Zone's paints: floor, walls, trim and lamp light.
+const PALETTES: &[(ZoneId, Palette)] = &[
+    // The Refinery, at night under sodium and flare light: dark ground, assorted steel and paint, hazard trim, a cold control house.
+    (zones::GATEHOUSE, paints((0.11, 0.08, 0.17), (0.13, 0.31, 0.25), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::TANKER_DOCK, paints((0.17, 0.12, 0.15), (0.13, 0.12, 0.18), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::FITTING_SHOP, paints((0.08, 0.14, 0.06), (0.37, 0.41, 0.33), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55))),
+    (zones::TANK_FARM, paints((0.12, 0.22, 0.23), (0.16, 0.17, 0.19), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::RACK_ROAD, paints((0.15, 0.06, 0.15), (0.49, 0.45, 0.38), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::COMPRESSOR_HOUSE, paints((0.1, 0.12, 0.08), (0.41, 0.31, 0.41), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55))),
+    (zones::FLARE_YARD, paints((0.16, 0.22, 0.13), (0.47, 0.3, 0.31), (0.85, 0.5, 0.1), (1.0, 0.58, 0.25))),
+    (zones::COLUMN_YARD, paints((0.19, 0.05, 0.16), (0.28, 0.11, 0.23), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::SUBSTATION, paints((0.06, 0.1, 0.18), (0.38, 0.37, 0.22), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28))),
+    (zones::RACK_WALK, paints((0.24, 0.1, 0.17), (0.22, 0.32, 0.26), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4))),
+    (zones::TANK_WALK, paints((0.18, 0.23, 0.09), (0.11, 0.24, 0.27), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4))),
+    (zones::PIPE_BRIDGE, paints((0.23, 0.11, 0.21), (0.19, 0.19, 0.4), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4))),
+    (zones::CONTROL_HOUSE, paints((0.23, 0.09, 0.12), (0.43, 0.43, 0.27), (0.85, 0.5, 0.1), (0.85, 0.95, 1.0))),
+    (zones::COLUMN_PLATFORM, paints((0.11, 0.1, 0.23), (0.35, 0.2, 0.39), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4))),
+    (zones::TOWER_DECK, paints((0.22, 0.1, 0.09), (0.22, 0.38, 0.44), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4))),
+];
+
+/// Each Zone's floor and wall materials, decals and Prop variants.
+const MATERIALS: &[(ZoneId, MaterialSet)] = {
+    use DecalFamily::*;
+    use Material::*;
+    &[
+        // The Refinery (#510 §1): the blast wall is one rebar concrete all round, so the nine yards and sheds checkerboard across their Doors
+        // by their floors (Concrete over Dirt over Concrete...) and the sheds by their walls (steel). The catwalk web is all steel, so there
+        // joined Zones differ by material, not family. Oil on the yards' and Compressor House's floors, damp in the Tank Farm, soot where the
+        // flare and the furnace burn.
+        (zones::GATEHOUSE, wears(AsphaltFloor, RebarReinforcedConcrete, Some(OilStains), &[(PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Machine, &[UTILITY_BOX]), (PropKind::Barrel, &[BARREL_03, BARREL_01])])),
+        (zones::TANKER_DOCK, wears(TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[(PropKind::Vehicle, &[TANKER]), (PropKind::Machine, &[LOADING_ARM]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Crate, &[JERRYCAN])])),
+        (zones::FITTING_SHOP, wears(ConcreteFloor02, CorrugatedIron03, Some(OilStains), &[(PropKind::Machine, &[WELDING_CART, COMPRESSOR]), (PropKind::Shelf, &[METAL_RACK]), (PropKind::Table, &[OFFICE_DESK]), (PropKind::Crate, &[JERRYCAN])])),
+        (zones::TANK_FARM, wears(CrackedConcrete, RebarReinforcedConcrete, Some(Leaks), &[(PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Ladder, &[CAGE_LADDER]), (PropKind::Machine, &[UTILITY_BOX])])),
+        (zones::RACK_ROAD, wears(TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[(PropKind::Pipe, &[PIPE_MANIFOLD, PIPE_RUN]), (PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Machine, &[UTILITY_BOX])])),
+        (zones::COMPRESSOR_HOUSE, wears(MetalPlate, RustyCorrugatedIron, Some(OilStains), &[(PropKind::Machine, &[PUMP_SET]), (PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Shelf, &[METAL_RACK])])),
+        (zones::FLARE_YARD, wears(BurnedGround01, RebarReinforcedConcrete, Some(Soot), &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Pipe, &[PIPE_MANIFOLD])])),
+        (zones::COLUMN_YARD, wears(WornConcreteFloor, RebarReinforcedConcrete, Some(Soot), &[(PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Machine, &[UTILITY_BOX, COMPRESSOR]), (PropKind::Barrel, &[BARREL_03, BARREL_01])])),
+        (zones::SUBSTATION, wears(GravelGround01, RebarReinforcedConcrete, None, &[(PropKind::Machine, &[TRANSFORMER, UTILITY_BOX])])),
+        (zones::RACK_WALK, wears(MetalPlate, RustyMetal04, None, &[])),
+        (zones::TANK_WALK, wears(MetalGrateRusty, RustyMetal02, None, &[])),
+        (zones::PIPE_BRIDGE, wears(MetalGrateRusty, GreenMetalRust, None, &[])),
+        (zones::COLUMN_PLATFORM, wears(MetalGrateRusty, RustyMetal04, None, &[(PropKind::Machine, &[UTILITY_BOX])])),
+        (zones::TOWER_DECK, wears(MetalPlate, BlueMetalPlate, None, &[])),
+        (zones::CONTROL_HOUSE, wears(PaintedConcrete, ContainerSide, None, &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Machine, &[UTILITY_BOX])])),
+    ]
+};
+
+/// The Flare Line's and the Furnace Line's Blazes (`BLAZE_RECTS` in `refinery.rs`) and the heater's body (x 8..16, z 70..82).
+const SOOT: &[(Vec2, Vec2)] = &[(Vec2::new(-34.0, 85.0), Vec2::new(-30.0, 90.0)), (Vec2::new(3.0, 74.0), Vec2::new(8.0, 78.0)), (Vec2::new(8.0, 70.0), Vec2::new(16.0, 82.0))];
+
+/// The sky: the flare stack, its flame and plume, and the plant past the wall.
+fn scenery(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, _: &'static Layout, assets: Option<&AssetServer>) {
+    let sprites = super::sky::load_sprites(assets);
+    super::sky::spawn(commands, meshes, materials, sprites);
+}
+
+pub(super) const DRESSING: Dressing = Dressing {
+    palettes: PALETTES,
+    materials: MATERIALS,
+    // The sheds' walls and roofs are 3.6 m, not a storey: their roofs sit under the Pipe Bridge's deck.
+    ground_roof: Some(super::FIRE_WALL),
+    // The plant is dressed by hand (`refinery::plant`).
+    hand_dressed: super::plant::dressed,
+    soot: SOOT,
+    // The Furnace burns under the Column Platform's grating.
+    grated_fires: &[zones::COLUMN_YARD],
+    scenery: Some(scenery),
+    ..Dressing::PLAIN
 };

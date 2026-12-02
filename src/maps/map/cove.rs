@@ -77,6 +77,7 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 pub(super) const COVE: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
+    dressing: setup::DRESSING,
     // Along the Strand, on the dry sand above the surf, in a row facing Quick Revive.
     seats: [at(-5.5, SHORE, -5.0), at(-2.5, SHORE, -5.0), at(0.5, SHORE, -5.0), at(3.5, SHORE, -5.0)],
     wall_weapons: &WALL_WEAPONS,

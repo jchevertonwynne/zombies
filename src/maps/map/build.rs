@@ -333,8 +333,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     pub fn ceiling(&mut self, zone: ZoneId, holes: &[Sunken]) {
         const THICKNESS: f32 = 0.2;
         let (lo, hi) = self.map.layout().volume(zone);
-        // The Refinery's sheds' roofs sit at their walls' height, under the Pipe Bridge's deck.
-        let top = if self.map == MapId::Refinery && self.map.layout().floor(zone) == 0.0 { super::refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
+        let top = self.map.layout().wall_top(self.map.layout().floor(zone), hi.y);
         let material = materials(self.map, Some(zone)).map(|set| set.wall);
         // Open over water and stairwells a storey deep or more, which the roof leaves to the sky.
         let cut: Vec<_> = holes.iter().filter(|hole| hole.zone == zone && hole.depth >= 1.5 && reaches_down(self.map, zone, hole)).map(|hole| (hole.min, hole.max)).collect();
@@ -350,8 +349,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let (min, max, height, floor) = (raised.min, raised.max, raised.height, self.map.layout().floor(raised.zone));
         let size = Vec3::new(max.x - min.x, height - floor, max.y - min.y);
         let middle = (min + max) / 2.0;
-        // The Archive's Causeway is a stone path over its Cellar's brick bed.
-        let material = materials(self.map, Some(raised.zone)).map(|set| if self.map == MapId::Archive && raised.zone == zones::archive::FLOODED_CELLAR { Material::MonasteryStoneFloor } else { set.floor });
+        let own = self.map.layout().dressing.raised_materials.iter().find(|(zone, _)| *zone == raised.zone).map(|&(_, material)| material);
+        let material = materials(self.map, Some(raised.zone)).map(|set| own.unwrap_or(set.floor));
         self.block_in(size, Vec3::new(middle.x, (floor + height) / 2.0, middle.y), raised.colour, material);
         self.edging(min, max, height, palette(self.map, Some(raised.zone)).trim);
     }
@@ -744,8 +743,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             }
             PropKind::Tree => {
                 piece(self, size, 0.0, Vec2::ZERO, BARK, mat);
-                // The Sanatorium's trees are dead: bare branches, no crown.
-                if self.map == MapId::Sanatorium {
+                // A dead tree: bare branches, no crown.
+                if self.map.layout().dressing.bare_trees {
                     for (k, up) in [0.6_f32, 0.75, 0.9].into_iter().enumerate() {
                         let tilt = Quat::from_rotation_y(k as f32 * 2.1 + nth as f32 * 0.5) * Quat::from_rotation_z(0.9);
                         let len = 1.9 - k as f32 * 0.35;
@@ -1050,15 +1049,15 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     fn window_frame(&mut self, mid: Vec3, along_x: bool, zone: Option<ZoneId>) {
         let opening = WINDOW_HEIGHT - WINDOW_SILL_HEIGHT;
         let centre = mid + Vec3::Y * (WINDOW_SILL_HEIGHT + opening / 2.0);
-        // The Archive's frames are iron (`rusty_metal_02`, painted dark); its Flooded Cellar's windows are the culvert grates, with iron bars
-        // behind their boards too (#541).
-        let archive = self.map == MapId::Archive;
-        let (cover, trim) = if archive { (Material::RustyMetal02, WINDOW_IRON) } else { (Material::WeatheredPlanks, palette(self.map, zone).trim) };
+        // Iron frames are `rusty_metal_02`, painted dark; a grated window has iron bars behind its boards too (#541).
+        let dressing = &self.map.layout().dressing;
+        let iron = dressing.iron_windows;
+        let (cover, trim) = if iron { (Material::RustyMetal02, WINDOW_IRON) } else { (Material::WeatheredPlanks, palette(self.map, zone).trim) };
         for piece in door_look::window_frame(WINDOW_WIDTH, opening, WALL_THICKNESS) {
             let id = self.veneer(&piece, centre, along_x, cover, Some(trim), true);
             self.commands.entity(id).insert(InRun);
         }
-        if archive && zone == Some(zones::archive::FLOODED_CELLAR) {
+        if iron && zone.is_some_and(|zone| dressing.grated_windows.contains(&zone)) {
             for piece in door_look::grate_bars(WINDOW_WIDTH, opening) {
                 let id = self.veneer(&piece, centre, along_x, cover, Some(trim), true);
                 self.commands.entity(id).insert(InRun);

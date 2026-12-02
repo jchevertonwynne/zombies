@@ -107,6 +107,7 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 pub(super) const SANATORIUM: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
+    dressing: setup::DRESSING,
     // In a row across the Hall, between its front doors and Quick Revive.
     seats: [at(-4.5, GROUND, 8.0), at(-1.5, GROUND, 8.0), at(1.5, GROUND, 8.0), at(4.5, GROUND, 8.0)],
     wall_weapons: &WALL_WEAPONS,

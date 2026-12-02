@@ -88,6 +88,7 @@ const fn v(x: f32, z: f32) -> Vec2 {
 pub(super) const ARCHIVE: Layout = Layout {
     zones: zones::ZONES,
     machines: setup::MACHINES,
+    dressing: setup::DRESSING,
     // In a row across the Catalogue Hall, between the south wall's chalk and the card catalogues.
     seats: [at(-4.5, READING, 3.5), at(-1.5, READING, 3.5), at(1.5, READING, 3.5), at(4.5, READING, 3.5)],
     wall_weapons: &WALL_WEAPONS,

@@ -175,8 +175,95 @@ pub struct Machines {
     pub teleporter: Option<&'static TeleporterPlacement>,
 }
 
+/// How a Map is dressed: what each of its Zones wears, and the touches that are its own. A Map
+/// takes `Dressing::PLAIN` for every touch it doesn't ask for.
+#[derive(Clone, Copy)]
+pub struct Dressing {
+    /// Each Zone's paints.
+    pub palettes: &'static [(ZoneId, Palette)],
+    /// Each Zone's materials.
+    pub materials: &'static [(ZoneId, MaterialSet)],
+    /// Where the walls and roofs of the indoor Zones on the ground floor stop, if not at a storey.
+    pub ground_roof: Option<f32>,
+    /// The Zones whose Raised Floors are of their own material, not the Zone's floor's.
+    pub raised_materials: &'static [(ZoneId, textures::Material)],
+    /// Trees are dead: bare branches, no crown.
+    pub bare_trees: bool,
+    /// Window frames are iron, painted dark, not weathered boards in the Zone's trim.
+    pub iron_windows: bool,
+    /// The Zones whose windows are culvert grates, with iron bars behind their boards (iron frames only).
+    pub grated_windows: &'static [ZoneId],
+    /// How a Door that is a gate (one that Pieces open too) looks.
+    pub gate_doors: door_look::DoorLook,
+    /// What dresses a Prop without being one (see `garnish`).
+    pub garnish: fn(&Prop) -> Vec<garnish::Garnished>,
+    /// Whether a Prop is dressed by the Map's own `scenery`, so only its collider is built from it.
+    pub hand_dressed: fn(&Prop) -> bool,
+    /// Where no loose page may lie on the floor at a height.
+    pub page_keep_out: fn(f32) -> Vec<(Vec2, Vec2)>,
+    /// The rects (x, z) of the fires that soot the walls near them.
+    pub soot: &'static [(Vec2, Vec2)],
+    /// The Zones whose Blazes burn under a grating.
+    pub grated_fires: &'static [ZoneId],
+    /// The Zones whose lamps never give the flicker's bursts.
+    pub steady_lamps: &'static [ZoneId],
+    /// The Zones whose pendants hang lower than just under the ceiling: how far under it.
+    pub pendant_drops: &'static [(ZoneId, f32)],
+    /// Whether the indoor light probes reach down into the stairwells below their Zones' floors.
+    pub probes_reach_stairwells: bool,
+    /// A light probe beside the indoor Zones' own.
+    pub extra_probe: Option<fn() -> ProbeSpec>,
+    /// What the Map builds that is only its own: drawn, and nothing of it on the wire.
+    pub scenery: Option<Scenery>,
+}
+
+/// Builds a Map's own scenery. The last argument is `None` where sprites can't be loaded (headless).
+pub type Scenery = fn(&mut Commands, &mut Assets<Mesh>, &mut Assets<StandardMaterial>, &'static Layout, Option<&AssetServer>);
+
+impl Dressing {
+    /// No touches of its own, and no Zones yet.
+    pub const PLAIN: Dressing = Dressing {
+        palettes: &[],
+        materials: &[],
+        ground_roof: None,
+        raised_materials: &[],
+        bare_trees: false,
+        iron_windows: false,
+        grated_windows: &[],
+        gate_doors: door_look::DoorLook::Boarded,
+        garnish: |_| Vec::new(),
+        hand_dressed: |_| false,
+        page_keep_out: |_| Vec::new(),
+        soot: &[],
+        grated_fires: &[],
+        steady_lamps: &[],
+        pendant_drops: &[],
+        probes_reach_stairwells: false,
+        extra_probe: None,
+        scenery: None,
+    };
+
+    /// The Zone's paints. Every Zone of a Map has them.
+    fn palette(&self, zone: ZoneId) -> Palette {
+        match self.palettes.iter().find(|(at, _)| *at == zone) {
+            Some(&(_, palette)) => palette,
+            None => unreachable!("Zone {} has no paints", zone.0),
+        }
+    }
+
+    /// The Zone's materials. Every Zone of a Map has them.
+    fn material_set(&self, zone: ZoneId) -> MaterialSet {
+        match self.materials.iter().find(|(at, _)| *at == zone) {
+            Some(&(_, set)) => set,
+            None => unreachable!("Zone {} has no materials", zone.0),
+        }
+    }
+}
+
 /// What one Map is made of: everything placed in it that the rest of the game reads, as data.
 pub struct Layout {
+    /// What its Zones wear, and the touches that are its own.
+    pub dressing: Dressing,
     /// The machines and Buyables.
     pub machines: Machines,
     /// The Map's Zones. A `ZoneId` is a Zone's place in this list, and the first is where every Run
@@ -354,6 +441,15 @@ impl Layout {
     /// Whether `feet` is in the Teleporter's holding space, if the Map has a Teleporter.
     pub fn in_holding_space(&self, feet: Vec3) -> bool {
         self.machines.teleporter.is_some_and(|teleporter| teleporter.in_holding_space(feet))
+    }
+
+    /// The top of the walls (and the roof) of an indoor Zone on `floor` whose volume tops out at
+    /// `high`: the storey it reaches, unless the Map says its ground floor's stop elsewhere.
+    pub fn wall_top(&self, floor: f32, high: f32) -> f32 {
+        match self.dressing.ground_roof {
+            Some(roof) if floor == 0.0 => roof,
+            _ => (high / STOREY).ceil() * STOREY,
+        }
     }
 
     /// Where the Player in Seat `seat` starts.
@@ -682,300 +778,16 @@ const FABRIC_BOX: PropVariant = boxed(textures::Material::FabricPattern07);
 const PIANO_BOX: PropVariant = boxed(textures::Material::BlackPaintedPlanks);
 const PLATE_BOX: PropVariant = boxed(textures::Material::MetalPlate02);
 
-/// Workbenches, racks and counters are steel in the Workshop.
-const WORKSHOP_PROPS: &[(PropKind, &[PropVariant])] = &[
-    (PropKind::Table, &[boxed(textures::Material::RustyMetal02)]),
-    (PropKind::Shelf, &[METAL_RACK]),
-    (PropKind::Counter, &[boxed(textures::Material::RustyMetal02)]),
-];
-
-/// The Prop variants a Zone's set names beyond its default look: which Poly Haven Barrels, Tables,
-/// Counters and Shelves its Props wear, `nth` picking between them. Each is one that fits some Prop
-/// of its kind in the Zone (tested); the rest stay textured boxes.
-fn zone_props(map: MapId, zone: ZoneId) -> &'static [(PropKind, &'static [PropVariant])] {
-    match (map, zone) {
-        // The house.
-        (MapId::Greybox, zones::greybox::START_ROOM) => &[(PropKind::Counter, &[DRAWER])],
-        (MapId::Greybox, zones::greybox::WEST_HALL) => &[(PropKind::Table, &[PAINTED_TABLE]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
-        (MapId::Greybox, zones::greybox::DINING_ROOM) => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
-        (MapId::Greybox, zones::greybox::YARD) => &[(PropKind::Barrel, &[WINE_BARREL])],
-        (MapId::Greybox, zones::greybox::POWER_ROOM) => &[(PropKind::Barrel, &[BARREL_03])],
-        (MapId::Greybox, zones::greybox::STOREROOM) => &[(PropKind::Shelf, &[CABINET, METAL_RACK])],
-        (MapId::Greybox, zones::greybox::GENERATOR_ROOM) => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        // The Dam.
-        (MapId::Dam, zones::dam::CONTROL_ROOM) => &[(PropKind::Counter, &[DRAWER]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
-        (MapId::Dam, zones::dam::SWITCHGEAR_ROOM) => &[(PropKind::Shelf, &[METAL_RACK, CABINET])],
-        (MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE) => &[(PropKind::Shelf, &[BOOKSHELF])],
-        // The Quarry.
-        (MapId::Quarry, zones::quarry::QUARRY_FLOOR) | (MapId::Quarry, zones::quarry::INCLINE) => &[(PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        (MapId::Quarry, zones::quarry::CRUSHER_SHED) => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
-        // The Village.
-        (MapId::Village, zones::village::INN) => &[(PropKind::Counter, &[DRAWER])],
-        (MapId::Village, zones::village::BAKERY) => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
-        (MapId::Village, zones::village::SCHOOLHOUSE) => &[(PropKind::Table, &[WOODEN_TABLE])],
-        (MapId::Village, zones::village::WEST_END) | (MapId::Village, zones::village::EAST_END) => &[(PropKind::Barrel, &[BARREL_01, WINE_BARREL])],
-        (MapId::Village, zones::village::BACK_LANE) | (MapId::Village, zones::village::CHURCH_LANE) => &[(PropKind::Barrel, &[WINE_BARREL])],
-        // The Cove and the Polder.
-        (MapId::Cove, zones::cove::FISH_MARKET) | (MapId::Polder, zones::polder::TOWN_SQUARE) => &[(PropKind::Counter, &[DRAWER])],
-        (MapId::Cove, zones::cove::TAVERNA) | (MapId::Cove, zones::cove::KEEPERS_COTTAGE) => &[(PropKind::Table, &[WOODEN_TABLE])],
-        (MapId::Polder, zones::polder::LOCK_YARD) => &[(PropKind::Barrel, &[WINE_BARREL])],
-        // The Sanatorium (#505 §7): what each Zone's Props wear. The kinds it doesn't name stay planks,
-        // steel or stone boxes. nth picks between variants, the one whose unit fits the Prop size first.
-        (MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL) => &[(PropKind::Counter, &[DRAWER]), (PropKind::Trolley, &[WHEELCHAIR])],
-        (MapId::Sanatorium, zones::sanatorium::FORECOURT) => &[(PropKind::Pillar, &[STONE_BOX]), (PropKind::Machine, &[AMBULANCE])],
-        (MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR) | (MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR) => &[(PropKind::Trolley, &[WHEELCHAIR, DRESSING_TROLLEY]), (PropKind::Sign, &[WET_FLOOR_SIGN])],
-        (MapId::Sanatorium, zones::sanatorium::GARDEN_COURT) => &[(PropKind::Pillar, &[PLANK_BOX])],
-        (MapId::Sanatorium, zones::sanatorium::REFECTORY) => &[(PropKind::Table, &[PAINTED_TABLE])],
-        (MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE) => &[
-            (PropKind::Machine, &[BOILER_BOX]),
-            (PropKind::Rubble, &[COAL_BOX]),
-            (PropKind::Barrel, &[BARREL_03, BARREL_01]),
-            (PropKind::Trolley, &[TOOL_CART]),
-        ],
-        (MapId::Sanatorium, zones::sanatorium::MORTUARY) => &[(PropKind::Bed, &[MORTUARY_SLAB]), (PropKind::Locker, &[DRAWER_CABINET, LOCKER_BANK])],
-        (MapId::Sanatorium, zones::sanatorium::LONG_WARD) | (MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD) | (MapId::Sanatorium, zones::sanatorium::SUN_ROOF) => &[(PropKind::Bed, &[OLD_BED]), (PropKind::Shelf, &[FABRIC_BOX])],
-        (MapId::Sanatorium, zones::sanatorium::DAY_ROOM) => &[
-            (PropKind::Bed, &[DAY_BED]),
-            (PropKind::Bench, &[FABRIC_BOX]),
-            (PropKind::Counter, &[PIANO_BOX]),
-        ],
-        (MapId::Sanatorium, zones::sanatorium::BATH_HALL) => &[(PropKind::Tub, &[BATH_TUB])],
-        (MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM) => &[(PropKind::Machine, &[PLATE_BOX]), (PropKind::Bed, &[GURNEY])],
-        (MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD) => &[(PropKind::Bed, &[COT]), (PropKind::Bench, &[ROCKING_HORSE])],
-        (MapId::Sanatorium, zones::sanatorium::UPPER_LANDING) => &[(PropKind::Shelf, &[STEEL_SHELVES]), (PropKind::Trolley, &[WHEELCHAIR])],
-        (MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE) => &[(PropKind::Trolley, &[DRESSING_TROLLEY])],
-        // The Archive's reading level (#540 section 9): what each Zone's Props wear. The Catalogue Hall's trolleys are book trolleys (#541);
-        // a plinth (a Pillar) carries a bust (`garnish`).
-        (MapId::Archive, zones::archive::CATALOGUE_HALL) => &[
-            (PropKind::Catalogue, &[CARD_CATALOGUE]),
-            (PropKind::Shelf, &[GRANDFATHER_CLOCK]),
-            (PropKind::Trolley, &[BOOK_TROLLEY]),
-            (PropKind::Pillar, &[PANEL_BOX]),
-        ],
-        (MapId::Archive, zones::archive::READING_ROOM) => &[
-            (PropKind::Table, &[DINING_TABLE, ISSUE_DESK]),
-            (PropKind::Pillar, &[PANEL_BOX]),
-            (PropKind::Case, &[DISPLAY_CASE]),
-            (PropKind::Shelf, &[GRANDFATHER_CLOCK]),
-            (PropKind::Ladder, &[WOODEN_LADDER]),
-        ],
-        (MapId::Archive, zones::archive::MAP_ROOM) => &[
-            (PropKind::Counter, &[DRAWER]),
-            (PropKind::Globe, &[GLOBE]),
-            (PropKind::Table, &[LECTERN]),
-            (PropKind::Shelf, &[GOTHIC_CABINET, BOOKSHELF]),
-        ],
-        (MapId::Archive, zones::archive::LECTURE_THEATRE) => &[
-            (PropKind::Bench, &[THEATRE_TIERS]),
-            (PropKind::Table, &[LECTERN, PROJECTOR]),
-            (PropKind::Sign, &[CHALKBOARD]),
-        ],
-        // The stacks level and the cellar (#541 section 9). A ring hall's ladder stands against a fixed stack, its trolley and its book pile (a
-        // Crate) on a wall; the Bindery's presses and guillotine are Machines, its work benches the small table laid once and its drying rack a
-        // metal rack; the cellar's piers are castle brick and the Undercroft's columns medieval blocks (the Zone's wall, named so the Pillar
-        // keeps them); the deed boxes are Crates (a rack laid twice, a stack once); the Pump Room's engines are Machines.
-        (MapId::Archive, zones::archive::OLD_STACKS) | (MapId::Archive, zones::archive::FOLIO_STACKS) | (MapId::Archive, zones::archive::PERIODICAL_STACKS) | (MapId::Archive, zones::archive::NEW_STACKS) => &[
-            (PropKind::Ladder, &[WOODEN_LADDER]),
-            (PropKind::Trolley, &[BOOK_TROLLEY]),
-            (PropKind::Crate, &[BOOK_PILE]),
-        ],
-        (MapId::Archive, zones::archive::BINDERY) => &[(PropKind::Machine, &[BOOK_PRESS, GUILLOTINE]), (PropKind::Bench, &[WOODEN_TABLE]), (PropKind::Shelf, &[METAL_RACK])],
-        (MapId::Archive, zones::archive::WELL_STAIR) => &[(PropKind::Crate, &[BOOK_PILE])],
-        (MapId::Archive, zones::archive::FLOODED_CELLAR) => &[(PropKind::Pillar, &[BRICK_PIER]), (PropKind::Barrel, &[BUCKET])],
-        (MapId::Archive, zones::archive::UNDERCROFT) => &[(PropKind::Pillar, &[BLOCK_COLUMN]), (PropKind::Crate, &[DEED_BOXES])],
-        (MapId::Archive, zones::archive::STRONG_ROOM) => &[(PropKind::Safe, &[SAFE]), (PropKind::Crate, &[DEED_BOXES]), (PropKind::Case, &[DISPLAY_CASE])],
-        (MapId::Archive, zones::archive::PUMP_ROOM) => &[(PropKind::Machine, &[PUMP_ENGINE]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
-        // The Refinery's (#574, #510 section 8). Jersey barriers are Sandbags, drums Barrels, jerrycans Crates, racks Shelves, desks Tables; a Machine
-        // is whichever of its Zone's units fits it (the sizes tell the welding cart from the compressor, the transformers from the cabinets);
-        // the tanks, the column and the sleepers are the plant's own look (`refinery::plant`), not these.
-        (MapId::Refinery, zones::refinery::GATEHOUSE) => &[(PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Machine, &[UTILITY_BOX]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        (MapId::Refinery, zones::refinery::TANKER_DOCK) => &[(PropKind::Vehicle, &[TANKER]), (PropKind::Machine, &[LOADING_ARM]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Crate, &[JERRYCAN])],
-        (MapId::Refinery, zones::refinery::FITTING_SHOP) => &[(PropKind::Machine, &[WELDING_CART, COMPRESSOR]), (PropKind::Shelf, &[METAL_RACK]), (PropKind::Table, &[OFFICE_DESK]), (PropKind::Crate, &[JERRYCAN])],
-        (MapId::Refinery, zones::refinery::TANK_FARM) => &[(PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Ladder, &[CAGE_LADDER]), (PropKind::Machine, &[UTILITY_BOX])],
-        (MapId::Refinery, zones::refinery::RACK_ROAD) => &[(PropKind::Pipe, &[PIPE_MANIFOLD, PIPE_RUN]), (PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Machine, &[UTILITY_BOX])],
-        (MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE) => &[(PropKind::Machine, &[PUMP_SET]), (PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Shelf, &[METAL_RACK])],
-        (MapId::Refinery, zones::refinery::FLARE_YARD) => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Pipe, &[PIPE_MANIFOLD])],
-        (MapId::Refinery, zones::refinery::COLUMN_YARD) => &[(PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Machine, &[UTILITY_BOX, COMPRESSOR]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        (MapId::Refinery, zones::refinery::SUBSTATION) => &[(PropKind::Machine, &[TRANSFORMER, UTILITY_BOX])],
-        (MapId::Refinery, zones::refinery::CONTROL_HOUSE) => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Machine, &[UTILITY_BOX])],
-        (MapId::Refinery, zones::refinery::COLUMN_PLATFORM) => &[(PropKind::Machine, &[UTILITY_BOX])],
-        _ => &[],
-    }
+/// The material set of a Zone, or `None` for the outside, which has none: neighbouring Zones
+/// differ by family (plaster, tile, brick, tin, stone) more than by colour.
+pub fn materials(map: MapId, zone: Option<ZoneId>) -> Option<MaterialSet> {
+    zone.map(|zone| map.layout().dressing.material_set(zone))
 }
 
-/// The material set of a Zone, or of the outside for `None`. Neighbouring Zones differ by family
-/// (plaster, tile, brick, tin, stone) more than by colour. Zones without one stay in their palette.
-pub fn materials(map: MapId, zone: Option<ZoneId>) -> Option<MaterialSet> {
-    use decals::DecalFamily::*;
-    use textures::Material::*;
-    let zone = (map, zone?);
-    let (floor, wall, decals, props): (_, _, _, &'static [(PropKind, &'static [PropVariant])]) = match zone {
-        // Ruined: bare dark boards and plaster coming off the lath, streaked with damp.
-        (MapId::Greybox, zones::greybox::START_ROOM) => (DarkWoodenPlanks, DamagedPlaster, Some(Leaks), &[]),
-        // Tiled: chequered tiles under damp, mossy plaster.
-        (MapId::Greybox, zones::greybox::WEST_HALL) => (FloorTiles06, WornMossyPlasterwall, Some(Leaks), &[]),
-        // Peeling: diagonal parquet, cracked red paint.
-        (MapId::Greybox, zones::greybox::DINING_ROOM) => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
-        // Brick underfoot and either side.
-        (MapId::Greybox, zones::greybox::PASSAGE) => (WornBrickFloor, BrickWall001, None, &[]),
-        // Rusty tin: concrete with oil on it, and corrugated iron.
-        (MapId::Greybox, zones::greybox::WORKSHOP) => (ConcreteFloor02, RustyCorrugatedIron, Some(OilStains), WORKSHOP_PROPS),
-        // Cobbled: mossy cobbles (the sunken garden too), and the house's plastered stone outer faces.
-        (MapId::Greybox, zones::greybox::YARD) => (MossyCobblestone, PlasteredStoneWall, None, &[]),
-        // The Dam, in families that change from Zone to Zone: asphalt and precast slab on the crest,
-        // poured concrete in the galleries (ribbed, layered, mossy), painted steel in the Control
-        // Room and Switchgear Room, oily slab and tile in the Turbine Hall, rough-cast in the rest.
-        (MapId::Dam, zones::dam::CREST_ROAD) => (AsphaltFloor, ConcreteSlabWall02, None, &[]),
-        (MapId::Dam, zones::dam::TOWER_HEAD) => (ConcreteFloor02, ConcreteWall006, None, &[]),
-        (MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE) => (PaintedConcrete, ConcreteWall007, None, &[]),
-        (MapId::Dam, zones::dam::GATE_SHAFT) => (DamagedConcreteFloor03, RibbedConcreteWall, Some(Leaks), &[]),
-        (MapId::Dam, zones::dam::INTAKE_GALLERY) => (SmoothConcreteFloor, ConcreteLayers02, Some(Leaks), &[]),
-        (MapId::Dam, zones::dam::SPILLWAY_GALLERY) => (BrushedConcrete04, ConcreteWall008, Some(Leaks), &[]),
-        (MapId::Dam, zones::dam::CONTROL_ROOM) => (OldMosaicFloor, BlueMetalPlate, None, &[]),
-        (MapId::Dam, zones::dam::SWITCHGEAR_ROOM) => (MetalPlate02, GreenMetalRust, None, &[]),
-        (MapId::Dam, zones::dam::PENSTOCK_TUNNEL) => (GranularConcrete, RockEmbeddedConcreteWall, None, &[]),
-        (MapId::Dam, zones::dam::TURBINE_HALL) => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
-        (MapId::Dam, zones::dam::SPILLWAY_STAIR) => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
-        (MapId::Dam, zones::dam::DRAINAGE_GALLERY) => (CrackedConcrete, ConcreteMoss, Some(Leaks), &[]),
-        // The Greybox's far side. East Hall is a chapel: mosaic under pale sandstone blocks, damp
-        // coming through. The Power Room is steel plate over oily hangar concrete, to set it off
-        // from the chapel and the Dining Room beside it. The Tunnel is wet, mossy poured concrete.
-        (MapId::Greybox, zones::greybox::EAST_HALL) => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
-        (MapId::Greybox, zones::greybox::POWER_ROOM) => (HangarConcreteFloor, BlueMetalPlate, Some(OilStains), &[]),
-        (MapId::Greybox, zones::greybox::TUNNEL) => (WornConcreteFloor, ConcreteMoss, Some(Leaks), &[]),
-        // The south wing, Workshop (tin) to Storeroom (whitewash on boards) to Generator Room (steel
-        // plate under rusted green panels).
-        (MapId::Greybox, zones::greybox::STOREROOM) => (WeatheredPlanks, WhitePlasterRough01, None, &[]),
-        (MapId::Greybox, zones::greybox::GENERATOR_ROOM) => (MetalPlate02, GreenMetalRust, None, &[]),
-        // The Balcony: boards under broken render, open to the night.
-        (MapId::Greybox, zones::greybox::BALCONY) => (WeatheredPlanks, BrokenWall, None, &[]),
-        // The Village, in families that change from street to street: cobbles in the Market,
-        // rutted mud in the Ends (between rendered fronts, the beams being trim), grass and flint
-        // in the Back Lane, brick along the Mill Lane, hedges along the Church Lane; dark boards in
-        // the Inn, flags in the Church, grass over the Orchard and the Graveyard.
-        (MapId::Village, zones::village::INN) => (DarkWoodenPlanks, WeatheredPlanks, None, &[]),
-        (MapId::Village, zones::village::MARKET) => (MossyCobblestone, PlasteredStoneWall, None, &[]),
-        (MapId::Village, zones::village::WEST_END) => (MuddyTracks, DamagedPlaster, None, &[]),
-        (MapId::Village, zones::village::EAST_END) => (MuddyTracks, PeelingPaintedWall, None, &[]),
-        (MapId::Village, zones::village::BACK_LANE) => (LeafyGrass, RockWall05, None, &[]),
-        (MapId::Village, zones::village::MILL_LANE) => (MuddyTracks, BrickWall001, None, &[]),
-        (MapId::Village, zones::village::CHURCH_LANE) => (MossyCobblestone, LeafyGrass, None, &[]),
-        (MapId::Village, zones::village::MILL) => (ConcreteFloor02, WornMossyPlasterwall, Some(Leaks), &[]),
-        (MapId::Village, zones::village::SMITHY) => (DamagedConcreteFloor03, RockWall08, None, &[]),
-        (MapId::Village, zones::village::BAKERY) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        (MapId::Village, zones::village::SCHOOLHOUSE) => (DiagonalParquet, DamagedPlaster, None, &[]),
-        (MapId::Village, zones::village::CHURCH) => (SlateFloor02, RockWall08, Some(Leaks), &[]),
-        (MapId::Village, zones::village::ORCHARD) => (LeafyGrass, RockWall05, None, &[]),
-        (MapId::Village, zones::village::GRAVEYARD) => (GrassGround, RockWall08, None, &[]),
-        // The Cove, a Mediterranean fishing town, in families that change from Zone to Zone: sand,
-        // shingle and cave rock on the Shore; weathered timber in the Boathouse; whitewash and ochre
-        // render over cobbles and terracotta in the town; whitewashed towers and grey headland stone.
-        (MapId::Cove, zones::cove::STRAND) => (CoastSand04, PlasteredStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::SEA_CAVE) => (RockWall08, RockWall08, Some(Leaks), &[]),
-        (MapId::Cove, zones::cove::SHINGLE) => (SandyGravel02, WornMossyPlasterwall, None, &[]),
-        (MapId::Cove, zones::cove::BOATHOUSE) => (WeatheredPlanks, WeatheredPlanks, None, &[]),
-        (MapId::Cove, zones::cove::WASHHOUSE) => (MossyCobblestone, WhiteStucco, Some(Leaks), &[]),
-        (MapId::Cove, zones::cove::LOWER_LANE) => (CobblestoneFloor02, WhiteStucco, None, &[]),
-        (MapId::Cove, zones::cove::FISH_MARKET) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::TAVERNA) => (TerracottaFloorTiles, YellowStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::CHAPEL) => (FloorTiles06, RockWall08, Some(Leaks), &[]),
-        (MapId::Cove, zones::cove::PIAZZA) => (MossyCobblestone, YellowStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::UPPER_LANE) => (CobblestoneFloor02, PlasteredStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::PENSIONE) => (DiagonalParquet, YellowStoneWall, None, &[]),
-        (MapId::Cove, zones::cove::LIGHTHOUSE) => (OldMosaicFloor, WhiteStucco, Some(Leaks), &[]),
-        (MapId::Cove, zones::cove::LIGHTHOUSE_YARD) => (SandyGravel02, RockWall08, None, &[]),
-        (MapId::Cove, zones::cove::KEEPERS_COTTAGE) => (DarkWoodenPlanks, WhiteStucco, None, &[]),
-        (MapId::Cove, zones::cove::BATTERY) => (CobblestoneFloor02, RockWall08, None, &[]),
-        // The Quarry, pit to headframe: raw rock over pale grit, ballast under soot-black timber,
-        // corrugated iron and brass tile in the sheds, the offices' parquet, clay-grey rock cutting.
-        (MapId::Quarry, zones::quarry::PUMP_HOUSE) => (CrackedConcrete, BrickWall001, Some(Leaks), &[]),
-        (MapId::Quarry, zones::quarry::QUARRY_FLOOR) => (GravelGround01, DarkRock, None, &[]),
-        (MapId::Quarry, zones::quarry::RAIL_YARD) => (GrayRocks, BlackPaintedPlanks, None, &[]),
-        (MapId::Quarry, zones::quarry::CRUSHER_SHED) => (HangarConcreteFloor, RustyCorrugatedIron, Some(OilStains), &[]),
-        (MapId::Quarry, zones::quarry::WINDING_HOUSE) => (CheckeredPavementTiles, ConcreteTileFacade, None, &[]),
-        (MapId::Quarry, zones::quarry::OFFICES) => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
-        (MapId::Quarry, zones::quarry::HEADFRAME) => (MetalPlate02, BlueMetalPlate, None, &[]),
-        (MapId::Quarry, zones::quarry::INCLINE) => (WeatheredPlanks, RockWall08, None, &[]),
-        (MapId::Quarry, zones::quarry::LOADING_DOCK) => (WornConcreteFloor, GreenMetalRust, Some(OilStains), &[]),
-        // The Polder: stone setts, grey and red brick, tarred timber and whitewash, each Zone
-        // differing from its neighbours by family.
-        (MapId::Polder, zones::polder::TOWN_SQUARE) => (CobblestoneFloor06, DarkBrickWall, None, &[]),
-        (MapId::Polder, zones::polder::WEIGH_HOUSE) => (DarkWoodenPlanks, BeigeWall001, None, &[]),
-        (MapId::Polder, zones::polder::BREWERY) => (WornBrickFloor, CastleBrick02Red, None, &[]),
-        (MapId::Polder, zones::polder::CHEESE_MARKET) => (MossyCobblestone, BeigeWall001, None, &[]),
-        (MapId::Polder, zones::polder::ALMSHOUSE_COURT) => (MossyCobblestone, BrickWall001, None, &[]),
-        (MapId::Polder, zones::polder::WINDMILL) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        (MapId::Polder, zones::polder::WAREHOUSE) => (WeatheredPlanks, BlackPaintedPlanks, Some(Leaks), &[]),
-        (MapId::Polder, zones::polder::LOCK_YARD) => (WornConcreteFloor, BlackPaintedPlanks, None, &[]),
-        (MapId::Polder, zones::polder::SLUICE_HOUSE) => (MetalPlate02, FloorTiles06, None, &[]),
-        (MapId::Polder, zones::polder::TOLL_QUAY) => (DarkWoodenPlanks, BlackPaintedPlanks, None, &[]),
-        (MapId::Polder, zones::polder::SHIPYARD) => (WeatheredPlanks, CastleBrick02Red, None, &[]),
-        (MapId::Polder, zones::polder::COAL_YARD) => (AsphaltFloor, DarkBrickWall, None, &[]),
-        (MapId::Polder, zones::polder::HERRING_QUAY) => (BlackPaintedPlanks, WeatheredPlanks, None, &[]),
-        (MapId::Polder, zones::polder::CUSTOMS_HOUSE) => (DiagonalParquet, BrickWall001, None, &[]),
-        (MapId::Polder, zones::polder::DYKE_ROAD) => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
-        (MapId::Polder, zones::polder::PUMPING_STATION) => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
-        // The Sanatorium: the west half ward green (green gloss paint, linoleum, wood), the east half
-        // white tile gone green-grey, each Zone differing from its joined neighbours in the family of
-        // its floor or wall.
-        (MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL) => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::FORECOURT) => (GravelGround01, PlasteredStoneWall, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR) => (OldLinoleumFlooring01, PaintedPlaster003, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR) => (DirtyTiles, LongWhiteTiles, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::GARDEN_COURT) => (LeafyGrass, WornMossyPlasterwall, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::REFECTORY) => (FloorTiles06, DamagedPlaster, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE) => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
-        (MapId::Sanatorium, zones::sanatorium::MORTUARY) => (SmoothConcreteFloor, Tiles133D, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::LONG_WARD) => (SmoothConcreteFloor, WornMossyPlasterwall, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::DAY_ROOM) => (DarkWoodenPlanks, DecrepitWallpaper, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::BATH_HALL) => (WornConcreteFloor, Tiles132D, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM) => (WornTileFloor, LongWhiteTiles, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::UPPER_LANDING) => (DiagonalParquet, PeelingPaintedWall, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE) => (OldMosaicFloor, Tiles133D, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::SUN_ROOF) => (AsphaltFloor, ConcreteMoss, None, &[]),
-        (MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD) => (SmoothConcreteFloor, Tiles053, Some(Leaks), &[]),
-        (MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD) => (WeatheredPlanks, DecrepitWallpaper, Some(Leaks), &[]),
-        // The Archive (#515 §1): old wood, stone and plaster, each Zone differing from its joined neighbours in the family of its
-        // floor or wall. Pages (loose sheets of Paper006) lie on the reading halls' and stack halls' floors, ink spills in the Bindery,
-        // damp runs down the cellar's walls.
-        (MapId::Archive, zones::archive::CATALOGUE_HALL) => (MonasteryStoneFloor, DarkPaneledWood, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::READING_ROOM) => (HerringboneParquet, DarkPaneledWood, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::MAP_ROOM) => (OldWoodenFloor02, WornPlasterWall, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::LECTURE_THEATRE) => (DarkWoodenPlanks, PlasteredStoneWall, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::OLD_STACKS) => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
-        // Slate, not the plan's diagonal parquet: the Map Room above has wood over the same plaster, and D3 joins them.
-        (MapId::Archive, zones::archive::FOLIO_STACKS) => (SlateFloor02, WornPlasterWall, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::PERIODICAL_STACKS) => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::NEW_STACKS) => (SmoothConcreteFloor, WhitePlasterRough01, Some(Pages), &[]),
-        (MapId::Archive, zones::archive::BINDERY) => (WornBrickFloor, DamagedPlaster, Some(OilStains), &[]),
-        (MapId::Archive, zones::archive::WELL_STAIR) => (MonasteryStoneFloor, MedievalBlocks05, Some(Leaks), &[]),
-        (MapId::Archive, zones::archive::FLOODED_CELLAR) => (WornBrickFloor, DarkBrickWall, Some(Leaks), &[]),
-        (MapId::Archive, zones::archive::UNDERCROFT) => (SlateFloor02, MedievalBlocks05, Some(Leaks), &[]),
-        (MapId::Archive, zones::archive::STRONG_ROOM) => (SmoothConcreteFloor, MetalPlate02, None, &[]),
-        (MapId::Archive, zones::archive::PUMP_ROOM) => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
-        // The Refinery (#510 §1): the blast wall is one rebar concrete all round, so the nine yards and sheds checkerboard across their Doors
-        // by their floors (Concrete over Dirt over Concrete...) and the sheds by their walls (steel). The catwalk web is all steel, so there
-        // joined Zones differ by material, not family. Oil on the yards' and Compressor House's floors, damp in the Tank Farm, soot where the
-        // flare and the furnace burn.
-        (MapId::Refinery, zones::refinery::GATEHOUSE) => (AsphaltFloor, RebarReinforcedConcrete, Some(OilStains), &[]),
-        (MapId::Refinery, zones::refinery::TANKER_DOCK) => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
-        (MapId::Refinery, zones::refinery::FITTING_SHOP) => (ConcreteFloor02, CorrugatedIron03, Some(OilStains), &[]),
-        (MapId::Refinery, zones::refinery::TANK_FARM) => (CrackedConcrete, RebarReinforcedConcrete, Some(Leaks), &[]),
-        (MapId::Refinery, zones::refinery::RACK_ROAD) => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
-        (MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE) => (MetalPlate, RustyCorrugatedIron, Some(OilStains), &[]),
-        (MapId::Refinery, zones::refinery::FLARE_YARD) => (BurnedGround01, RebarReinforcedConcrete, Some(Soot), &[]),
-        (MapId::Refinery, zones::refinery::COLUMN_YARD) => (WornConcreteFloor, RebarReinforcedConcrete, Some(Soot), &[]),
-        (MapId::Refinery, zones::refinery::SUBSTATION) => (GravelGround01, RebarReinforcedConcrete, None, &[]),
-        (MapId::Refinery, zones::refinery::RACK_WALK) => (MetalPlate, RustyMetal04, None, &[]),
-        (MapId::Refinery, zones::refinery::TANK_WALK) => (MetalGrateRusty, RustyMetal02, None, &[]),
-        (MapId::Refinery, zones::refinery::PIPE_BRIDGE) => (MetalGrateRusty, GreenMetalRust, None, &[]),
-        (MapId::Refinery, zones::refinery::COLUMN_PLATFORM) => (MetalGrateRusty, RustyMetal04, None, &[]),
-        (MapId::Refinery, zones::refinery::TOWER_DECK) => (MetalPlate, BlueMetalPlate, None, &[]),
-        (MapId::Refinery, zones::refinery::CONTROL_HOUSE) => (PaintedConcrete, ContainerSide, None, &[]),
-        (map, zone) => unreachable!("the {} has no Zone {}", map.name(), zone.0),
-    };
-    let props = if props.is_empty() { zone_props(map, zone.1) } else { props };
-    Some(MaterialSet { floor, wall, decals, props })
+/// A Zone's `MaterialSet`: its floor and its walls, the decals they wear and the Props it dresses
+/// its own way.
+const fn wears(floor: textures::Material, wall: textures::Material, decals: Option<decals::DecalFamily>, props: &'static [(PropKind, &'static [PropVariant])]) -> MaterialSet {
+    MaterialSet { floor, wall, decals, props }
 }
 
 /// What the floor under `feet` on `map` is made of, for footsteps: the floor of the Zone they're in,
@@ -990,250 +802,11 @@ pub fn floor_family(map: MapId, feet: Vec3) -> Option<crate::audio::cues::FloorF
 
 /// The palette of a Zone, or of the outside for `None`.
 pub fn palette(map: MapId, zone: Option<ZoneId>) -> Palette {
-    match zone.map(|zone| (map, zone)) {
-        // An entrance hall: dark oak, ochre plaster, oxblood skirting, warm lamps.
-        Some((MapId::Greybox, zones::greybox::START_ROOM)) => paints((0.3, 0.19, 0.12), (0.62, 0.5, 0.3), (0.42, 0.11, 0.09), (1.0, 0.78, 0.5)),
-        // A library: slate floor, sage-green walls, cream trim.
-        Some((MapId::Greybox, zones::greybox::WEST_HALL)) => paints((0.2, 0.22, 0.26), (0.34, 0.45, 0.34), (0.76, 0.71, 0.56), (1.0, 0.86, 0.62)),
-        // A timber walkway with iron rails, under the moon.
-        Some((MapId::Greybox, zones::greybox::BALCONY)) => paints((0.42, 0.32, 0.21), (0.27, 0.3, 0.27), (0.12, 0.13, 0.14), (0.75, 0.82, 1.0)),
-        // A chapel: blue-grey flags, pale stone, deep blue trim, candlelight.
-        Some((MapId::Greybox, zones::greybox::EAST_HALL)) => paints((0.29, 0.31, 0.36), (0.63, 0.61, 0.55), (0.15, 0.21, 0.42), (1.0, 0.72, 0.42)),
-        // Parquet, burgundy walls and gilt.
-        Some((MapId::Greybox, zones::greybox::DINING_ROOM)) => paints((0.37, 0.24, 0.14), (0.47, 0.16, 0.18), (0.74, 0.57, 0.22), (1.0, 0.8, 0.52)),
-        // Oil-stained concrete, battleship grey, hazard yellow, cold light.
-        Some((MapId::Greybox, zones::greybox::POWER_ROOM)) => paints((0.16, 0.16, 0.17), (0.38, 0.42, 0.48), (0.86, 0.68, 0.1), (0.78, 0.9, 1.0)),
-        // Grass and dirt between brick walls with stone copings, under the moon.
-        Some((MapId::Greybox, zones::greybox::YARD)) => paints((0.19, 0.24, 0.13), (0.45, 0.27, 0.19), (0.56, 0.54, 0.48), (0.7, 0.8, 1.0)),
-        // Flagstones and sooty brick.
-        Some((MapId::Greybox, zones::greybox::PASSAGE)) => paints((0.31, 0.29, 0.26), (0.33, 0.2, 0.15), (0.14, 0.12, 0.11), (1.0, 0.64, 0.34)),
-        // Bare concrete, tan board walls, safety orange.
-        Some((MapId::Greybox, zones::greybox::WORKSHOP)) => paints((0.33, 0.32, 0.3), (0.55, 0.45, 0.31), (0.82, 0.4, 0.1), (1.0, 0.84, 0.58)),
-        // Dusty boards, whitewash, olive drab.
-        Some((MapId::Greybox, zones::greybox::STOREROOM)) => paints((0.29, 0.25, 0.19), (0.66, 0.66, 0.6), (0.31, 0.35, 0.19), (0.95, 0.9, 0.76)),
-        // Steel plate, teal walls, red trim, sodium light.
-        Some((MapId::Greybox, zones::greybox::GENERATOR_ROOM)) => paints((0.24, 0.26, 0.28), (0.17, 0.35, 0.33), (0.62, 0.13, 0.11), (1.0, 0.6, 0.26)),
-        // Wet concrete, blue-grey walls, green pipework, a sickly light.
-        Some((MapId::Greybox, zones::greybox::TUNNEL)) => paints((0.17, 0.18, 0.19), (0.29, 0.33, 0.38), (0.25, 0.55, 0.3), (0.82, 0.92, 1.0)),
-        // Red brick, slate flags, pale stone dressings.
-        Some((MapId::Quarry, zones::quarry::PUMP_HOUSE)) => paints((0.25, 0.27, 0.3), (0.55, 0.3, 0.24), (0.82, 0.78, 0.66), (1.0, 0.82, 0.55)),
-        // Pale grit under raw grey rock faces.
-        Some((MapId::Quarry, zones::quarry::QUARRY_FLOOR)) => paints((0.48, 0.44, 0.36), (0.42, 0.41, 0.4), (0.3, 0.26, 0.22), (0.72, 0.8, 1.0)),
-        // Rusty ballast and soot-black timber.
-        Some((MapId::Quarry, zones::quarry::RAIL_YARD)) => paints((0.3, 0.22, 0.16), (0.16, 0.14, 0.13), (0.55, 0.3, 0.14), (0.75, 0.82, 1.0)),
-        // Corrugated iron, rust-red, with stone dust on everything.
-        Some((MapId::Quarry, zones::quarry::CRUSHER_SHED)) => paints((0.55, 0.53, 0.5), (0.5, 0.24, 0.16), (0.86, 0.84, 0.78), (1.0, 0.86, 0.6)),
-        // Polished brass and black-and-cream tiles in an engine house.
-        Some((MapId::Quarry, zones::quarry::WINDING_HOUSE)) => paints((0.16, 0.15, 0.14), (0.76, 0.7, 0.55), (0.62, 0.47, 0.16), (1.0, 0.75, 0.45)),
-        // Brown linoleum, duck-egg blue walls, dark varnished wood.
-        Some((MapId::Quarry, zones::quarry::OFFICES)) => paints((0.33, 0.24, 0.17), (0.48, 0.64, 0.66), (0.22, 0.13, 0.08), (0.95, 0.92, 0.78)),
-        // Black steel deck and red-oxide girders against the sky.
-        Some((MapId::Quarry, zones::quarry::HEADFRAME)) => paints((0.09, 0.09, 0.1), (0.5, 0.16, 0.12), (0.84, 0.82, 0.76), (0.7, 0.78, 1.0)),
-        // Trodden clay between ochre rock walls shored with pale timber, by lantern light.
-        Some((MapId::Quarry, zones::quarry::INCLINE)) => paints((0.28, 0.2, 0.14), (0.58, 0.42, 0.22), (0.86, 0.74, 0.52), (1.0, 0.68, 0.38)),
-        // Oily concrete, green-painted corrugated sheeting, hazard yellow, cold floodlight.
-        Some((MapId::Quarry, zones::quarry::LOADING_DOCK)) => paints((0.4, 0.4, 0.38), (0.2, 0.36, 0.26), (0.9, 0.76, 0.12), (0.82, 0.92, 1.0)),
-        // Wide dark boards, plaster gone the colour of pipe smoke, oak beams, a fire's glow.
-        Some((MapId::Village, zones::village::INN)) => paints((0.24, 0.16, 0.1), (0.7, 0.56, 0.4), (0.2, 0.12, 0.07), (1.0, 0.7, 0.4)),
-        // Cobbles between cream-rendered, black-beamed house fronts, under gas lamps.
-        Some((MapId::Village, zones::village::MARKET)) => paints((0.36, 0.34, 0.32), (0.82, 0.74, 0.56), (0.14, 0.11, 0.09), (1.0, 0.78, 0.5)),
-        // A rutted road between ochre house fronts with brick dressings.
-        Some((MapId::Village, zones::village::WEST_END)) => paints((0.27, 0.22, 0.16), (0.72, 0.58, 0.26), (0.5, 0.2, 0.14), (1.0, 0.9, 0.74)),
-        // A rutted road between dusty pink house fronts with white dressings.
-        Some((MapId::Village, zones::village::EAST_END)) => paints((0.3, 0.27, 0.22), (0.72, 0.5, 0.5), (0.92, 0.9, 0.84), (1.0, 0.9, 0.76)),
-        // A grassy track between flint walls with pale copings, under the moon.
-        Some((MapId::Village, zones::village::BACK_LANE)) => paints((0.24, 0.3, 0.14), (0.3, 0.31, 0.36), (0.62, 0.6, 0.52), (1.0, 0.78, 0.5)),
-        // A cart track between old brick walls.
-        Some((MapId::Village, zones::village::MILL_LANE)) => paints((0.32, 0.26, 0.18), (0.42, 0.3, 0.22), (0.7, 0.68, 0.6), (1.0, 0.88, 0.7)),
-        // Gravel between clipped yew hedges.
-        Some((MapId::Village, zones::village::CHURCH_LANE)) => paints((0.42, 0.4, 0.36), (0.14, 0.24, 0.15), (0.6, 0.58, 0.5), (1.0, 0.78, 0.5)),
-        // Worn flags, limewashed boards, tarred timber, by lantern.
-        Some((MapId::Village, zones::village::MILL)) => paints((0.4, 0.38, 0.33), (0.6, 0.55, 0.44), (0.36, 0.24, 0.13), (1.0, 0.8, 0.55)),
-        // Beaten earth and soot-black stone, lit orange by the forge.
-        Some((MapId::Village, zones::village::SMITHY)) => paints((0.1, 0.09, 0.09), (0.24, 0.24, 0.27), (0.85, 0.38, 0.08), (1.0, 0.55, 0.25)),
-        // Terracotta tiles, flour-white walls, blue-grey woodwork.
-        Some((MapId::Village, zones::village::BAKERY)) => paints((0.5, 0.28, 0.18), (0.85, 0.82, 0.74), (0.3, 0.36, 0.46), (1.0, 0.85, 0.6)),
-        // Pine boards, pale green walls, a blackboard-dark dado.
-        Some((MapId::Village, zones::village::SCHOOLHOUSE)) => paints((0.52, 0.4, 0.26), (0.6, 0.7, 0.58), (0.12, 0.18, 0.14), (0.95, 0.95, 0.85)),
-        // Stone flags, pale limestone, altar-cloth red, candlelight.
-        Some((MapId::Village, zones::village::CHURCH)) => paints((0.45, 0.45, 0.48), (0.78, 0.76, 0.7), (0.5, 0.08, 0.1), (0.96, 0.88, 0.78)),
-        // Long grass inside dry-stone walls, under the moon.
-        Some((MapId::Village, zones::village::ORCHARD)) => paints((0.16, 0.22, 0.1), (0.5, 0.47, 0.4), (0.3, 0.22, 0.14), (1.0, 0.78, 0.5)),
-        // Dark churchyard grass inside lichened grey walls, under a cold moon.
-        Some((MapId::Village, zones::village::GRAVEYARD)) => paints((0.12, 0.17, 0.11), (0.52, 0.5, 0.56), (0.2, 0.2, 0.24), (1.0, 0.78, 0.5)),
-        // Asphalt between pale concrete parapets with hazard-yellow kerbs, under the moon.
-        Some((MapId::Dam, zones::dam::CREST_ROAD)) => paints((0.08, 0.08, 0.1), (0.66, 0.64, 0.58), (0.85, 0.75, 0.1), (0.75, 0.82, 1.0)),
-        // Chequer plate and steel-blue panelling, white trim.
-        Some((MapId::Dam, zones::dam::TOWER_HEAD)) => paints((0.35, 0.33, 0.3), (0.45, 0.52, 0.6), (0.9, 0.9, 0.88), (1.0, 0.85, 0.6)),
-        // Grimy concrete steps between green-grey walls, black handrail paint.
-        Some((MapId::Dam, zones::dam::GATE_SHAFT)) => paints((0.25, 0.25, 0.22), (0.55, 0.62, 0.45), (0.2, 0.2, 0.2), (0.9, 1.0, 0.8)),
-        // Wet concrete and teal-blue walls, a pale stripe at waist height.
-        Some((MapId::Dam, zones::dam::INTAKE_GALLERY)) => paints((0.2, 0.24, 0.26), (0.3, 0.42, 0.48), (0.75, 0.7, 0.6), (0.7, 0.9, 1.0)),
-        // Worn boards and terracotta render, dark timber.
-        Some((MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE)) => paints((0.38, 0.3, 0.24), (0.68, 0.45, 0.37), (0.2, 0.15, 0.1), (1.0, 0.8, 0.55)),
-        // Stained concrete and faded mauve walls, cream trim.
-        Some((MapId::Dam, zones::dam::SPILLWAY_GALLERY)) => paints((0.26, 0.22, 0.2), (0.5, 0.38, 0.5), (0.85, 0.85, 0.8), (1.0, 0.85, 0.75)),
-        // Ochre safety paint over bare concrete, black edging.
-        Some((MapId::Dam, zones::dam::SPILLWAY_STAIR)) => paints((0.4, 0.38, 0.34), (0.7, 0.68, 0.45), (0.15, 0.15, 0.18), (1.0, 0.95, 0.8)),
-        // Green linoleum and off-white walls, a dark green dado.
-        Some((MapId::Dam, zones::dam::CONTROL_ROOM)) => paints((0.15, 0.25, 0.2), (0.8, 0.82, 0.78), (0.1, 0.3, 0.25), (0.9, 0.95, 1.0)),
-        // Black mud on the floor and walls stained a rusty maroon.
-        Some((MapId::Dam, zones::dam::PENSTOCK_TUNNEL)) => paints((0.18, 0.15, 0.13), (0.38, 0.21, 0.3), (0.7, 0.55, 0.3), (0.92, 0.9, 0.85)),
-        // Grey floor paint, machine-blue walls, safety orange.
-        Some((MapId::Dam, zones::dam::TURBINE_HALL)) => paints((0.3, 0.32, 0.36), (0.3, 0.36, 0.5), (0.9, 0.45, 0.1), (0.85, 0.9, 1.0)),
-        // Rubber matting and switchgear green, yellow warning trim.
-        Some((MapId::Dam, zones::dam::SWITCHGEAR_ROOM)) => paints((0.12, 0.12, 0.14), (0.25, 0.42, 0.28), (0.9, 0.8, 0.2), (0.8, 1.0, 0.85)),
-        // Silt on the floor and damp, pale blue-grey walls, a teal tide line.
-        Some((MapId::Dam, zones::dam::DRAINAGE_GALLERY)) => paints((0.22, 0.2, 0.16), (0.6, 0.72, 0.72), (0.15, 0.4, 0.45), (0.75, 1.0, 0.9)),
-        // Sun-bleached sand and shell under the cave's wet grey rock, a green tide line.
-        Some((MapId::Cove, zones::cove::SEA_CAVE)) => paints((0.52, 0.47, 0.38), (0.24, 0.27, 0.3), (0.15, 0.42, 0.4), (0.55, 0.85, 0.95)),
-        // Grey pebbles against the tarred planks of the fishermen's huts.
-        Some((MapId::Cove, zones::cove::SHINGLE)) => paints((0.4, 0.4, 0.4), (0.3, 0.22, 0.16), (0.8, 0.78, 0.7), (0.7, 0.82, 1.0)),
-        // Pale sand under a whitewashed sea wall, with a blue band.
-        Some((MapId::Cove, zones::cove::STRAND)) => paints((0.75, 0.67, 0.5), (0.9, 0.88, 0.82), (0.16, 0.38, 0.62), (0.8, 0.88, 1.0)),
-        // Weathered boards, red-ochre planking, rope-pale trim.
-        Some((MapId::Cove, zones::cove::BOATHOUSE)) => paints((0.28, 0.33, 0.4), (0.74, 0.8, 0.82), (0.78, 0.45, 0.2), (1.0, 0.82, 0.55)),
-        // Wet flags, sea-green plaster and white limewash.
-        Some((MapId::Cove, zones::cove::WASHHOUSE)) => paints((0.34, 0.4, 0.4), (0.5, 0.66, 0.55), (0.88, 0.9, 0.86), (0.9, 1.0, 0.9)),
-        // Worn cobbles between rose-pink house fronts.
-        Some((MapId::Cove, zones::cove::LOWER_LANE)) => paints((0.43, 0.38, 0.34), (0.82, 0.55, 0.5), (0.35, 0.2, 0.18), (1.0, 0.78, 0.55)),
-        // Marble slabs and ice-wet stone under a slate-blue loggia.
-        Some((MapId::Cove, zones::cove::FISH_MARKET)) => paints((0.6, 0.62, 0.64), (0.4, 0.5, 0.64), (0.85, 0.85, 0.8), (0.85, 0.92, 1.0)),
-        // Terracotta tiles, mustard walls, dark vine-green trim.
-        Some((MapId::Cove, zones::cove::TAVERNA)) => paints((0.6, 0.35, 0.22), (0.86, 0.68, 0.28), (0.2, 0.3, 0.16), (1.0, 0.72, 0.4)),
-        // Cold stone flags, honey limestone, oxblood trim, candles.
-        Some((MapId::Cove, zones::cove::CHAPEL)) => paints((0.4, 0.4, 0.42), (0.62, 0.6, 0.7), (0.4, 0.1, 0.12), (1.0, 0.75, 0.45)),
-        // Pale paving round the fountain, sun-baked ochre frontages.
-        Some((MapId::Cove, zones::cove::PIAZZA)) => paints((0.7, 0.66, 0.58), (0.84, 0.64, 0.38), (0.5, 0.25, 0.15), (1.0, 0.82, 0.55)),
-        // Packed earth between lilac-grey house fronts.
-        Some((MapId::Cove, zones::cove::UPPER_LANE)) => paints((0.5, 0.42, 0.34), (0.62, 0.58, 0.7), (0.9, 0.88, 0.8), (1.0, 0.8, 0.55)),
-        // Polished boards, apricot plaster, teal shutters.
-        Some((MapId::Cove, zones::cove::PENSIONE)) => paints((0.46, 0.32, 0.2), (0.92, 0.72, 0.55), (0.14, 0.46, 0.46), (1.0, 0.85, 0.6)),
-        // White-painted concrete tower with a red band, a cold lamp.
-        Some((MapId::Cove, zones::cove::LIGHTHOUSE)) => paints((0.38, 0.38, 0.4), (0.94, 0.94, 0.92), (0.8, 0.12, 0.1), (0.9, 0.95, 1.0)),
-        // Short wind-flattened grass and grey flags between pale stone walls.
-        Some((MapId::Cove, zones::cove::LIGHTHOUSE_YARD)) => paints((0.26, 0.32, 0.2), (0.7, 0.72, 0.7), (0.35, 0.35, 0.38), (0.75, 0.85, 1.0)),
-        // Scrubbed boards and slate-green walls, brass trim.
-        Some((MapId::Cove, zones::cove::KEEPERS_COTTAGE)) => paints((0.4, 0.3, 0.2), (0.34, 0.5, 0.48), (0.7, 0.55, 0.2), (1.0, 0.78, 0.5)),
-        // Dark flags, pale sandstone ramparts and black iron.
-        Some((MapId::Cove, zones::cove::BATTERY)) => paints((0.3, 0.3, 0.33), (0.28, 0.26, 0.42), (0.86, 0.82, 0.7), (0.8, 0.88, 1.0)),
-        // Wet setts round the pump, between grey-brick frontages with white-painted sills.
-        Some((MapId::Polder, zones::polder::TOWN_SQUARE)) => paints((0.34, 0.34, 0.36), (0.42, 0.4, 0.42), (0.85, 0.84, 0.78), (1.0, 0.8, 0.52)),
-        // Scrubbed boards, whitewash, black beams, lamp-yellow light.
-        Some((MapId::Polder, zones::polder::WEIGH_HOUSE)) => paints((0.38, 0.3, 0.22), (0.78, 0.76, 0.68), (0.12, 0.1, 0.09), (1.0, 0.82, 0.55)),
-        // Tarred floorboards, dark red brick, copper-green trim.
-        Some((MapId::Polder, zones::polder::BREWERY)) => paints((0.1, 0.08, 0.14), (0.52, 0.14, 0.3), (0.3, 0.5, 0.42), (1.0, 0.72, 0.4)),
-        // Flags under pale-blue shutters on cream render.
-        Some((MapId::Polder, zones::polder::CHEESE_MARKET)) => paints((0.45, 0.43, 0.4), (0.78, 0.74, 0.58), (0.3, 0.45, 0.6), (1.0, 0.82, 0.55)),
-        // Moss between the setts, almshouse brick the colour of weak tea.
-        Some((MapId::Polder, zones::polder::ALMSHOUSE_COURT)) => paints((0.3, 0.34, 0.26), (0.5, 0.7, 0.34), (0.82, 0.8, 0.72), (1.0, 0.8, 0.5)),
-        // Trodden clay round a limewashed mill, tarred timber sails.
-        Some((MapId::Polder, zones::polder::WINDMILL)) => paints((0.3, 0.2, 0.3), (0.72, 0.5, 0.78), (0.16, 0.12, 0.09), (1.0, 0.78, 0.5)),
-        // Plank floor, sooty tiles and grey brick, hoist beams.
-        Some((MapId::Polder, zones::polder::WAREHOUSE)) => paints((0.3, 0.24, 0.18), (0.4, 0.38, 0.38), (0.2, 0.15, 0.1), (1.0, 0.78, 0.5)),
-        // Wet quay stone and the keeper's tarred hut.
-        Some((MapId::Polder, zones::polder::LOCK_YARD)) => paints((0.22, 0.27, 0.32), (0.3, 0.36, 0.22), (0.7, 0.68, 0.6), (0.85, 0.9, 1.0)),
-        // Black iron plate and green-painted sluice brick.
-        Some((MapId::Polder, zones::polder::SLUICE_HOUSE)) => paints((0.1, 0.13, 0.13), (0.16, 0.44, 0.4), (0.8, 0.7, 0.3), (0.8, 0.95, 1.0)),
-        // Wet cobbles and tarred planking, a blue-grey tollhouse.
-        Some((MapId::Polder, zones::polder::TOLL_QUAY)) => paints((0.42, 0.3, 0.22), (0.7, 0.3, 0.5), (0.85, 0.82, 0.7), (1.0, 0.82, 0.58)),
-        // Tarred timber stocks, rough brick sheds, wood shavings.
-        Some((MapId::Polder, zones::polder::SHIPYARD)) => paints((0.2, 0.2, 0.17), (0.58, 0.32, 0.12), (0.12, 0.1, 0.09), (1.0, 0.75, 0.45)),
-        // Black coal dust and soot-dark brick.
-        Some((MapId::Polder, zones::polder::COAL_YARD)) => paints((0.17, 0.16, 0.12), (0.22, 0.42, 0.62), (0.62, 0.3, 0.14), (1.0, 0.68, 0.38)),
-        // Fish-scaled quay stones against tarred smokehouse boards.
-        Some((MapId::Polder, zones::polder::HERRING_QUAY)) => paints((0.28, 0.33, 0.4), (0.27, 0.2, 0.14), (0.75, 0.74, 0.7), (1.0, 0.8, 0.52)),
-        // Polished boards, bonded-store brick, brass.
-        Some((MapId::Polder, zones::polder::CUSTOMS_HOUSE)) => paints((0.4, 0.3, 0.2), (0.6, 0.32, 0.26), (0.78, 0.6, 0.22), (1.0, 0.85, 0.6)),
-        // Dyke-top gravel between sandbag-grey parapets.
-        Some((MapId::Polder, zones::polder::DYKE_ROAD)) => paints((0.4, 0.36, 0.3), (0.72, 0.64, 0.76), (0.2, 0.2, 0.2), (0.85, 0.9, 1.0)),
-        // Engine-room plate, white-glazed brick, brass and red.
-        Some((MapId::Polder, zones::polder::PUMPING_STATION)) => paints((0.2, 0.2, 0.25), (0.62, 0.84, 0.9), (0.62, 0.16, 0.12), (1.0, 0.88, 0.7)),
-        // The Sanatorium: ward green in the west half, tile gone green-grey in the east, strip-lit.
-        // Buff mosaic, plaster, dark wood trim, a warm-white lamp.
-        Some((MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL)) => paints((0.46, 0.4, 0.3), (0.9, 0.86, 0.74), (0.3, 0.2, 0.12), (0.95, 0.93, 0.85)),
-        // Gravel and weathered render under the fog.
-        Some((MapId::Sanatorium, zones::sanatorium::FORECOURT)) => paints((0.5, 0.46, 0.36), (0.5, 0.6, 0.8), (0.2, 0.22, 0.2), (0.75, 0.85, 0.8)),
-        // Green linoleum and hospital-green gloss paint.
-        Some((MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR)) => paints((0.4, 0.5, 0.34), (0.4, 0.66, 0.5), (0.9, 0.92, 0.85), (0.82, 0.95, 0.88)),
-        // Dirty tile and stained white wall tile.
-        Some((MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR)) => paints((0.55, 0.58, 0.54), (0.78, 0.84, 0.8), (0.2, 0.35, 0.3), (0.82, 0.95, 0.88)),
-        // Lawn, and the pale mossy render of the wards round it.
-        Some((MapId::Sanatorium, zones::sanatorium::GARDEN_COURT)) => paints((0.2, 0.32, 0.1), (0.45, 0.62, 0.45), (0.85, 0.85, 0.8), (0.8, 0.9, 0.8)),
-        // Dining tiles under tan plaster.
-        Some((MapId::Sanatorium, zones::sanatorium::REFECTORY)) => paints((0.5, 0.52, 0.45), (0.6, 0.52, 0.4), (0.25, 0.3, 0.22), (0.88, 0.95, 0.85)),
-        // Black iron floor, sooty red brick, caged amber light.
-        Some((MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE)) => paints((0.1, 0.08, 0.12), (0.62, 0.22, 0.12), (0.8, 0.45, 0.1), (1.0, 0.66, 0.34)),
-        // Cold slab and broken white tile.
-        Some((MapId::Sanatorium, zones::sanatorium::MORTUARY)) => paints((0.45, 0.5, 0.52), (0.86, 0.9, 0.92), (0.15, 0.25, 0.3), (0.75, 0.9, 1.0)),
-        // Parquet and mossy green plaster.
-        Some((MapId::Sanatorium, zones::sanatorium::LONG_WARD)) => paints((0.42, 0.3, 0.18), (0.3, 0.64, 0.34), (0.85, 0.85, 0.78), (0.82, 0.95, 0.88)),
-        // Dark boards and faded wallpaper.
-        Some((MapId::Sanatorium, zones::sanatorium::DAY_ROOM)) => paints((0.25, 0.18, 0.34), (0.6, 0.46, 0.64), (0.88, 0.82, 0.6), (0.82, 0.95, 0.88)),
-        // Blue mosaic and blue broken tile.
-        Some((MapId::Sanatorium, zones::sanatorium::BATH_HALL)) => paints((0.2, 0.4, 0.5), (0.46, 0.62, 0.78), (0.9, 0.92, 0.95), (0.82, 0.95, 0.88)),
-        // Pale worn tile under long white wall tiles.
-        Some((MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM)) => paints((0.62, 0.66, 0.6), (0.9, 0.92, 0.88), (0.45, 0.15, 0.12), (0.82, 0.95, 0.88)),
-        // Linoleum and peeling cream paint.
-        Some((MapId::Sanatorium, zones::sanatorium::UPPER_LANDING)) => paints((0.3, 0.46, 0.4), (0.76, 0.82, 0.62), (0.2, 0.25, 0.22), (0.82, 0.95, 0.88)),
-        // Slate floor, white tile, blood-red trim, a cold lamp.
-        Some((MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE)) => paints((0.25, 0.3, 0.34), (0.92, 0.94, 0.96), (0.6, 0.1, 0.1), (0.9, 0.97, 1.0)),
-        // Asphalt and moss-streaked concrete.
-        Some((MapId::Sanatorium, zones::sanatorium::SUN_ROOF)) => paints((0.12, 0.13, 0.16), (0.36, 0.54, 0.4), (0.9, 0.9, 0.86), (0.8, 0.9, 0.8)),
-        // Grey concrete and small green tile.
-        Some((MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD)) => paints((0.5, 0.5, 0.52), (0.3, 0.55, 0.5), (0.85, 0.88, 0.85), (0.82, 0.95, 0.88)),
-        // Pine boards and warm nursery wallpaper.
-        Some((MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD)) => paints((0.6, 0.45, 0.28), (0.9, 0.72, 0.5), (0.3, 0.4, 0.6), (0.95, 0.9, 0.75)),
-        // The Archive: a warm, dusty library going down to a flooded cellar.
-        // Worn flagstone, oak card-catalogue drawers and brass pulls, a warm lamp.
-        Some((MapId::Archive, zones::archive::CATALOGUE_HALL)) => paints((0.35, 0.38, 0.23), (0.62, 0.43, 0.11), (0.82, 0.66, 0.30), (1.00, 0.80, 0.55)),
-        // Herringbone parquet under sage-green panelling, brass and green-shaded lamps.
-        Some((MapId::Archive, zones::archive::READING_ROOM)) => paints((0.41, 0.20, 0.09), (0.23, 0.33, 0.22), (0.80, 0.72, 0.40), (1.00, 0.84, 0.60)),
-        // Boards, parchment plaster and dark oak plan chests.
-        Some((MapId::Archive, zones::archive::MAP_ROOM)) => paints((0.54, 0.35, 0.27), (0.70, 0.64, 0.37), (0.30, 0.16, 0.10), (1.00, 0.82, 0.55)),
-        // Dark raked boards, oak panelling and brass rails.
-        Some((MapId::Archive, zones::archive::LECTURE_THEATRE)) => paints((0.37, 0.11, 0.24), (0.39, 0.20, 0.11), (0.72, 0.62, 0.45), (1.00, 0.78, 0.50)),
-        // Oak boards, oxblood brick and a lamp at the end of each lane.
-        Some((MapId::Archive, zones::archive::OLD_STACKS)) => paints((0.44, 0.20, 0.13), (0.34, 0.11, 0.07), (0.78, 0.70, 0.50), (1.00, 0.76, 0.50)),
-        // Dark boards under pale plaster, cooled by the book-lift core.
-        Some((MapId::Archive, zones::archive::FOLIO_STACKS)) => paints((0.34, 0.18, 0.10), (0.55, 0.58, 0.46), (0.28, 0.20, 0.16), (1.00, 0.76, 0.50)),
-        // Olive linoleum under claret brick.
-        Some((MapId::Archive, zones::archive::PERIODICAL_STACKS)) => paints((0.32, 0.40, 0.14), (0.47, 0.12, 0.21), (0.80, 0.72, 0.50), (1.00, 0.76, 0.50)),
-        // The 1930s wing: pale concrete under cream plaster, a whiter lamp.
-        Some((MapId::Archive, zones::archive::NEW_STACKS)) => paints((0.51, 0.50, 0.51), (0.91, 0.87, 0.69), (0.28, 0.30, 0.32), (0.95, 0.88, 0.72)),
-        // Brown boards, glue-stained plaster, black iron presses.
-        Some((MapId::Archive, zones::archive::BINDERY)) => paints((0.47, 0.25, 0.12), (0.61, 0.52, 0.32), (0.10, 0.10, 0.12), (1.00, 0.78, 0.50)),
-        // Cold stone and damp stone, lit from below.
-        Some((MapId::Archive, zones::archive::WELL_STAIR)) => paints((0.37, 0.42, 0.41), (0.36, 0.30, 0.29), (0.68, 0.64, 0.56), (1.00, 0.66, 0.38)),
-        // Black water over a teal bed, dark brick, a low amber bulb.
-        Some((MapId::Archive, zones::archive::FLOODED_CELLAR)) => paints((0.09, 0.21, 0.22), (0.15, 0.22, 0.34), (0.55, 0.52, 0.40), (1.00, 0.66, 0.38)),
-        // Olive flags under sooty vault stone.
-        Some((MapId::Archive, zones::archive::UNDERCROFT)) => paints((0.30, 0.28, 0.14), (0.45, 0.51, 0.29), (0.15, 0.12, 0.10), (1.00, 0.66, 0.38)),
-        // Steel-green floor, violet-grey vault steel and brass.
-        Some((MapId::Archive, zones::archive::STRONG_ROOM)) => paints((0.37, 0.37, 0.21), (0.32, 0.20, 0.40), (0.78, 0.62, 0.30), (1.00, 0.72, 0.45)),
-        // Greasy plate under bottle-green brick and brass.
-        Some((MapId::Archive, zones::archive::PUMP_ROOM)) => paints((0.25, 0.26, 0.11), (0.27, 0.38, 0.21), (0.72, 0.50, 0.20), (1.00, 0.62, 0.32)),
-        // The Refinery, at night under sodium and flare light: dark ground, assorted steel and paint, hazard trim, a cold control house.
-        Some((MapId::Refinery, zones::refinery::GATEHOUSE)) => paints((0.11, 0.08, 0.17), (0.13, 0.31, 0.25), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::TANKER_DOCK)) => paints((0.17, 0.12, 0.15), (0.13, 0.12, 0.18), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::FITTING_SHOP)) => paints((0.08, 0.14, 0.06), (0.37, 0.41, 0.33), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
-        Some((MapId::Refinery, zones::refinery::TANK_FARM)) => paints((0.12, 0.22, 0.23), (0.16, 0.17, 0.19), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::RACK_ROAD)) => paints((0.15, 0.06, 0.15), (0.49, 0.45, 0.38), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE)) => paints((0.1, 0.12, 0.08), (0.41, 0.31, 0.41), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
-        Some((MapId::Refinery, zones::refinery::FLARE_YARD)) => paints((0.16, 0.22, 0.13), (0.47, 0.3, 0.31), (0.85, 0.5, 0.1), (1.0, 0.58, 0.25)),
-        Some((MapId::Refinery, zones::refinery::COLUMN_YARD)) => paints((0.19, 0.05, 0.16), (0.28, 0.11, 0.23), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::SUBSTATION)) => paints((0.06, 0.1, 0.18), (0.38, 0.37, 0.22), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some((MapId::Refinery, zones::refinery::RACK_WALK)) => paints((0.24, 0.1, 0.17), (0.22, 0.32, 0.26), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some((MapId::Refinery, zones::refinery::TANK_WALK)) => paints((0.18, 0.23, 0.09), (0.11, 0.24, 0.27), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some((MapId::Refinery, zones::refinery::PIPE_BRIDGE)) => paints((0.23, 0.11, 0.21), (0.19, 0.19, 0.4), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some((MapId::Refinery, zones::refinery::CONTROL_HOUSE)) => paints((0.23, 0.09, 0.12), (0.43, 0.43, 0.27), (0.85, 0.5, 0.1), (0.85, 0.95, 1.0)),
-        Some((MapId::Refinery, zones::refinery::COLUMN_PLATFORM)) => paints((0.11, 0.1, 0.23), (0.35, 0.2, 0.39), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some((MapId::Refinery, zones::refinery::TOWER_DECK)) => paints((0.22, 0.1, 0.09), (0.22, 0.38, 0.44), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        // Bare ground round weathered brick.
-        None => paints((0.15, 0.17, 0.12), (0.3, 0.21, 0.17), (0.42, 0.4, 0.36), (1.0, 0.75, 0.45)),
-        Some((map, zone)) => unreachable!("the {} has no Zone {}", map.name(), zone.0),
-    }
+    zone.map_or(OUTSIDE_PALETTE, |zone| map.layout().dressing.palette(zone))
 }
+
+/// The paints of what lies outside every Zone: bare ground round weathered brick.
+const OUTSIDE_PALETTE: Palette = paints((0.15, 0.17, 0.12), (0.3, 0.21, 0.17), (0.42, 0.4, 0.36), (1.0, 0.75, 0.45));
 
 /// A Raised Floor standing on its Zone's floor: a stage, a dais, a dock. It covers `min`..`max`
 /// (x, z), its top at `height`, solid down to its Zone's floor. Its edges are Ledges the Player can hop down from; Slopes lead up
@@ -1265,8 +838,7 @@ impl Infill {
     pub fn span(&self, map: MapId) -> (f32, f32) {
         let layout = map.layout();
         let ((_, hi), floor) = (layout.volume(self.zone), layout.floor(self.zone));
-        // The Refinery's sheds' walls and roofs are 3.6 m, not a storey.
-        let top = if map == MapId::Refinery && floor == 0.0 { refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
+        let top = layout.wall_top(floor, hi.y);
         (floor, top)
     }
 }
@@ -1440,9 +1012,9 @@ fn door(a: ZoneId, b: ZoneId, price: u64) -> Gap {
     Gap::Door(Some((a, b)), Some(price))
 }
 
-/// How far under the ceiling a pendant's globe hangs: 2.5 m in the Archive's 6 m Reading Room, else just 0.15.
+/// How far under the ceiling a pendant's globe hangs: just 0.15 m, unless the Map drops it further.
 fn pendant_drop(map: MapId, zone: ZoneId) -> f32 {
-    if map == MapId::Archive && zone == zones::archive::READING_ROOM { 2.5 } else { 0.15 }
+    map.layout().dressing.pendant_drops.iter().find(|(at, _)| *at == zone).map_or(0.15, |&(_, drop)| drop)
 }
 
 /// A light probe: a box from `lo` to `hi`, lit `colour` at `brightness`.
@@ -1456,8 +1028,7 @@ pub(crate) struct ProbeSpec {
 }
 
 /// The light probes of `map`: one over each indoor Zone's volume (to the top of its storeys), its
-/// colour mixed towards the Zone's lamps by the Look's `probe_tint`; and the Archive's small cool
-/// one under the Reading Room's lantern.
+/// colour mixed towards the Zone's lamps by the Look's `probe_tint`; and the Map's extra one.
 pub(crate) fn probes(map: MapId) -> Vec<ProbeSpec> {
     let layout = map.layout();
     let mut out: Vec<ProbeSpec> = layout
@@ -1468,18 +1039,14 @@ pub(crate) fn probes(map: MapId) -> Vec<ProbeSpec> {
             let top = (hi.y / STOREY).ceil() * STOREY;
             ProbeSpec {
                 zone: Some(zone),
-                // The Archive's stairwells run below their Zone's floor (the Map Room's, the Theatre's), so its probes reach the volume's foot.
-                lo: Vec3::new(lo.x, if map == MapId::Archive { (layout.floor(zone) - 0.25).min(lo.y - 0.05) } else { layout.floor(zone) - 0.25 }, lo.z),
+                lo: Vec3::new(lo.x, if layout.dressing.probes_reach_stairwells { (layout.floor(zone) - 0.25).min(lo.y - 0.05) } else { layout.floor(zone) - 0.25 }, lo.z),
                 hi: Vec3::new(hi.x, top + 0.3, hi.z),
                 colour: layout.look.probe_colour(palette(map, Some(zone)).light),
                 brightness: INDOOR_PROBE_BRIGHTNESS,
             }
         })
         .collect();
-    if map == MapId::Archive {
-        let (lo, hi, colour) = archive::daylight::lantern_probe();
-        out.push(ProbeSpec { zone: None, lo, hi, colour, brightness: INDOOR_PROBE_BRIGHTNESS * archive::daylight::LANTERN_PROBE_FACTOR });
-    }
+    out.extend(layout.dressing.extra_probe.map(|probe| probe()));
     out
 }
 
@@ -1538,8 +1105,8 @@ pub fn spawn_map(
 
     // The Props.
     for (nth, prop) in layout.props.iter().enumerate() {
-        // The Refinery's plant is dressed by hand (`refinery::plant`): its Props are colliders here.
-        if *map == MapId::Refinery && refinery::plant::dressed(prop) {
+        // A Prop the Map's scenery dresses by hand is only a collider here.
+        if (layout.dressing.hand_dressed)(prop) {
             b.solid_prop(prop);
         } else {
             b.prop(prop, nth);
@@ -1820,10 +1387,6 @@ pub fn spawn_map(
                 ));
             }
         }
-        if *map == MapId::Archive {
-            archive::daylight::spawn(&mut commands, &mut meshes, &mut materials);
-            archive::flood::spawn(&mut commands, &mut meshes, &mut materials, layout);
-        }
     } else {
         for &(zone, at) in layout.lamps {
             commands.spawn((
@@ -1840,10 +1403,8 @@ pub fn spawn_map(
         }
     }
     crate::maps::darkness::flood::spawn(&mut commands, &mut meshes, &mut materials, layout);
-    // The Refinery's sky: the flare stack, its flame and plume, and the plant past the wall.
-    if *map == MapId::Refinery {
-        let sprites = refinery::sky::load_sprites(asset_server.as_deref().filter(|_| can_load_images));
-        refinery::sky::spawn(&mut commands, &mut meshes, &mut materials, sprites);
+    if let Some(scenery) = layout.dressing.scenery {
+        scenery(&mut commands, &mut meshes, &mut materials, layout, asset_server.as_deref().filter(|_| can_load_images));
     }
 }
 

@@ -281,27 +281,14 @@ pub fn page_transform(page: &Page, height: f32) -> Transform {
     }
 }
 
-/// Where no page may lie on `map`'s floor at `height`: each of the Archive's Ranges' sweeps and mouth strips on that level, which a
-/// Bookcase would roll over.
+/// Where no page may lie on `map`'s floor at `height`: wherever something would roll over it.
 pub fn page_keep_out(map: super::MapId, height: f32) -> Vec<(Vec2, Vec2)> {
-    if map != super::MapId::Archive {
-        return Vec::new();
-    }
-    super::archive::RANGES
-        .iter()
-        .filter(|range| (range.floor - height).abs() < 1.0)
-        .flat_map(|range| [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]])
-        .collect()
+    (map.layout().dressing.page_keep_out)(height)
 }
 
 /// What soots a Map's walls: the rects (x, z) of its fires, which streak the wall faces within `SOOT_REACH` of them.
 pub fn soot_sources(map: super::MapId) -> &'static [(Vec2, Vec2)] {
-    const REFINERY: [(Vec2, Vec2); 3] = [(Vec2::new(-34.0, 85.0), Vec2::new(-30.0, 90.0)), (Vec2::new(3.0, 74.0), Vec2::new(8.0, 78.0)), (Vec2::new(8.0, 70.0), Vec2::new(16.0, 82.0))];
-    match map {
-        // The Flare Line's and the Furnace Line's Blazes (`BLAZE_RECTS` in `refinery.rs`) and the heater's body (x 8..16, z 70..82).
-        super::MapId::Refinery => &REFINERY,
-        _ => &[],
-    }
+    map.layout().dressing.soot
 }
 
 /// How far from a fire a wall is sooted (m).
