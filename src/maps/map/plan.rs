@@ -125,8 +125,8 @@ fn draw_map(map: MapId) {
         writeln!(svg, r##"<circle cx="{x}" cy="{y}" r="{}" fill="none" stroke="#ff9000" stroke-width="1"/>"##, clear * SCALE).unwrap();
         writeln!(svg, r##"<text x="{}" y="{}" fill="#ffb060">{name}</text>"##, x - 10.0, y + 10.0).unwrap();
     }
-    for &zone in map.layout().zones {
-        let (lo, hi) = zone.volume();
+    for zone in map.layout().zone_ids() {
+        let (lo, hi) = map.layout().volume(zone);
         let (x0, y0) = px(Vec2::new(lo.x, hi.z));
         let (x1, y1) = px(Vec2::new(hi.x, lo.z));
         writeln!(
@@ -136,7 +136,7 @@ fn draw_map(map: MapId) {
             y1 - y0
         )
         .unwrap();
-        writeln!(svg, r##"<text x="{}" y="{}" fill="#fff" font-size="10">{}</text>"##, x0 + 3.0, y0 + 12.0, zone.name()).unwrap();
+        writeln!(svg, r##"<text x="{}" y="{}" fill="#fff" font-size="10">{}</text>"##, x0 + 3.0, y0 + 12.0, map.layout().zone_name(zone)).unwrap();
     }
     writeln!(svg, "</svg>").unwrap();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/map-plan-{}.svg", map.name().to_lowercase()));

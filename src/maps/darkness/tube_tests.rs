@@ -1,6 +1,7 @@
 //! The Sanatorium's fluorescent tubes (#522), on a built Map.
 
 
+use crate::maps::map::zones;
 use super::lamp_flicker::{self, LampFlicker};
 use super::tests::{FRAME, playing, playing_with, run};
 use super::*;
@@ -51,7 +52,7 @@ fn only_the_sanatoriums_indoor_lamps_but_the_boiler_houses_are_tubes() {
     let mut app = sanatorium();
     let found = tubes(&mut app);
     let layout = MapId::Sanatorium.layout();
-    let expected = layout.lamps.iter().filter(|(zone, _)| layout.indoor(*zone) && *zone != ZoneId::BoilerHouse).count();
+    let expected = layout.lamps.iter().filter(|(zone, _)| layout.indoor(*zone) && *zone != zones::sanatorium::BOILER_HOUSE).count();
     assert_eq!(found.len(), expected);
     // No other Map's lamps have one.
     let mut other = playing(MapId::Greybox);
@@ -117,7 +118,7 @@ fn no_idle_flicker_in_the_operating_theatre() {
     let mut seen = 0;
     for _ in 0..1200 {
         app.update();
-        for tube in tubes(&mut app).into_iter().filter(|tube| tube.zone == ZoneId::OperatingTheatre) {
+        for tube in tubes(&mut app).into_iter().filter(|tube| tube.zone == zones::sanatorium::OPERATING_THEATRE) {
             assert!(!tube.bursts);
             assert!(is(tube.level, 1.0), "the Theatre's lamps are steady");
             seen += 1;
@@ -195,7 +196,7 @@ fn levels_of(app: &mut App, zones: &[ZoneId], frames: u32) -> Vec<Vec<f32>> {
         .collect()
 }
 
-const WEST: [ZoneId; 2] = [ZoneId::LongWard, ZoneId::DayRoom];
+const WEST: [ZoneId; 2] = [zones::sanatorium::LONG_WARD, zones::sanatorium::DAY_ROOM];
 
 #[test]
 fn wing_lamps_flicker_hard_through_warning_and_sealing() {
@@ -218,7 +219,7 @@ fn wing_lamps_flicker_hard_through_warning_and_sealing() {
         assert!(seen.iter().any(|&level| is(level, 0.1)), "{stage:?}: it dips to 0.1");
         assert!(seen.iter().any(|&level| level > 0.9), "{stage:?}: and comes back up");
         // The lamps of the other Wings and the corridor outside do not.
-        let calm = levels_of(&mut app, &[ZoneId::BathHall, ZoneId::WestCorridor], 40);
+        let calm = levels_of(&mut app, &[zones::sanatorium::BATH_HALL, zones::sanatorium::WEST_CORRIDOR], 40);
         assert!(calm.iter().flatten().all(|&level| level >= lamp_flicker::DIP_LEVEL - 1e-4));
         assert!(calm.iter().flatten().filter(|&&level| is(level, 1.0)).count() > calm.iter().flatten().count() / 2, "{stage:?}");
     }

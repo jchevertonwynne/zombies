@@ -3,6 +3,8 @@
 //! the Round doesn't wait for them, and those alive when the Surge stops stay and fight. The
 //! Host spawns them, and they reach every Player as any other Zombie does.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::authority::HostSimulation;
@@ -96,7 +98,7 @@ fn surge(
             continue;
         }
         let (at, kind) = entries[rand::random_range(0..entries.len())];
-        let zombie = spawn_normal_zombie(&mut commands, &assets, round.number, &modifiers.0, at, kind);
+        let zombie = spawn_normal_zombie(&mut commands, &assets, *map, round.number, &modifiers.0, at, kind);
         commands.entity(zombie).insert((Surge, CarriesOver));
         *clock = SURGE_SPAWN_GAP_SECS;
         surging += 1;
@@ -119,13 +121,12 @@ mod tests {
 
     #[test]
     fn surge_zombies_come_through_the_generators_own_zone_first_then_its_sections_active_zones() {
-        use ZoneId::*;
-        let section = [PenstockTunnel, TurbineHall, SwitchgearRoom, DrainageGallery];
-        let points = [(TurbineHall, 1), (SwitchgearRoom, 2), (CrestRoad, 3), (TurbineHall, 4), (DrainageGallery, 5)];
-        let all: ZoneSet = ZoneId::ALL.into_iter().collect();
-        assert_eq!(surge_entries(points, TurbineHall, &section, all), vec![1, 4]);
-        let away: ZoneSet = [CrestRoad, PenstockTunnel, SwitchgearRoom].into_iter().collect();
-        assert_eq!(surge_entries(points, TurbineHall, &section, away), vec![2], "never outside the Section, nor an inactive Zone");
+        let section = [zones::dam::PENSTOCK_TUNNEL, zones::dam::TURBINE_HALL, zones::dam::SWITCHGEAR_ROOM, zones::dam::DRAINAGE_GALLERY];
+        let points = [(zones::dam::TURBINE_HALL, 1), (zones::dam::SWITCHGEAR_ROOM, 2), (zones::dam::CREST_ROAD, 3), (zones::dam::TURBINE_HALL, 4), (zones::dam::DRAINAGE_GALLERY, 5)];
+        let all: ZoneSet = crate::maps::zone::ZoneSet::everything();
+        assert_eq!(surge_entries(points, zones::dam::TURBINE_HALL, &section, all), vec![1, 4]);
+        let away: ZoneSet = [zones::dam::CREST_ROAD, zones::dam::PENSTOCK_TUNNEL, zones::dam::SWITCHGEAR_ROOM].into_iter().collect();
+        assert_eq!(surge_entries(points, zones::dam::TURBINE_HALL, &section, away), vec![2], "never outside the Section, nor an inactive Zone");
     }
 }
 
@@ -151,7 +152,7 @@ mod surge_tests {
     fn dam(configure: impl FnOnce(&mut App)) -> Sim {
         Sim::on(MapId::Dam, 30.0, |app| {
             app.add_plugins((GeneratorPlugin, SurgePlugin))
-                .insert_resource(ActiveZones(ZoneId::ALL.into_iter().collect()))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                 .add_message::<Purchased>()
                 .add_message::<PlayCue>();
             configure(app);
@@ -199,7 +200,7 @@ mod surge_tests {
             .query::<&SpawnPoint>()
             .iter(world)
             .filter_map(|point| match point.kind {
-                SpawnKind::Window(barrier) if point.zone == ZoneId::TurbineHall => Some(barrier),
+                SpawnKind::Window(barrier) if point.zone == zones::dam::TURBINE_HALL => Some(barrier),
                 _ => None,
             })
             .collect();

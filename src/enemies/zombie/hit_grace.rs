@@ -175,8 +175,8 @@ fn reach_through_swipes_keep_to_hit_grace_too() {
     let player = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
     world.get_mut::<Transform>(player).unwrap().translation = feet + Vec3::Y * (PLAYER_RADIUS + PLAYER_CAPSULE_LENGTH / 2.0);
     for along in [-0.55, 0.0, 0.55] {
-        let zombie = sim.spawn(window_spawn(barrier) + Vec3::X * along, None);
-        sim.world_mut().entity_mut(zombie).insert(Entering::new(barrier));
+        let zombie = sim.spawn(window_spawn(crate::maps::map::MapId::Greybox, barrier) + Vec3::X * along, None);
+        sim.world_mut().entity_mut(zombie).insert(Entering::new(crate::maps::map::MapId::Greybox, barrier));
     }
     sim.spawn(feet + Vec3::new(0.9, 0.0, -0.3), None);
 

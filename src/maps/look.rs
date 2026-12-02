@@ -484,7 +484,7 @@ mod tests {
             assert_eq!(look.saturation, 1.0, "{map:?}");
             assert_eq!(look.probe_tint, 0.0, "{map:?}");
             assert_eq!(look.probe_colour(Color::srgb(0.1, 0.9, 0.2)), INDOOR_PROBE_COLOUR, "{map:?}");
-            for &zone in map.layout().zones {
+            for &zone in map.layout().ids() {
                 assert_eq!(fog_colour(map.layout(), zone), if map.layout().roofed && !map.layout().darkness && map.layout().indoor(zone) { INDOOR_FOG } else { look.fog });
             }
         }

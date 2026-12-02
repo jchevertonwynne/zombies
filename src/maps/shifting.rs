@@ -12,6 +12,8 @@
 //! own Leaves from the phase it is told, and nothing is carried: a body on a deck while it turns
 //! is pushed out by the move step.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -1458,7 +1460,6 @@ mod tests {
     use crate::maps::tide::TIDE_PHASES;
     use crate::maps::water::{Wading, water_at};
     use crate::maps::zone::{ActiveZones, PlayerZone, update_active_zones};
-    use ZoneId::*;
 
     fn polder() -> &'static Layout {
         MapId::Polder.layout()
@@ -1470,7 +1471,7 @@ mod tests {
     }
 
     fn all_doors() -> Vec<(ZoneId, ZoneId)> {
-        let zones = polder().zones;
+        let zones = polder().ids();
         zones.iter().flat_map(|&a| zones.iter().map(move |&b| (a, b))).collect()
     }
 
@@ -1561,7 +1562,7 @@ mod tests {
     #[test]
     fn only_a_piece_standing_at_a_rest_with_its_gate_open_joins_zones() {
         let piece = market();
-        assert_eq!(piece.open_joins(Some(0), true), [(TownSquare, LockYard)]);
+        assert_eq!(piece.open_joins(Some(0), true), [(zones::polder::TOWN_SQUARE, zones::polder::LOCK_YARD)]);
         assert!(piece.open_joins(Some(0), false).is_empty(), "the gate Door is shut");
         assert!(piece.open_joins(Some(1), true).is_empty(), "Along joins nothing");
         assert!(piece.open_joins(None, true).is_empty(), "none while it moves");
@@ -1825,7 +1826,7 @@ mod tests {
         let on_deck = Vec3::new(-22.0, 0.0, -6.0);
         let sapper = sim.spawn(on_deck, None);
         sim.world_mut().entity_mut(sapper).insert((Zombie::special(SpecialKind::Sapper, 1000.0, on_deck), Heavyweight::SAPPER));
-        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::from_iter(ZoneId::ALL);
+        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
         sim.send(SwingStarted { piece: PieceId(0), from: 0, to: 1 });
         sim.run(4);
         let world = sim.world_mut();
@@ -1847,22 +1848,22 @@ mod tests {
         };
         let world = sim.world_mut();
         let mut zones = world.query::<&mut PlayerZone>();
-        zones.iter_mut(world).next().unwrap().0 = TownSquare;
-        assert!(!active(&mut sim).contains(LockYard), "gate Door shut");
+        zones.iter_mut(world).next().unwrap().0 = zones::polder::TOWN_SQUARE;
+        assert!(!active(&mut sim).contains(zones::polder::LOCK_YARD), "gate Door shut");
         let mut doors = sim.world_mut().query::<&mut Door>();
         for mut door in doors.iter_mut(sim.world_mut()) {
-            if door.gate == Some((TownSquare, LockYard)) {
+            if door.gate == Some((zones::polder::TOWN_SQUARE, zones::polder::LOCK_YARD)) {
                 assert_eq!(door.joins, None, "a gate Door joins nothing");
                 door.open = true;
             }
         }
-        assert!(active(&mut sim).contains(LockYard), "open, with the bridge at Span");
+        assert!(active(&mut sim).contains(zones::polder::LOCK_YARD), "open, with the bridge at Span");
         show(&mut sim, 0, PiecePhase::Rest(1));
-        assert!(!active(&mut sim).contains(LockYard), "Along joins nothing");
+        assert!(!active(&mut sim).contains(zones::polder::LOCK_YARD), "Along joins nothing");
         show(&mut sim, 0, PiecePhase::Swinging { from: 1, to: 0, elapsed: 1.0 });
-        assert!(!active(&mut sim).contains(LockYard), "none count while it moves");
+        assert!(!active(&mut sim).contains(zones::polder::LOCK_YARD), "none count while it moves");
         show(&mut sim, 0, PiecePhase::Cooling { at: 0, elapsed: 1.0 });
-        assert!(active(&mut sim).contains(LockYard), "standing at Span again");
+        assert!(active(&mut sim).contains(zones::polder::LOCK_YARD), "standing at Span again");
     }
 
     /// With each Piece at each Rest, every `Gate::Rest` edge for that Rest is a clear walk.
@@ -2123,7 +2124,7 @@ mod tests {
                 .init_resource::<Teleported>()
                 .add_systems(Update, (log_kills, log_swings, log_teleports));
         });
-        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::from_iter(ZoneId::ALL);
+        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
         sim
     }
 
@@ -2572,7 +2573,7 @@ mod tests {
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(polder().seat_start(0));
         let pap: Vec<usize> = ["pap_foot", "pap_top", "pap_p"].iter().map(|name| graph.node(name).unwrap()).collect();
-        let island: Vec<usize> = graph.nodes.iter().enumerate().filter(|(_, node)| node.zone == Some(ZoneId::SluiceHouse)).map(|(i, _)| i).collect();
+        let island: Vec<usize> = graph.nodes.iter().enumerate().filter(|(_, node)| node.zone == Some(zones::polder::SLUICE_HOUSE)).map(|(i, _)| i).collect();
         let mut checked = 0;
         for phase in TIDE_PHASES {
             graph.tide = phase.level();
@@ -2741,7 +2742,7 @@ mod tests {
         let feet = query.iter(world).next().unwrap().translation - Vec3::Y * half;
         let landing = NavGraph::new(MapId::Polder).nodes[NavGraph::new(MapId::Polder).node("pd1_w").unwrap()].at;
         assert!(feet.distance(landing) < 0.3, "{feet} vs the Lock Yard's landing {landing}");
-        assert_eq!(zone_of_feet(feet), Some(ZoneId::LockYard));
+        assert_eq!(zone_of_feet(feet), Some(zones::polder::LOCK_YARD));
     }
 
     fn zone_of_feet(feet: Vec3) -> Option<ZoneId> {
@@ -2804,20 +2805,20 @@ mod tests {
             sim.world_mut().resource::<ActiveZones>().0
         };
         let world = sim.world_mut();
-        world.query::<&mut PlayerZone>().iter_mut(world).next().unwrap().0 = LockYard;
-        assert!(!active(&mut sim).contains(SluiceHouse), "the wicket is shut");
+        world.query::<&mut PlayerZone>().iter_mut(world).next().unwrap().0 = zones::polder::LOCK_YARD;
+        assert!(!active(&mut sim).contains(zones::polder::SLUICE_HOUSE), "the wicket is shut");
         let mut doors = sim.world_mut().query::<&mut Door>();
         for mut door in doors.iter_mut(sim.world_mut()) {
-            if door.gate == Some((LockYard, SluiceHouse)) {
+            if door.gate == Some((zones::polder::LOCK_YARD, zones::polder::SLUICE_HOUSE)) {
                 assert_eq!((door.joins, door.price), (None, None), "a Power Door that joins nothing");
                 door.open = true;
             }
         }
-        assert!(active(&mut sim).contains(SluiceHouse), "Shut at the start");
+        assert!(active(&mut sim).contains(zones::polder::SLUICE_HOUSE), "Shut at the start");
         show(&mut sim, 4, PiecePhase::Rest(1));
-        assert!(!active(&mut sim).contains(SluiceHouse), "Open");
+        assert!(!active(&mut sim).contains(zones::polder::SLUICE_HOUSE), "Open");
         show(&mut sim, 4, PiecePhase::Swinging { from: 0, to: 1, elapsed: 1.0 });
-        assert!(!active(&mut sim).contains(SluiceHouse), "none count while it moves");
+        assert!(!active(&mut sim).contains(zones::polder::SLUICE_HOUSE), "none count while it moves");
     }
 
     /// At every phase, the gate that is Shut has no Deep wall across its mouth, and the lock's

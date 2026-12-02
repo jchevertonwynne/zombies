@@ -3,6 +3,8 @@
 //! while Sealed. There is no timer for anyone else; like the Tide it stays diegetic. It reads the
 //! `Quarantine` stage every machine shows, so a client and a late joiner see it too.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::enemies::nav::zone_at;
@@ -92,24 +94,24 @@ mod tests {
         let map = MapId::Sanatorium;
         let warning = showing(Stage::Warning, Some(0), 2.5);
         // Inside the West Wing (the Long Ward and the Day Room): the countdown.
-        for zone in [ZoneId::LongWard, ZoneId::DayRoom] {
+        for zone in [zones::sanatorium::LONG_WARD, zones::sanatorium::DAY_ROOM] {
             assert_eq!(stage_text(map, &warning, Some(zone)).as_deref(), Some("Quarantine: the West Wing seals in 8"), "{zone:?}");
         }
         // Anywhere else: nothing. The corridor outside, another Wing, and out of doors.
-        for zone in [Some(ZoneId::WestCorridor), Some(ZoneId::Refectory), Some(ZoneId::BathHall), Some(ZoneId::IsolationWard), Some(ZoneId::Forecourt), None] {
+        for zone in [Some(zones::sanatorium::WEST_CORRIDOR), Some(zones::sanatorium::REFECTORY), Some(zones::sanatorium::BATH_HALL), Some(zones::sanatorium::ISOLATION_WARD), Some(zones::sanatorium::FORECOURT), None] {
             assert_eq!(stage_text(map, &warning, zone), None, "{zone:?}");
         }
         // The count runs down to 1, never 0.
-        assert_eq!(stage_text(map, &showing(Stage::Warning, Some(1), 9.9), Some(ZoneId::BathHall)).as_deref(), Some("Quarantine: the East Wing seals in 1"));
-        assert_eq!(stage_text(map, &showing(Stage::Warning, Some(0), 0.0), Some(ZoneId::LongWard)).as_deref(), Some("Quarantine: the West Wing seals in 10"));
+        assert_eq!(stage_text(map, &showing(Stage::Warning, Some(1), 9.9), Some(zones::sanatorium::BATH_HALL)).as_deref(), Some("Quarantine: the East Wing seals in 1"));
+        assert_eq!(stage_text(map, &showing(Stage::Warning, Some(0), 0.0), Some(zones::sanatorium::LONG_WARD)).as_deref(), Some("Quarantine: the West Wing seals in 10"));
         // Sealed: the way out, to the same Players only.
         let sealed = showing(Stage::Sealed, Some(2), 5.0);
-        assert_eq!(stage_text(map, &sealed, Some(ZoneId::ChildrensWard)).as_deref(), Some("Sealed: push a Crash Bar to get out"));
-        assert_eq!(stage_text(map, &sealed, Some(ZoneId::LongWard)), None);
-        assert_eq!(stage_text(map, &sealed, Some(ZoneId::SunRoof)), None);
+        assert_eq!(stage_text(map, &sealed, Some(zones::sanatorium::CHILDRENS_WARD)).as_deref(), Some("Sealed: push a Crash Bar to get out"));
+        assert_eq!(stage_text(map, &sealed, Some(zones::sanatorium::LONG_WARD)), None);
+        assert_eq!(stage_text(map, &sealed, Some(zones::sanatorium::SUN_ROOF)), None);
         // Every other stage says nothing to anyone.
         for stage in [Stage::Dormant, Stage::AllClear, Stage::Sealing, Stage::Release, Stage::Opening] {
-            for zone in [ZoneId::LongWard, ZoneId::DayRoom] {
+            for zone in [zones::sanatorium::LONG_WARD, zones::sanatorium::DAY_ROOM] {
                 assert_eq!(stage_text(map, &showing(stage, Some(0), 1.0), Some(zone)), None, "{stage:?}");
             }
         }

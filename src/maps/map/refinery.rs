@@ -10,7 +10,7 @@
 //!   Tank A and the North Gantry) to the west, the Pipe Bridge to the east, the Control House on stilts and the Column Platform.
 //! - The Tower Deck (y 8) round the cracking column, with Pack-a-Punch.
 //!
-//! Six flights of steel stairs (S1 to S6) climb in bays that stand in no ground Zone's box (`ZoneId::notches`), each owned by the Zone at its
+//! Six flights of steel stairs (S1 to S6) climb in bays that stand in no ground Zone's box (`ZoneDef::notches`), each owned by the Zone at its
 //! top, its Door at the foot. The one drop is the gap in the Rack Walk's east railing at z 30, on a 1 m cantilever, a 4 m fall into the Rack
 //! Road's east lane, gated on S1.
 //!
@@ -20,6 +20,8 @@
 //! Its path nodes, lamps, windows, Infills and plant (in `data`) are laid out by `tools/refinery_layout.py`, which steers every node and edge
 //! round the plant, the Infills, the pens and the bays. Every machine builds all of it from the same Layout: nothing is on the wire.
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::sapper::SapperTiming;
@@ -37,7 +39,6 @@ mod data;
 pub(crate) mod plant;
 pub(crate) mod sky;
 
-pub(in crate::maps::map) use data::WINDOWS;
 
 /// The levels: the ground, the catwalks a storey up and the Tower Deck two.
 const GROUND: f32 = 0.0;
@@ -60,16 +61,6 @@ const BLAST_TALLEST: f32 = 15.0;
 const PEN: f32 = 2.8;
 const PEN_HALF: f32 = 2.0;
 const PEN_WALL: f32 = 3.0;
-
-/// The first of the Refinery's windows in `WINDOWS`, after the other Maps'.
-const W0: u8 = (super::greybox::WINDOWS.len()
-    + super::quarry::WINDOWS.len()
-    + super::village::WINDOWS.len()
-    + super::dam::WINDOWS.len()
-    + super::cove::WINDOWS.len()
-    + super::polder::WINDOWS.len()
-    + super::sanatorium::WINDOWS.len()
-    + super::archive::WINDOWS.len()) as u8;
 
 /// The Doors' prices: D1 to D12, S1 to S5 and G1 to G3 (S6's is the Power Door PD).
 const D1: u64 = 750;
@@ -104,14 +95,12 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 pub(super) const REFINERY: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [Gatehouse, TankerDock, FittingShop, TankFarm, RackRoad, CompressorHouse, FlareYard, ColumnYard, Substation, RackWalk, TankWalk, PipeBridge, ControlHouse, ColumnPlatform, TowerDeck]
-    },
+    zones: zones::ZONES,
     // In a row across the Gatehouse, between its south wall's chalk and the weighbridge island.
     seats: [at(-4.5, GROUND, 3.5), at(-1.5, GROUND, 3.5), at(1.5, GROUND, 3.5), at(4.5, GROUND, 3.5)],
     wall_weapons: &WALL_WEAPONS,
     windows: &data::WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &RISERS,
     wading: &[],
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -140,18 +129,18 @@ pub(super) const REFINERY: Layout = Layout {
     darkness: false,
     // Twelve of the 15 Zones are out of doors: only the three sheds (the Fitting Shop, the Compressor House and the Control House) have roofs.
     outdoor: &[
-        ZoneId::Gatehouse,
-        ZoneId::TankerDock,
-        ZoneId::TankFarm,
-        ZoneId::RackRoad,
-        ZoneId::FlareYard,
-        ZoneId::ColumnYard,
-        ZoneId::Substation,
-        ZoneId::RackWalk,
-        ZoneId::TankWalk,
-        ZoneId::PipeBridge,
-        ZoneId::ColumnPlatform,
-        ZoneId::TowerDeck,
+        zones::GATEHOUSE,
+        zones::TANKER_DOCK,
+        zones::TANK_FARM,
+        zones::RACK_ROAD,
+        zones::FLARE_YARD,
+        zones::COLUMN_YARD,
+        zones::SUBSTATION,
+        zones::RACK_WALK,
+        zones::TANK_WALK,
+        zones::PIPE_BRIDGE,
+        zones::COLUMN_PLATFORM,
+        zones::TOWER_DECK,
     ],
     roofed: true,
     // The plan's edge is the blast wall: the ground round it is oily gravel and its outer faces are the blast wall's concrete (`sky` draws the
@@ -163,13 +152,13 @@ pub(super) const REFINERY: Layout = Layout {
     // The catwalks' railings are open: posts, a top rail, a mid rail and a kick plate over the solid railing's collider.
     rail_style: super::RailStyle::Open,
     // The Fitting Shop and the Compressor House keep caged bulbs; the Control House is tubes; the yards are sodium and the catwalks caged bulbs.
-    bulb_zones: &[ZoneId::FittingShop, ZoneId::CompressorHouse],
+    bulb_zones: &[zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE],
     plan: (Vec2::new(-60.0, 0.0), Vec2::new(60.0, 90.0)),
     build,
 };
 
 /// The one fixed join: the archway from the Pipe Bridge into the Control House (F1).
-const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(ZoneId::PipeBridge, ZoneId::ControlHouse)];
+const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(zones::PIPE_BRIDGE, zones::CONTROL_HOUSE)];
 
 /// The six Fuel Lines (#507, #508): seven Blazes and twelve Valves, two Valves a line, one each side of its Blazes. No path node stands in a
 /// Blaze, every nav edge that crosses one is `Gate::Fire` (`tools/refinery_layout.py`), and nothing placed stands within 1.5 m of one.
@@ -182,128 +171,128 @@ const FUEL_LINES: [FuelLine; 6] = [
     FuelLine {
         name: "Rack Line",
         blazes: &[
-            blaze(ZoneId::RackRoad, v(-3.5, 28.0), v(3.5, 32.0), GROUND),
-            blaze(ZoneId::RackRoad, v(-3.5, 44.0), v(3.5, 48.0), GROUND),
+            blaze(zones::RACK_ROAD, v(-3.5, 28.0), v(3.5, 32.0), GROUND),
+            blaze(zones::RACK_ROAD, v(-3.5, 44.0), v(3.5, 48.0), GROUND),
         ],
-        valves: &[(ZoneId::RackRoad, at(-4.5, GROUND, 24.0), Vec2::Y), (ZoneId::RackRoad, at(4.5, GROUND, 56.0), Vec2::NEG_Y)],
+        valves: &[(zones::RACK_ROAD, at(-4.5, GROUND, 24.0), Vec2::Y), (zones::RACK_ROAD, at(4.5, GROUND, 56.0), Vec2::NEG_Y)],
     },
     // The 4 m gap between the tanks: the way round is outside either tank.
     FuelLine {
         name: "Bund Line",
-        blazes: &[blaze(ZoneId::TankFarm, v(-42.0, 38.0), v(-38.0, 42.0), GROUND)],
-        valves: &[(ZoneId::TankFarm, at(-40.0, GROUND, 35.0), Vec2::Y), (ZoneId::TankFarm, at(-40.0, GROUND, 45.0), Vec2::NEG_Y)],
+        blazes: &[blaze(zones::TANK_FARM, v(-42.0, 38.0), v(-38.0, 42.0), GROUND)],
+        valves: &[(zones::TANK_FARM, at(-40.0, GROUND, 35.0), Vec2::Y), (zones::TANK_FARM, at(-40.0, GROUND, 45.0), Vec2::NEG_Y)],
     },
     // The high crossing from the Rack Walk to the tanks: the way round is S2 or S3 from the ground.
     FuelLine {
         name: "Gantry Line",
-        blazes: &[blaze(ZoneId::TankWalk, v(-30.0, 50.0), v(-26.0, 54.0), CATWALK)],
-        valves: &[(ZoneId::TankWalk, at(-33.5, CATWALK, 52.0), Vec2::X), (ZoneId::TankWalk, at(-22.5, CATWALK, 52.0), Vec2::NEG_X)],
+        blazes: &[blaze(zones::TANK_WALK, v(-30.0, 50.0), v(-26.0, 54.0), CATWALK)],
+        valves: &[(zones::TANK_WALK, at(-33.5, CATWALK, 52.0), Vec2::X), (zones::TANK_WALK, at(-22.5, CATWALK, 52.0), Vec2::NEG_X)],
     },
     // The north lane behind the stack and the drum: the way round is the open yard to the south.
     FuelLine {
         name: "Flare Line",
-        blazes: &[blaze(ZoneId::FlareYard, v(-34.0, 85.0), v(-30.0, 90.0), GROUND)],
-        valves: &[(ZoneId::FlareYard, at(-37.5, GROUND, 87.5), Vec2::X), (ZoneId::FlareYard, at(-26.5, GROUND, 87.5), Vec2::NEG_X)],
+        blazes: &[blaze(zones::FLARE_YARD, v(-34.0, 85.0), v(-30.0, 90.0), GROUND)],
+        valves: &[(zones::FLARE_YARD, at(-37.5, GROUND, 87.5), Vec2::X), (zones::FLARE_YARD, at(-26.5, GROUND, 87.5), Vec2::NEG_X)],
     },
     // The transfer lane, under the Column Platform's grating: the way round is west of the column or east of the heater.
     FuelLine {
         name: "Furnace Line",
-        blazes: &[blaze(ZoneId::ColumnYard, v(3.0, 74.0), v(8.0, 78.0), GROUND)],
-        valves: &[(ZoneId::ColumnYard, at(5.5, GROUND, 71.5), Vec2::Y), (ZoneId::ColumnYard, at(5.5, GROUND, 80.5), Vec2::NEG_Y)],
+        blazes: &[blaze(zones::COLUMN_YARD, v(3.0, 74.0), v(8.0, 78.0), GROUND)],
+        valves: &[(zones::COLUMN_YARD, at(5.5, GROUND, 71.5), Vec2::Y), (zones::COLUMN_YARD, at(5.5, GROUND, 80.5), Vec2::NEG_Y)],
     },
     // The east tanker bay: the way round is the west bay or over the platform.
     FuelLine {
         name: "Dock Line",
-        blazes: &[blaze(ZoneId::TankerDock, v(-40.0, 7.0), v(-34.0, 11.0), GROUND)],
-        valves: &[(ZoneId::TankerDock, at(-37.0, GROUND, 4.0), Vec2::Y), (ZoneId::TankerDock, at(-37.0, GROUND, 14.0), Vec2::NEG_Y)],
+        blazes: &[blaze(zones::TANKER_DOCK, v(-40.0, 7.0), v(-34.0, 11.0), GROUND)],
+        valves: &[(zones::TANKER_DOCK, at(-37.0, GROUND, 4.0), Vec2::Y), (zones::TANKER_DOCK, at(-37.0, GROUND, 14.0), Vec2::NEG_Y)],
     },
 ];
 
 /// The chalk outlines: the cheap guns either side of the Gatehouse's Quick Revive, the MP40 on the Tanker Dock's south wall, the Trench Gun in
 /// the Compressor House (indoors, close) and the AK-74u on the Column Yard's north wall.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
-    (WeaponId::M14, ZoneId::Gatehouse, at(-6.0, GROUND + CHALK, 0.2), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::Gatehouse, at(6.0, GROUND + CHALK, 0.2), Vec2::Y),
-    (WeaponId::Mp40, ZoneId::TankerDock, at(-42.0, GROUND + CHALK, 0.2), Vec2::Y),
-    (WeaponId::TrenchGun, ZoneId::CompressorHouse, at(59.8, GROUND + CHALK, 40.0), Vec2::NEG_X),
-    (WeaponId::Ak74u, ZoneId::ColumnYard, at(-4.0, GROUND + CHALK, 89.8), Vec2::NEG_Y),
+    (WeaponId::M14, zones::GATEHOUSE, at(-6.0, GROUND + CHALK, 0.2), Vec2::Y),
+    (WeaponId::Olympia, zones::GATEHOUSE, at(6.0, GROUND + CHALK, 0.2), Vec2::Y),
+    (WeaponId::Mp40, zones::TANKER_DOCK, at(-42.0, GROUND + CHALK, 0.2), Vec2::Y),
+    (WeaponId::TrenchGun, zones::COMPRESSOR_HOUSE, at(59.8, GROUND + CHALK, 40.0), Vec2::NEG_X),
+    (WeaponId::Ak74u, zones::COLUMN_YARD, at(-4.0, GROUND + CHALK, 89.8), Vec2::NEG_Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Tank Farm's south band, two Doors from the Gatehouse (D1 and
 /// D4). None is in the Gatehouse, the Control House, the Tower Deck or on a catwalk.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Tank Farm's south fire wall, east of D4.
-    (ZoneId::TankFarm, at(-26.0, GROUND, 20.65), Vec2::Y),
+    (zones::TANK_FARM, at(-26.0, GROUND, 20.65), Vec2::Y),
     // Against the Rack Road's east wall, north of D7: in the east lane.
-    (ZoneId::RackRoad, at(19.35, GROUND, 40.0), Vec2::NEG_X),
+    (zones::RACK_ROAD, at(19.35, GROUND, 40.0), Vec2::NEG_X),
     // Against the Fitting Shop's north wall, west of D5.
-    (ZoneId::FittingShop, at(30.0, GROUND, 19.35), Vec2::NEG_Y),
+    (zones::FITTING_SHOP, at(30.0, GROUND, 19.35), Vec2::NEG_Y),
     // Against the Compressor House's east wall.
-    (ZoneId::CompressorHouse, at(59.35, GROUND, 54.0), Vec2::NEG_X),
+    (zones::COMPRESSOR_HOUSE, at(59.35, GROUND, 54.0), Vec2::NEG_X),
     // Against the Column Yard's west wall.
-    (ZoneId::ColumnYard, at(-19.35, GROUND, 66.0), Vec2::X),
+    (zones::COLUMN_YARD, at(-19.35, GROUND, 66.0), Vec2::X),
     // Against the Substation's south wall, west of D10.
-    (ZoneId::Substation, at(28.0, GROUND, 60.65), Vec2::Y),
+    (zones::SUBSTATION, at(28.0, GROUND, 60.65), Vec2::Y),
 ];
 
 /// The Hellhound Spawn Points: one in every Zone, and two each in the Rack Road, the Tank Farm, the Flare Yard and the Column Yard.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 19] = [
-    (ZoneId::Gatehouse, at(12.0, GROUND, 6.0)),
-    (ZoneId::TankerDock, at(-38.0, GROUND, 16.0)),
-    (ZoneId::FittingShop, at(40.0, GROUND, 10.0)),
-    (ZoneId::TankFarm, at(-56.0, GROUND, 38.0)),
-    (ZoneId::TankFarm, at(-30.0, GROUND, 54.0)),
-    (ZoneId::RackRoad, at(-12.0, GROUND, 36.0)),
-    (ZoneId::RackRoad, at(12.0, GROUND, 46.0)),
-    (ZoneId::CompressorHouse, at(40.0, GROUND, 40.0)),
-    (ZoneId::FlareYard, at(-50.0, GROUND, 72.0)),
-    (ZoneId::FlareYard, at(-28.0, GROUND, 70.0)),
-    (ZoneId::ColumnYard, at(-8.0, GROUND, 66.0)),
-    (ZoneId::ColumnYard, at(14.0, GROUND, 86.0)),
-    (ZoneId::Substation, at(30.0, GROUND, 70.0)),
-    (ZoneId::RackWalk, at(0.0, CATWALK, 40.0)),
-    (ZoneId::TankWalk, at(-46.0, CATWALK, 52.0)),
-    (ZoneId::PipeBridge, at(20.0, CATWALK, 57.0)),
-    (ZoneId::ControlHouse, at(40.0, CATWALK, 70.0)),
-    (ZoneId::ColumnPlatform, at(-8.0, CATWALK, 68.0)),
-    (ZoneId::TowerDeck, at(-5.0, DECK, 72.0)),
+    (zones::GATEHOUSE, at(12.0, GROUND, 6.0)),
+    (zones::TANKER_DOCK, at(-38.0, GROUND, 16.0)),
+    (zones::FITTING_SHOP, at(40.0, GROUND, 10.0)),
+    (zones::TANK_FARM, at(-56.0, GROUND, 38.0)),
+    (zones::TANK_FARM, at(-30.0, GROUND, 54.0)),
+    (zones::RACK_ROAD, at(-12.0, GROUND, 36.0)),
+    (zones::RACK_ROAD, at(12.0, GROUND, 46.0)),
+    (zones::COMPRESSOR_HOUSE, at(40.0, GROUND, 40.0)),
+    (zones::FLARE_YARD, at(-50.0, GROUND, 72.0)),
+    (zones::FLARE_YARD, at(-28.0, GROUND, 70.0)),
+    (zones::COLUMN_YARD, at(-8.0, GROUND, 66.0)),
+    (zones::COLUMN_YARD, at(14.0, GROUND, 86.0)),
+    (zones::SUBSTATION, at(30.0, GROUND, 70.0)),
+    (zones::RACK_WALK, at(0.0, CATWALK, 40.0)),
+    (zones::TANK_WALK, at(-46.0, CATWALK, 52.0)),
+    (zones::PIPE_BRIDGE, at(20.0, CATWALK, 57.0)),
+    (zones::CONTROL_HOUSE, at(40.0, CATWALK, 70.0)),
+    (zones::COLUMN_PLATFORM, at(-8.0, CATWALK, 68.0)),
+    (zones::TOWER_DECK, at(-5.0, DECK, 72.0)),
 ];
 
 /// The Special Spawn Points, where a Napalm or a Shrieker rises: the Rack Road, the Tank Farm, the Column Yard and the Substation.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::RackRoad, at(12.0, GROUND, 32.0)),
-    (ZoneId::TankFarm, at(-30.0, GROUND, 28.0)),
-    (ZoneId::ColumnYard, at(-8.0, GROUND, 84.0)),
-    (ZoneId::Substation, at(50.0, GROUND, 70.0)),
+    (zones::RACK_ROAD, at(12.0, GROUND, 32.0)),
+    (zones::TANK_FARM, at(-30.0, GROUND, 28.0)),
+    (zones::COLUMN_YARD, at(-8.0, GROUND, 84.0)),
+    (zones::SUBSTATION, at(50.0, GROUND, 70.0)),
 ];
 
 /// The Risers: two in the Flare Yard, two in the Tank Farm (the bund's sludge) and two in the Rack Road's side lanes (gravel).
 const RISERS: [(ZoneId, Vec3); 6] = [
-    (ZoneId::FlareYard, at(-48.0, GROUND, 66.0)),
-    (ZoneId::FlareYard, at(-28.0, GROUND, 76.0)),
-    (ZoneId::TankFarm, at(-40.0, GROUND, 26.0)),
-    (ZoneId::TankFarm, at(-40.0, GROUND, 54.0)),
-    (ZoneId::RackRoad, at(-14.0, GROUND, 46.0)),
-    (ZoneId::RackRoad, at(14.0, GROUND, 34.0)),
+    (zones::FLARE_YARD, at(-48.0, GROUND, 66.0)),
+    (zones::FLARE_YARD, at(-28.0, GROUND, 76.0)),
+    (zones::TANK_FARM, at(-40.0, GROUND, 26.0)),
+    (zones::TANK_FARM, at(-40.0, GROUND, 54.0)),
+    (zones::RACK_ROAD, at(-14.0, GROUND, 46.0)),
+    (zones::RACK_ROAD, at(14.0, GROUND, 34.0)),
 ];
 
 /// Steel, for the stairs and the platform's steps.
 const STEEL: Color = Color::srgb(0.2, 0.21, 0.23);
 /// The loading platform in the Tanker Dock: 8 x 12 m and 1.2 m up, with steps on its north and south sides.
-const PLATFORM: RaisedFloor = RaisedFloor { zone: ZoneId::TankerDock, min: v(-32.0, 4.0), max: v(-24.0, 16.0), height: 1.2, colour: STEEL };
+const PLATFORM: RaisedFloor = RaisedFloor { zone: zones::TANKER_DOCK, min: v(-32.0, 4.0), max: v(-24.0, 16.0), height: 1.2, colour: STEEL };
 const RAISED_FLOORS: [RaisedFloor; 1] = [PLATFORM];
 
 /// The stairs: S1 to S6, each a straight 8 m flight for a storey in its bay, and the steps up onto the loading platform.
 const SLOPES: [Slope; 8] = [
-    Slope { zone: ZoneId::RackWalk, foot: at(-6.0, GROUND, 32.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::TankWalk, foot: at(-48.0, GROUND, 22.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::TankWalk, foot: at(-56.0, GROUND, 64.0), up: Vec2::NEG_Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::ControlHouse, foot: at(58.0, GROUND, 66.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::ColumnPlatform, foot: at(-14.0, GROUND, 68.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::RACK_WALK, foot: at(-6.0, GROUND, 32.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::TANK_WALK, foot: at(-48.0, GROUND, 22.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::TANK_WALK, foot: at(-56.0, GROUND, 64.0), up: Vec2::NEG_Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::CONTROL_HOUSE, foot: at(58.0, GROUND, 66.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::COLUMN_PLATFORM, foot: at(-14.0, GROUND, 68.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
     // S6 climbs from the heater's roof, a Zone over the Column Platform's catwalk, to the Tower Deck.
-    Slope { zone: ZoneId::TowerDeck, foot: at(14.0, CATWALK, 72.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::TankerDock, foot: at(-28.0, GROUND, 18.4), up: Vec2::NEG_Y, run: 2.4, rise: 1.2, width: 3.0, steps: true, colour: STEEL },
-    Slope { zone: ZoneId::TankerDock, foot: at(-28.0, GROUND, 1.6), up: Vec2::Y, run: 2.4, rise: 1.2, width: 3.0, steps: true, colour: STEEL },
+    Slope { zone: zones::TOWER_DECK, foot: at(14.0, CATWALK, 72.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.2, steps: true, colour: STEEL },
+    Slope { zone: zones::TANKER_DOCK, foot: at(-28.0, GROUND, 18.4), up: Vec2::NEG_Y, run: 2.4, rise: 1.2, width: 3.0, steps: true, colour: STEEL },
+    Slope { zone: zones::TANKER_DOCK, foot: at(-28.0, GROUND, 1.6), up: Vec2::Y, run: 2.4, rise: 1.2, width: 3.0, steps: true, colour: STEEL },
 ];
 
 /// A stretch of wall along x at `z`, from `x0` to `x1`, with gaps at absolute `x`.
@@ -376,18 +365,17 @@ fn cage_pen(b: &mut Builder, centre: Vec3, out: Vec2, in_wall: bool) {
     b.wall(lo2.min(hi2), lo2.max(hi2), centre.y, CAGE, &[]);
     let middle = at + out * PEN / 2.0;
     let size = Vec3::new(along.x * 2.0 * PEN_HALF + out.x.abs() * PEN, 0.3, along.y * 2.0 * PEN_HALF + out.y.abs() * PEN);
-    b.block(size, Vec3::new(middle.x, centre.y - 0.15, middle.y), palette(Some(ZoneId::RackWalk)).floor);
+    b.block(size, Vec3::new(middle.x, centre.y - 0.15, middle.y), palette(MapId::Refinery, Some(zones::RACK_WALK)).floor);
 }
 
 /// A stair bay's solid landing: a block from the ground to `top`.
 fn landing(b: &mut Builder, min: Vec2, max: Vec2, top: f32, zone: ZoneId) {
     let size = Vec3::new(max.x - min.x, top, max.y - min.y);
-    b.block(size, Vec3::new((min.x + max.x) / 2.0, top / 2.0, (min.y + max.y) / 2.0), palette(Some(zone)).floor);
+    b.block(size, Vec3::new((min.x + max.x) / 2.0, top / 2.0, (min.y + max.y) / 2.0), palette(MapId::Refinery, Some(zone)).floor);
 }
 
 /// The walls, Doors, railings, cages, pens and bays of the Refinery.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
     // The blast wall round the plan, 3 m high; the sheds' sides are as tall as their roofs (3.6 m), and it stands 11 m (15 m behind the Column
     // Platform) where a catwalk is close enough to be jumped from.
     xwall(b, (-60.0, 20.0), 0.0, GROUND, BLAST, vec![]);
@@ -404,18 +392,18 @@ fn build(b: &mut Builder) {
     zwall(b, 60.0, (80.0, 90.0), GROUND, BLAST, vec![]);
 
     // The fire walls between the yards: x = -20 and x = 20 (D1, D2, D6, D7, D11 and D12), z = 20 (D4, D3, D5) and z = 60 (D8, D9, D10).
-    zwall(b, -20.0, (0.0, 90.0), GROUND, FIRE_WALL, vec![(10.0, door(Gatehouse, TankerDock, D1)), (28.0, door(RackRoad, TankFarm, D6)), (75.0, door(FlareYard, ColumnYard, D11))]);
-    zwall(b, 20.0, (0.0, 90.0), GROUND, FIRE_WALL, vec![(10.0, door(Gatehouse, FittingShop, D2)), (28.0, door(RackRoad, CompressorHouse, D7)), (75.0, door(ColumnYard, Substation, D12))]);
-    xwall(b, (-60.0, 60.0), 20.0, GROUND, FIRE_WALL, vec![(-40.0, door(TankerDock, TankFarm, D4)), (-10.5, door(Gatehouse, RackRoad, D3)), (40.0, door(FittingShop, CompressorHouse, D5))]);
+    zwall(b, -20.0, (0.0, 90.0), GROUND, FIRE_WALL, vec![(10.0, door(zones::GATEHOUSE, zones::TANKER_DOCK, D1)), (28.0, door(zones::RACK_ROAD, zones::TANK_FARM, D6)), (75.0, door(zones::FLARE_YARD, zones::COLUMN_YARD, D11))]);
+    zwall(b, 20.0, (0.0, 90.0), GROUND, FIRE_WALL, vec![(10.0, door(zones::GATEHOUSE, zones::FITTING_SHOP, D2)), (28.0, door(zones::RACK_ROAD, zones::COMPRESSOR_HOUSE, D7)), (75.0, door(zones::COLUMN_YARD, zones::SUBSTATION, D12))]);
+    xwall(b, (-60.0, 60.0), 20.0, GROUND, FIRE_WALL, vec![(-40.0, door(zones::TANKER_DOCK, zones::TANK_FARM, D4)), (-10.5, door(zones::GATEHOUSE, zones::RACK_ROAD, D3)), (40.0, door(zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, D5))]);
     // z = 60 runs under S3's flight, which crosses it at x -58..-54: the fire wall stops at its two sides, which are its bay's walls.
     xwall(b, (-60.0, -58.0), 60.0, GROUND, FIRE_WALL, vec![]);
-    xwall(b, (-54.0, 60.0), 60.0, GROUND, FIRE_WALL, vec![(-40.0, door(TankFarm, FlareYard, D8)), (11.5, door(RackRoad, ColumnYard, D9)), (40.0, door(CompressorHouse, Substation, D10))]);
+    xwall(b, (-54.0, 60.0), 60.0, GROUND, FIRE_WALL, vec![(-40.0, door(zones::TANK_FARM, zones::FLARE_YARD, D8)), (11.5, door(zones::RACK_ROAD, zones::COLUMN_YARD, D9)), (40.0, door(zones::COMPRESSOR_HOUSE, zones::SUBSTATION, D10))]);
 
     // A pen behind every window on the ground, as `WINDOWS` has them; the catwalks' are cages.
     for &(zone, centre, out) in &data::WINDOWS {
         if centre.y == GROUND {
             pen(b, centre, out);
-        } else if zone != ControlHouse {
+        } else if zone != zones::CONTROL_HOUSE {
             cage_pen(b, centre, out, false);
         } else {
             cage_pen(b, centre, out, true);
@@ -430,45 +418,44 @@ fn build(b: &mut Builder) {
 
 /// The six stair bays: each fenced all round to a storey and a railing, its Door in the wall at its foot, its landing a solid block.
 fn stair_bays(b: &mut Builder) {
-    use ZoneId::*;
-    let steel = palette(Some(RackWalk)).trim;
+    let steel = palette(MapId::Refinery, Some(zones::RACK_WALK)).trim;
     // S1: x -8..-4, z 32..44, the flight z 32..40 and a landing z 40..44 open to the Rack Walk on its east side.
-    xwall(b, (-8.0, -4.0), 32.0, GROUND, FENCE, vec![(-6.0, door(RackRoad, RackWalk, S1))]);
+    xwall(b, (-8.0, -4.0), 32.0, GROUND, FENCE, vec![(-6.0, door(zones::RACK_ROAD, zones::RACK_WALK, S1))]);
     zwall(b, -8.0, (32.0, 44.0), GROUND, FENCE, vec![]);
     xwall(b, (-8.0, -4.0), 44.0, GROUND, FENCE, vec![]);
     zwall(b, -4.0, (32.0, 40.0), GROUND, FENCE, vec![]);
     zwall(b, -4.0, (40.0, 44.0), GROUND, CATWALK, vec![]);
-    landing(b, v(-8.0, 40.0), v(-4.0, 44.0), CATWALK, RackWalk);
+    landing(b, v(-8.0, 40.0), v(-4.0, 44.0), CATWALK, zones::RACK_WALK);
     // S2: x -50..-46, z 22..30, the flight z 22..30 into the Girder Ring's south side.
-    xwall(b, (-50.0, -46.0), 22.0, GROUND, FENCE, vec![(-48.0, door(TankFarm, TankWalk, S2))]);
+    xwall(b, (-50.0, -46.0), 22.0, GROUND, FENCE, vec![(-48.0, door(zones::TANK_FARM, zones::TANK_WALK, S2))]);
     zwall(b, -50.0, (22.0, 30.0), GROUND, FENCE, vec![]);
     zwall(b, -46.0, (22.0, 30.0), GROUND, FENCE, vec![]);
     // S3: x -58..-54, z 54..64, the flight z 64..56 south onto a landing z 54..56 at the North Gantry's north edge. Its west side is filled
     // solid to the blast wall, so there is no pocket behind it, and the fire wall at z 60 stops at its sides.
-    xwall(b, (-58.0, -54.0), 64.0, GROUND, FENCE, vec![(-56.0, door(FlareYard, TankWalk, S3))]);
-    b.block(Vec3::new(2.0, FENCE, 10.0), Vec3::new(-59.0, FENCE / 2.0, 59.0), palette(Some(TankFarm)).wall);
+    xwall(b, (-58.0, -54.0), 64.0, GROUND, FENCE, vec![(-56.0, door(zones::FLARE_YARD, zones::TANK_WALK, S3))]);
+    b.block(Vec3::new(2.0, FENCE, 10.0), Vec3::new(-59.0, FENCE / 2.0, 59.0), palette(MapId::Refinery, Some(zones::TANK_FARM)).wall);
     zwall(b, -58.0, (54.0, 64.0), GROUND, FENCE, vec![]);
     zwall(b, -54.0, (54.0, 64.0), GROUND, FENCE, vec![]);
-    landing(b, v(-58.0, 54.0), v(-54.0, 56.0), CATWALK, TankWalk);
+    landing(b, v(-58.0, 54.0), v(-54.0, 56.0), CATWALK, zones::TANK_WALK);
     // S4: x 56..60, z 66..76, the flight z 66..74 and a landing z 74..76 open west to the Control House's east doorway at z 75.
-    xwall(b, (56.0, 60.0), 66.0, GROUND, FENCE, vec![(58.0, door(Substation, ControlHouse, S4))]);
+    xwall(b, (56.0, 60.0), 66.0, GROUND, FENCE, vec![(58.0, door(zones::SUBSTATION, zones::CONTROL_HOUSE, S4))]);
     zwall(b, 60.0, (66.0, 76.0), GROUND, FENCE, vec![]);
     xwall(b, (56.0, 60.0), 76.0, GROUND, FENCE, vec![]);
     zwall(b, 56.0, (66.0, 73.4), GROUND, FENCE, vec![]);
     zwall(b, 56.0, (73.4, 76.0), GROUND, CATWALK, vec![]);
-    landing(b, v(56.0, 74.0), v(60.0, 76.0), CATWALK, ControlHouse);
+    landing(b, v(56.0, 74.0), v(60.0, 76.0), CATWALK, zones::CONTROL_HOUSE);
     // S5: x -16..-12, z 68..78, the flight z 68..76 and a landing z 76..78 open east onto the Column Platform.
-    xwall(b, (-16.0, -12.0), 68.0, GROUND, FENCE, vec![(-14.0, door(ColumnYard, ColumnPlatform, S5))]);
+    xwall(b, (-16.0, -12.0), 68.0, GROUND, FENCE, vec![(-14.0, door(zones::COLUMN_YARD, zones::COLUMN_PLATFORM, S5))]);
     zwall(b, -16.0, (68.0, 78.0), GROUND, FENCE, vec![]);
     xwall(b, (-16.0, -12.0), 78.0, GROUND, FENCE, vec![]);
     zwall(b, -12.0, (68.0, 76.0), GROUND, FENCE, vec![]);
     zwall(b, -12.0, (76.0, 78.0), GROUND, CATWALK, vec![]);
-    landing(b, v(-16.0, 76.0), v(-12.0, 78.0), CATWALK, ColumnPlatform);
+    landing(b, v(-16.0, 76.0), v(-12.0, 78.0), CATWALK, zones::COLUMN_PLATFORM);
     // S6: x 12..16, z 70..82, over the heater's roof (y 4): the Power Door PD in its west wall at the foot, the flight z 72..80 up to the Tower
     // Deck's level, and a landing z 80..82 that runs west over the platform to the Tower Deck's east edge.
     // The heater's roof, which S6 climbs from: the Prop is its body to 2.9 m, and this is the rest of its 4 m, so its Door (PD) isn't beside the Prop.
     b.block(Vec3::new(8.0, CATWALK - 2.9, 12.0), Vec3::new(12.0, (CATWALK + 2.9) / 2.0, 76.0), steel);
-    zwall(b, 12.0, (70.0, 80.0), CATWALK, FENCE, vec![(71.0, pdoor(ColumnPlatform, TowerDeck))]);
+    zwall(b, 12.0, (70.0, 80.0), CATWALK, FENCE, vec![(71.0, pdoor(zones::COLUMN_PLATFORM, zones::TOWER_DECK))]);
     zwall(b, 12.0, (80.0, 82.0), CATWALK, STOREY, vec![]);
     zwall(b, 16.0, (70.0, 82.0), CATWALK, FENCE, vec![]);
     xwall(b, (12.0, 16.0), 70.0, CATWALK, FENCE, vec![]);
@@ -480,22 +467,21 @@ fn stair_bays(b: &mut Builder) {
 
 /// The catwalks' railings, cages, Door walls and the Ledge, edge by edge.
 fn catwalks(b: &mut Builder) {
-    use ZoneId::*;
     // The Rack Walk (x -4..4, z 20..64): a wall at its south end (Juggernog stands against it), railings along its sides but for S1's landing on
     // the west, G3's wall, G1's wall and the one gap in the east railing at z 28.5..31.5 (the Ledge), and G2's wall at its north end.
     xwall(b, (-4.0, 4.0), 20.0, CATWALK, CAGE, vec![]);
     zrail(b, -4.0, (20.0, 32.0), CATWALK);
     zrail(b, -4.0, (44.0, 50.0), CATWALK);
-    zwall(b, -4.0, (50.0, 54.0), CATWALK, CAGE, vec![(52.0, door(TankWalk, RackWalk, G3))]);
+    zwall(b, -4.0, (50.0, 54.0), CATWALK, CAGE, vec![(52.0, door(zones::TANK_WALK, zones::RACK_WALK, G3))]);
     zrail(b, -4.0, (54.0, 64.0), CATWALK);
     zrail(b, 4.0, (20.0, 28.5), CATWALK);
     zrail(b, 4.0, (31.5, 34.0), CATWALK);
     zrail(b, 4.0, (38.0, 52.0), CATWALK);
-    zwall(b, 4.0, (52.0, 62.0), CATWALK, CAGE, vec![(57.0, door(RackWalk, PipeBridge, G1))]);
+    zwall(b, 4.0, (52.0, 62.0), CATWALK, CAGE, vec![(57.0, door(zones::RACK_WALK, zones::PIPE_BRIDGE, G1))]);
     zrail(b, 4.0, (62.0, 64.0), CATWALK);
-    xwall(b, (-4.0, 4.0), 64.0, CATWALK, CAGE, vec![(0.0, door(RackWalk, ColumnPlatform, G2))]);
+    xwall(b, (-4.0, 4.0), 64.0, CATWALK, CAGE, vec![(0.0, door(zones::RACK_WALK, zones::COLUMN_PLATFORM, G2))]);
     // The Ledge: a 1 m cantilever through the gap, railed down its two sides, its end open.
-    b.block(Vec3::new(1.0, 0.3, 3.0), Vec3::new(4.5, CATWALK - 0.15, 30.0), palette(Some(RackWalk)).floor);
+    b.block(Vec3::new(1.0, 0.3, 3.0), Vec3::new(4.5, CATWALK - 0.15, 30.0), palette(MapId::Refinery, Some(zones::RACK_WALK)).floor);
     rail(b, v(4.0, 28.5), v(5.0, 28.5), CATWALK);
     rail(b, v(4.0, 31.5), v(5.0, 31.5), CATWALK);
 
@@ -550,68 +536,65 @@ fn control_house(b: &mut Builder) {
 mod tests {
     use super::*;
     use crate::enemies::nav::NavGraph;
-    use crate::maps::map::{BOX_LOCATIONS, MapId, WINDOWS, window_spawn};
-    use ZoneId::*;
+    use crate::maps::map::{BOX_LOCATIONS, MapId, window_spawn};
 
     fn refinery() -> &'static Layout {
         MapId::Refinery.layout()
     }
 
-    const GROUND_ZONES: [ZoneId; 9] = [Gatehouse, TankerDock, FittingShop, TankFarm, RackRoad, CompressorHouse, FlareYard, ColumnYard, Substation];
-    const CATWALK_ZONES: [ZoneId; 5] = [RackWalk, TankWalk, PipeBridge, ControlHouse, ColumnPlatform];
+    const GROUND_ZONES: [ZoneId; 9] = [zones::GATEHOUSE, zones::TANKER_DOCK, zones::FITTING_SHOP, zones::TANK_FARM, zones::RACK_ROAD, zones::COMPRESSOR_HOUSE, zones::FLARE_YARD, zones::COLUMN_YARD, zones::SUBSTATION];
+    const CATWALK_ZONES: [ZoneId; 5] = [zones::RACK_WALK, zones::TANK_WALK, zones::PIPE_BRIDGE, zones::CONTROL_HOUSE, zones::COLUMN_PLATFORM];
 
     #[test]
     fn fifteen_zones_starting_in_the_gatehouse_centred_on_the_origin_twelve_of_them_out_of_doors() {
-        assert_eq!(refinery().zones.len(), 15);
-        assert_eq!(refinery().start_zone(), Gatehouse);
+        assert_eq!(refinery().ids().len(), 15);
+        assert_eq!(refinery().start_zone(), zones::GATEHOUSE);
         assert_eq!(refinery().plan, (Vec2::new(-60.0, 0.0), Vec2::new(60.0, 90.0)));
         for zone in GROUND_ZONES {
-            assert_eq!(zone.floor(), GROUND, "{}", zone.name());
+            assert_eq!(crate::maps::map::MapId::Refinery.layout().floor(zone), GROUND, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
         for zone in CATWALK_ZONES {
-            assert_eq!(zone.floor(), CATWALK, "{}", zone.name());
+            assert_eq!(crate::maps::map::MapId::Refinery.layout().floor(zone), CATWALK, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
-        assert_eq!(TowerDeck.floor(), DECK);
+        assert_eq!(crate::maps::map::MapId::Refinery.layout().floor(zones::TOWER_DECK), DECK);
         assert_eq!(refinery().outdoor.len(), 12);
-        for zone in [FittingShop, CompressorHouse, ControlHouse] {
-            assert!(refinery().indoor(zone), "{}", zone.name());
+        for zone in [zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, zones::CONTROL_HOUSE] {
+            assert!(refinery().indoor(zone), "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
-        for zone in refinery().zones.iter().filter(|zone| ![FittingShop, CompressorHouse, ControlHouse].contains(zone)) {
-            assert!(!refinery().indoor(*zone), "{}", zone.name());
+        for zone in refinery().ids().iter().filter(|zone| ![zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, zones::CONTROL_HOUSE].contains(zone)) {
+            assert!(!refinery().indoor(*zone), "{}", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
         }
         assert!(refinery().roofed && refinery().outside.is_some());
         assert!(refinery().sections.is_empty() && refinery().generators.is_empty() && !refinery().darkness && refinery().shifting.is_empty());
-        // The Refinery's 15 Zones take the ZoneSet to 125 of its 128 bits.
-        assert_eq!(ZoneId::ALL.len(), 125);
+        assert_eq!(refinery().zones.len(), 15);
         assert_eq!(MapId::Refinery.barriers().count(), 29);
-        assert_eq!(crate::maps::map::WINDOWS.len(), 227);
     }
 
     /// The Zones' boxes at #508's volumes: the Tank Walk's is its three rectangles' bounding box, and every ground Zone is a yard or shed of the grid.
     #[test]
     fn the_zones_stand_where_the_plan_puts_them() {
         let rect = |zone: ZoneId| {
-            let (lo, hi) = zone.volume();
+            let (lo, hi) = crate::maps::map::MapId::Refinery.layout().volume(zone);
             (lo.x, hi.x, lo.z, hi.z)
         };
-        assert_eq!(rect(Gatehouse), (-20.0, 20.0, 0.0, 20.0));
-        assert_eq!(rect(TankerDock), (-60.0, -20.0, 0.0, 20.0));
-        assert_eq!(rect(FittingShop), (20.0, 60.0, 0.0, 20.0));
-        assert_eq!(rect(TankFarm), (-60.0, -20.0, 20.0, 60.0));
-        assert_eq!(rect(RackRoad), (-20.0, 20.0, 20.0, 60.0));
-        assert_eq!(rect(CompressorHouse), (20.0, 60.0, 20.0, 60.0));
-        assert_eq!(rect(FlareYard), (-60.0, -20.0, 60.0, 90.0));
-        assert_eq!(rect(ColumnYard), (-20.0, 20.0, 60.0, 90.0));
-        assert_eq!(rect(Substation), (20.0, 60.0, 60.0, 90.0));
-        assert_eq!(rect(RackWalk), (-4.0, 4.0, 20.0, 64.0));
-        assert_eq!(rect(TankWalk), (-58.0, -4.0, 30.0, 64.0));
-        assert_eq!(rect(PipeBridge), (4.0, 36.0, 52.0, 62.0));
-        assert_eq!(rect(ControlHouse), (24.0, 56.0, 62.0, 86.0));
-        assert_eq!(rect(ColumnPlatform), (-12.0, 12.0, 64.0, 88.0));
-        assert_eq!(rect(TowerDeck), (-8.0, 8.0, 68.0, 84.0));
+        assert_eq!(rect(zones::GATEHOUSE), (-20.0, 20.0, 0.0, 20.0));
+        assert_eq!(rect(zones::TANKER_DOCK), (-60.0, -20.0, 0.0, 20.0));
+        assert_eq!(rect(zones::FITTING_SHOP), (20.0, 60.0, 0.0, 20.0));
+        assert_eq!(rect(zones::TANK_FARM), (-60.0, -20.0, 20.0, 60.0));
+        assert_eq!(rect(zones::RACK_ROAD), (-20.0, 20.0, 20.0, 60.0));
+        assert_eq!(rect(zones::COMPRESSOR_HOUSE), (20.0, 60.0, 20.0, 60.0));
+        assert_eq!(rect(zones::FLARE_YARD), (-60.0, -20.0, 60.0, 90.0));
+        assert_eq!(rect(zones::COLUMN_YARD), (-20.0, 20.0, 60.0, 90.0));
+        assert_eq!(rect(zones::SUBSTATION), (20.0, 60.0, 60.0, 90.0));
+        assert_eq!(rect(zones::RACK_WALK), (-4.0, 4.0, 20.0, 64.0));
+        assert_eq!(rect(zones::TANK_WALK), (-58.0, -4.0, 30.0, 64.0));
+        assert_eq!(rect(zones::PIPE_BRIDGE), (4.0, 36.0, 52.0, 62.0));
+        assert_eq!(rect(zones::CONTROL_HOUSE), (24.0, 56.0, 62.0, 86.0));
+        assert_eq!(rect(zones::COLUMN_PLATFORM), (-12.0, 12.0, 64.0, 88.0));
+        assert_eq!(rect(zones::TOWER_DECK), (-8.0, 8.0, 68.0, 84.0));
         // The Tank Walk is three rectangles: the Girder Ring, the North Gantry and the landing of S3.
-        let walk = TankWalk;
-        let on_walk = |x: f32, z: f32| walk.has(Vec3::new(x, CATWALK + 0.1, z));
+        let walk = zones::TANK_WALK;
+        let on_walk = |x: f32, z: f32| crate::maps::map::MapId::Refinery.layout().has(walk, Vec3::new(x, CATWALK + 0.1, z));
         assert!(on_walk(-48.0, 32.0) && on_walk(-30.0, 52.0) && on_walk(-56.0, 55.0));
         assert!(!on_walk(-20.0, 40.0) && !on_walk(-30.0, 60.0) && !on_walk(-56.0, 60.0));
     }
@@ -620,12 +603,12 @@ mod tests {
     #[test]
     fn refinery_zone_boxes_do_not_overlap_across_levels() {
         let mut stacked = 0;
-        for &a in refinery().zones {
-            for &b in refinery().zones.iter().filter(|&&b| b != a) {
-                let ((alo, ahi), (blo, bhi)) = (a.volume(), b.volume());
+        for &a in refinery().ids() {
+            for &b in refinery().ids().iter().filter(|&&b| b != a) {
+                let ((alo, ahi), (blo, bhi)) = (crate::maps::map::MapId::Refinery.layout().volume(a), crate::maps::map::MapId::Refinery.layout().volume(b));
                 let overlap_plan = alo.x < bhi.x && blo.x < ahi.x && alo.z < bhi.z && blo.z < ahi.z;
                 let overlap_height = alo.y < bhi.y && blo.y < ahi.y;
-                assert!(!(overlap_plan && overlap_height), "{} overlaps {}", a.name(), b.name());
+                assert!(!(overlap_plan && overlap_height), "{} overlaps {}", crate::maps::map::MapId::Refinery.layout().zone_name(a), crate::maps::map::MapId::Refinery.layout().zone_name(b));
                 if overlap_plan && !overlap_height {
                     stacked += 1;
                 }
@@ -638,8 +621,7 @@ mod tests {
     /// Zone it climbs from to the Zone at its top.
     #[test]
     fn refinery_stair_bays_sit_in_no_ground_zone() {
-        use crate::maps::zone::{REFINERY_S1, REFINERY_S2, REFINERY_S3, REFINERY_S4, REFINERY_S5, REFINERY_S6};
-        let bays = [("S1", REFINERY_S1), ("S2", REFINERY_S2), ("S3", REFINERY_S3), ("S4", REFINERY_S4), ("S5", REFINERY_S5), ("S6", REFINERY_S6)];
+        let bays = [("S1", zones::REFINERY_S1), ("S2", zones::REFINERY_S2), ("S3", zones::REFINERY_S3), ("S4", zones::REFINERY_S4), ("S5", zones::REFINERY_S5), ("S6", zones::REFINERY_S6)];
         for (name, (min, max)) in bays {
             let mut x = min.x + 0.2;
             while x < max.x {
@@ -647,7 +629,7 @@ mod tests {
                 while z < max.y {
                     for y in [0.1, 1.0, 3.0] {
                         let zone = crate::enemies::nav::zone_at(MapId::Refinery, Vec3::new(x, y, z));
-                        assert!(zone.is_none_or(|zone| zone.floor() != GROUND), "the {name}'s bay is in the {zone:?}'s box at ({x}, {y}, {z})");
+                        assert!(zone.is_none_or(|zone| crate::maps::map::MapId::Refinery.layout().floor(zone) != GROUND), "the {name}'s bay is in the {zone:?}'s box at ({x}, {y}, {z})");
                     }
                     z += 0.5;
                 }
@@ -656,12 +638,12 @@ mod tests {
         }
         // The stairs are owned by the Zone at their top: each Slope's Zone is a catwalk or the Tower Deck.
         for slope in &SLOPES[..6] {
-            assert!(slope.zone.floor() >= CATWALK, "{}", slope.zone.name());
+            assert!(crate::maps::map::MapId::Refinery.layout().floor(slope.zone) >= CATWALK, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(slope.zone));
             assert_eq!((slope.rise, slope.run), (STOREY, 8.0));
         }
         // A ground Zone's notches are exactly the bays it holds.
-        assert!(TankFarm.notches().len() == 2 && FlareYard.notches().len() == 1 && RackRoad.notches().len() == 1);
-        assert!(ColumnYard.notches().len() == 2 && Substation.notches().len() == 1);
+        assert!(crate::maps::map::MapId::Refinery.layout().zone(zones::TANK_FARM).notches.len() == 2 && crate::maps::map::MapId::Refinery.layout().zone(zones::FLARE_YARD).notches.len() == 1 && crate::maps::map::MapId::Refinery.layout().zone(zones::RACK_ROAD).notches.len() == 1);
+        assert!(crate::maps::map::MapId::Refinery.layout().zone(zones::COLUMN_YARD).notches.len() == 2 && crate::maps::map::MapId::Refinery.layout().zone(zones::SUBSTATION).notches.len() == 1);
     }
 
     /// Every Blaze of every line as (line, name, blaze).
@@ -804,9 +786,9 @@ mod tests {
     fn no_blaze_in_the_starting_zone_or_a_doorway() {
         for (_, name, blaze) in blazes() {
             assert_ne!(blaze.zone, refinery().start_zone(), "the {name}");
-            assert_eq!(blaze.floor, blaze.zone.floor(), "the {name} burns on its Zone's floor");
+            assert_eq!(blaze.floor, crate::maps::map::MapId::Refinery.layout().floor(blaze.zone), "the {name} burns on its Zone's floor");
             for corner in [blaze.min, blaze.max, Vec2::new(blaze.min.x, blaze.max.y), Vec2::new(blaze.max.x, blaze.min.y)] {
-                assert!(blaze.zone.has(Vec3::new(corner.x, blaze.floor + 0.1, corner.y)), "the {name}'s corner {corner} is in {}", blaze.zone.name());
+                assert!(crate::maps::map::MapId::Refinery.layout().has(blaze.zone, Vec3::new(corner.x, blaze.floor + 0.1, corner.y)), "the {name}'s corner {corner} is in {}", crate::maps::map::MapId::Refinery.layout().zone_name(blaze.zone));
             }
         }
         // A doorway is the middle of every Door edge's two nodes (they stand 1.8 m either side of the wall gap).
@@ -829,9 +811,9 @@ mod tests {
         let layout = refinery();
         let mut things: Vec<(String, Vec3)> = Vec::new();
         for i in 0..layout.windows.len() {
-            let barrier = crate::maps::map::BarrierId(W0 + i as u8);
-            things.push((format!("window {i}'s Barrier"), crate::maps::map::window_centre(barrier)));
-            things.push((format!("window {i}'s Spawn Point"), window_spawn(barrier)));
+            let barrier = crate::maps::map::BarrierId(i as u8);
+            things.push((format!("window {i}'s Barrier"), crate::maps::map::window_centre(MapId::Refinery, barrier)));
+            things.push((format!("window {i}'s Spawn Point"), window_spawn(crate::maps::map::MapId::Refinery, barrier)));
         }
         for &(_, at) in layout.risers.iter().chain(layout.hellhound_spawns).chain(layout.special_spawns) {
             things.push(("a Spawn Point".into(), at));
@@ -851,7 +833,7 @@ mod tests {
             things.push((format!("Box Location {i}"), BOX_LOCATIONS[i].1));
         }
         for &((a, b), at, switch_x) in crate::maps::trap::traps(MapId::Refinery) {
-            things.push((format!("the Trap at {} / {}", a.name(), b.name()), at));
+            things.push((format!("the Trap at {} / {}", crate::maps::map::MapId::Refinery.layout().zone_name(a), crate::maps::map::MapId::Refinery.layout().zone_name(b)), at));
             things.push(("a Trap switch".into(), Vec3::new(switch_x, at.y, at.z)));
         }
         for line in layout.fuel_lines {
@@ -886,7 +868,7 @@ mod tests {
             assert_eq!(line.valves.len(), 2, "the {}", line.name);
             assert!((1..=3).contains(&line.blazes.len()), "the {}", line.name);
             for &(zone, spot, facing) in line.valves {
-                assert!(zone.has(spot + Vec3::Y * 0.1), "the {}'s Valve at {spot} is in {}", line.name, zone.name());
+                assert!(crate::maps::map::MapId::Refinery.layout().has(zone, spot + Vec3::Y * 0.1), "the {}'s Valve at {spot} is in {}", line.name, crate::maps::map::MapId::Refinery.layout().zone_name(zone));
                 assert!((facing.length() - 1.0).abs() < 1e-5);
                 for blaze in line.blazes {
                     assert!(rect_distance(blaze, spot) >= 1.5, "the {}'s Valve at {spot} is {} m from its Blaze", line.name, rect_distance(blaze, spot));
@@ -1135,17 +1117,17 @@ mod tests {
                 MapId::Refinery
                     .barriers()
                     .filter_map(|barrier| {
-                        let spawn = window_spawn(barrier);
+                        let spawn = window_spawn(crate::maps::map::MapId::Refinery, barrier);
                         let hit = spatial.cast_ray(spawn + Vec3::Y * 0.5, Dir3::NEG_Y, 1.0, true, &filter);
                         let floor = hit.map(|hit| spawn.y + 0.5 - hit.distance);
-                        (floor.is_none_or(|floor| (floor - spawn.y).abs() > 0.05)).then(|| format!("window {} at {spawn}: floor {floor:?}", barrier.0 - W0))
+                        (floor.is_none_or(|floor| (floor - spawn.y).abs() > 0.05)).then(|| format!("window {} at {spawn}: floor {floor:?}", barrier.0))
                     })
                     .collect()
             })
             .unwrap();
         assert!(bad.is_empty(), "{bad:#?}");
         // 9 of the 29 are on a catwalk or the Tower Deck (the Control House's two are in its walls and count here too).
-        let cages = MapId::Refinery.barriers().filter(|b| window_spawn(*b).y > GROUND).count();
+        let cages = MapId::Refinery.barriers().filter(|b| window_spawn(crate::maps::map::MapId::Refinery, *b).y > GROUND).count();
         assert_eq!(cages, 9);
     }
 
@@ -1161,7 +1143,7 @@ mod tests {
 
     /// The cheapest price of Doors from the Gatehouse to each Zone, doors bought one by one (a fixed join costs nothing).
     fn door_costs(doors: &[(Option<(ZoneId, ZoneId)>, Option<u64>)]) -> std::collections::HashMap<ZoneId, u64> {
-        let mut cost = std::collections::HashMap::from([(Gatehouse, 0u64)]);
+        let mut cost = std::collections::HashMap::from([(zones::GATEHOUSE, 0u64)]);
         for _ in 0..30 {
             for &(joins, price) in doors {
                 let (Some((a, b)), Some(price)) = (joins, price) else { continue };
@@ -1192,11 +1174,11 @@ mod tests {
         assert_eq!(doors.len(), 21);
         assert_eq!(doors.iter().filter(|(_, price)| price.is_none()).count(), 1, "one Power Door");
         let cost = door_costs(&doors);
-        assert_eq!(cost[&ControlHouse], 3000);
+        assert_eq!(cost[&zones::CONTROL_HOUSE], 3000);
         // The dearer way, D2, D5, D10 and S4, is 4000.
         let price = |a: ZoneId, b: ZoneId| doors.iter().find(|(joins, _)| matches!(joins, Some((x, y)) if (*x, *y) == (a, b) || (*x, *y) == (b, a))).and_then(|d| d.1).unwrap();
-        assert_eq!(price(Gatehouse, FittingShop) + price(FittingShop, CompressorHouse) + price(CompressorHouse, Substation) + price(Substation, ControlHouse), 4000);
-        assert_eq!(price(Gatehouse, RackRoad) + price(RackRoad, RackWalk) + price(RackWalk, PipeBridge), 3000);
+        assert_eq!(price(zones::GATEHOUSE, zones::FITTING_SHOP) + price(zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE) + price(zones::COMPRESSOR_HOUSE, zones::SUBSTATION) + price(zones::SUBSTATION, zones::CONTROL_HOUSE), 4000);
+        assert_eq!(price(zones::GATEHOUSE, zones::RACK_ROAD) + price(zones::RACK_ROAD, zones::RACK_WALK) + price(zones::RACK_WALK, zones::PIPE_BRIDGE), 3000);
     }
 
     /// PD opens on the Power, so Pack-a-Punch is the Doors that reach the Control House and the Column Platform: D3, S1, G1 and G2 come to 4000.
@@ -1206,7 +1188,7 @@ mod tests {
         let mut sim = Sim::on(MapId::Refinery, 60.0, |_| {});
         let doors = doors_of(&mut sim);
         let power_door = doors.iter().find(|(_, price)| price.is_none()).unwrap().0.unwrap();
-        assert!(power_door == (ColumnPlatform, TowerDeck) || power_door == (TowerDeck, ColumnPlatform));
+        assert!(power_door == (zones::COLUMN_PLATFORM, zones::TOWER_DECK) || power_door == (zones::TOWER_DECK, zones::COLUMN_PLATFORM));
         let bought: Vec<((ZoneId, ZoneId), u64)> = doors.iter().filter_map(|&(joins, price)| Some((joins?, price?))).collect();
         assert_eq!(bought.len(), 20);
         let mut cheapest = u64::MAX;
@@ -1215,7 +1197,7 @@ mod tests {
             if cost >= cheapest {
                 continue;
             }
-            let mut reached = std::collections::HashSet::from([Gatehouse]);
+            let mut reached = std::collections::HashSet::from([zones::GATEHOUSE]);
             loop {
                 let before = reached.len();
                 for (i, &((a, b), _)) in bought.iter().enumerate() {
@@ -1235,7 +1217,7 @@ mod tests {
                 }
             }
             // The Power is on once the Control House is reached; PD then joins the Column Platform to the Tower Deck.
-            if reached.contains(&ControlHouse) && reached.contains(&ColumnPlatform) {
+            if reached.contains(&zones::CONTROL_HOUSE) && reached.contains(&zones::COLUMN_PLATFORM) {
                 cheapest = cost;
             }
         }
@@ -1243,7 +1225,7 @@ mod tests {
         // The ground route (D3, D9 and S5) reaches the Column Platform for 3000 too.
         let mut sim = Sim::on(MapId::Refinery, 60.0, |_| {});
         let cost = door_costs(&doors_of(&mut sim));
-        assert_eq!(cost[&ColumnPlatform], 3000);
+        assert_eq!(cost[&zones::COLUMN_PLATFORM], 3000);
     }
 
     #[test]
@@ -1253,7 +1235,7 @@ mod tests {
         let doors = doors_of(&mut sim);
         let first = MapId::Refinery.box_locations().next().unwrap();
         let zone = BOX_LOCATIONS[first].0;
-        let mut hops = std::collections::HashMap::from([(Gatehouse, 0u32)]);
+        let mut hops = std::collections::HashMap::from([(zones::GATEHOUSE, 0u32)]);
         for step in 0..8 {
             for &(joins, _) in &doors {
                 let Some((a, b)) = joins else { continue };
@@ -1264,7 +1246,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(zone, TankFarm);
+        assert_eq!(zone, zones::TANK_FARM);
         assert_eq!(hops[&zone], 2, "the Box starts in the Tank Farm, two Doors out (D1 and D4)");
         assert_eq!(door_costs(&doors)[&zone], 1750);
     }
@@ -1276,30 +1258,30 @@ mod tests {
         assert_eq!(layout.risers.len(), 6);
         assert_eq!(layout.hellhound_spawns.len(), 19);
         assert_eq!(layout.lamps.len(), 87);
-        for &zone in layout.zones {
-            let want = if matches!(zone, RackRoad | TankFarm | FlareYard | ColumnYard) { 2 } else { 1 };
-            assert_eq!(layout.hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", zone.name());
+        for &zone in layout.ids() {
+            let want = if matches!(zone, zones::RACK_ROAD | zones::TANK_FARM | zones::FLARE_YARD | zones::COLUMN_YARD) { 2 } else { 1 };
+            assert_eq!(layout.hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
         let specials: Vec<ZoneId> = layout.special_spawns.iter().map(|&(zone, _)| zone).collect();
-        assert_eq!(specials, [RackRoad, TankFarm, ColumnYard, Substation]);
+        assert_eq!(specials, [zones::RACK_ROAD, zones::TANK_FARM, zones::COLUMN_YARD, zones::SUBSTATION]);
         let boxes: Vec<ZoneId> = MapId::Refinery.box_locations().map(|i| BOX_LOCATIONS[i].0).collect();
-        assert_eq!(boxes, [TankFarm, RackRoad, FittingShop, CompressorHouse, ColumnYard, Substation]);
-        let zones_of = |zone: ZoneId| MapId::Refinery.barriers().filter(|b| WINDOWS[b.0 as usize].0 == zone).count();
-        for (zone, count) in [(Gatehouse, 2), (TankerDock, 3), (FittingShop, 3), (FlareYard, 3), (Substation, 3), (TankFarm, 2), (CompressorHouse, 2), (ColumnYard, 2)] {
-            assert_eq!(zones_of(zone), count, "{}", zone.name());
+        assert_eq!(boxes, [zones::TANK_FARM, zones::RACK_ROAD, zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, zones::COLUMN_YARD, zones::SUBSTATION]);
+        let zones_of = |zone: ZoneId| MapId::Refinery.barriers().filter(|b| MapId::Refinery.layout().windows[usize::from(b.0)].0 == zone).count();
+        for (zone, count) in [(zones::GATEHOUSE, 2), (zones::TANKER_DOCK, 3), (zones::FITTING_SHOP, 3), (zones::FLARE_YARD, 3), (zones::SUBSTATION, 3), (zones::TANK_FARM, 2), (zones::COMPRESSOR_HOUSE, 2), (zones::COLUMN_YARD, 2)] {
+            assert_eq!(zones_of(zone), count, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
-        for zone in [TankWalk, ColumnPlatform, ControlHouse] {
-            assert_eq!(zones_of(zone), 2, "{}", zone.name());
+        for zone in [zones::TANK_WALK, zones::COLUMN_PLATFORM, zones::CONTROL_HOUSE] {
+            assert_eq!(zones_of(zone), 2, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
-        for zone in [RackWalk, PipeBridge, TowerDeck] {
-            assert_eq!(zones_of(zone), 1, "{}", zone.name());
+        for zone in [zones::RACK_WALK, zones::PIPE_BRIDGE, zones::TOWER_DECK] {
+            assert_eq!(zones_of(zone), 1, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
-        assert_eq!(zones_of(RackRoad), 0);
+        assert_eq!(zones_of(zones::RACK_ROAD), 0);
         // Every lamp: 28 sodium posts, 17 catwalk lamps and 42 indoor ones.
         let lamps_in = |zones: &[ZoneId]| layout.lamps.iter().filter(|(zone, _)| zones.contains(zone)).count();
-        assert_eq!(lamps_in(&[Gatehouse, TankerDock, TankFarm, RackRoad, FlareYard, ColumnYard, Substation]), 28);
-        assert_eq!(lamps_in(&[RackWalk, TankWalk, PipeBridge, ColumnPlatform, TowerDeck]), 17);
-        assert_eq!(lamps_in(&[FittingShop, CompressorHouse, ControlHouse]), 42);
+        assert_eq!(lamps_in(&[zones::GATEHOUSE, zones::TANKER_DOCK, zones::TANK_FARM, zones::RACK_ROAD, zones::FLARE_YARD, zones::COLUMN_YARD, zones::SUBSTATION]), 28);
+        assert_eq!(lamps_in(&[zones::RACK_WALK, zones::TANK_WALK, zones::PIPE_BRIDGE, zones::COLUMN_PLATFORM, zones::TOWER_DECK]), 17);
+        assert_eq!(lamps_in(&[zones::FITTING_SHOP, zones::COMPRESSOR_HOUSE, zones::CONTROL_HOUSE]), 42);
         // Every Hellhound, Special and Riser Spawn Point stands in the Zone it serves.
         for &(zone, at) in layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.risers) {
             assert_eq!(crate::enemies::nav::zone_at(MapId::Refinery, at + Vec3::Y * 0.1), Some(zone), "a Spawn Point at {at}");
@@ -1312,7 +1294,7 @@ mod tests {
         let graph = NavGraph::new(MapId::Refinery);
         for barrier in MapId::Refinery.barriers() {
             let edges: Vec<_> = graph.edges.iter().filter(|e| e.gate == crate::enemies::nav::Gate::Barrier(barrier)).collect();
-            assert_eq!(edges.len(), 1, "window {}", barrier.0 - W0);
+            assert_eq!(edges.len(), 1, "window {}", barrier.0);
         }
     }
 
@@ -1329,32 +1311,32 @@ mod tests {
         assert_eq!(&layout.props[..data::PLANT.len()], &data::PLANT[..]);
         assert_eq!(&layout.props[data::PLANT.len()..], &data::PROPS[..]);
         let table = [
-            (Gatehouse, vec![(Sandbags, 4), (Machine, 1), (Barrel, 2)]),
-            (TankerDock, vec![(Vehicle, 2), (Machine, 2), (Barrel, 6), (Crate, 2)]),
-            (FittingShop, vec![(Machine, 2), (Shelf, 2), (Table, 2), (Crate, 1)]),
-            (TankFarm, vec![(Ladder, 2), (Barrel, 4), (Machine, 1)]),
-            (RackRoad, vec![(Pipe, 3), (Barrel, 3), (Machine, 2)]),
-            (CompressorHouse, vec![(Machine, 4), (Pipe, 2), (Shelf, 1)]),
-            (FlareYard, vec![(Barrel, 3), (Sandbags, 2), (Pipe, 1)]),
-            (ColumnYard, vec![(Pipe, 2), (Machine, 2), (Barrel, 2)]),
-            (Substation, vec![(Machine, 5)]),
-            (ControlHouse, vec![(Table, 3), (Machine, 3)]),
-            (ColumnPlatform, vec![(Machine, 1)]),
+            (zones::GATEHOUSE, vec![(Sandbags, 4), (Machine, 1), (Barrel, 2)]),
+            (zones::TANKER_DOCK, vec![(Vehicle, 2), (Machine, 2), (Barrel, 6), (Crate, 2)]),
+            (zones::FITTING_SHOP, vec![(Machine, 2), (Shelf, 2), (Table, 2), (Crate, 1)]),
+            (zones::TANK_FARM, vec![(Ladder, 2), (Barrel, 4), (Machine, 1)]),
+            (zones::RACK_ROAD, vec![(Pipe, 3), (Barrel, 3), (Machine, 2)]),
+            (zones::COMPRESSOR_HOUSE, vec![(Machine, 4), (Pipe, 2), (Shelf, 1)]),
+            (zones::FLARE_YARD, vec![(Barrel, 3), (Sandbags, 2), (Pipe, 1)]),
+            (zones::COLUMN_YARD, vec![(Pipe, 2), (Machine, 2), (Barrel, 2)]),
+            (zones::SUBSTATION, vec![(Machine, 5)]),
+            (zones::CONTROL_HOUSE, vec![(Table, 3), (Machine, 3)]),
+            (zones::COLUMN_PLATFORM, vec![(Machine, 1)]),
         ];
         let mut total = 0;
         for (zone, kinds) in &table {
             for &(kind, count) in kinds {
-                assert_eq!(data::PROPS.iter().filter(|prop| prop.zone == *zone && prop.kind == kind).count(), count, "{kind:?} in the {}", zone.name());
+                assert_eq!(data::PROPS.iter().filter(|prop| prop.zone == *zone && prop.kind == kind).count(), count, "{kind:?} in the {}", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
             }
             let (all, listed) = (data::PROPS.iter().filter(|prop| prop.zone == *zone).count(), kinds.iter().map(|(_, n)| n).sum::<usize>());
-            assert_eq!(all, listed, "the {}'s Props", zone.name());
+            assert_eq!(all, listed, "the {}'s Props", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
             total += all;
         }
         assert_eq!(total, 72);
         let (mut fitted, mut models) = (0, std::collections::BTreeSet::new());
         for (nth, prop) in layout.props.iter().enumerate().skip(data::PLANT.len()) {
-            let variant = prop_variant(prop.zone, prop.kind, nth, prop.size).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
-            let (path, unit) = variant.model.unwrap_or_else(|| panic!("the {:?} at {} in the {} names no model and would stay a box", prop.kind, prop.at, prop.zone.name()));
+            let variant = prop_variant(crate::maps::map::MapId::Refinery, prop.zone, prop.kind, nth, prop.size).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
+            let (path, unit) = variant.model.unwrap_or_else(|| panic!("the {:?} at {} in the {} names no model and would stay a box", prop.kind, prop.at, crate::maps::map::MapId::Refinery.layout().zone_name(prop.zone)));
             let fit = fitting::fit(unit, prop.size).unwrap_or_else(|| panic!("{path} does not fit the {:?} at {} ({})", prop.kind, prop.at, prop.size));
             assert!(fit.scale.to_array().into_iter().all(|s| (1.0 - fitting::MAX_STRETCH..=1.0 + fitting::MAX_STRETCH).contains(&s)), "{:?} at {}: {fit:?}", prop.kind, prop.at);
             models.insert(path);
@@ -1367,9 +1349,9 @@ mod tests {
             assert!(models.iter().any(|path| path.starts_with(unit)), "no Prop wears {unit}");
         }
         // The tankers are the Dock's two long Machines, the transformers the pen's three, the pump sets the Compressor House's four.
-        assert!(data::PROPS.iter().filter(|prop| prop.kind == crate::maps::map::PropKind::Vehicle).all(|prop| prop.zone == TankerDock && prop.size == Vec3::new(4.0, 3.0, 12.0)));
-        assert_eq!(layout.pump_sets().count(), 4);
-        assert!(layout.pump_sets().all(|at| CompressorHouse.has(at)));
+        assert!(data::PROPS.iter().filter(|prop| prop.kind == crate::maps::map::PropKind::Vehicle).all(|prop| prop.zone == zones::TANKER_DOCK && prop.size == Vec3::new(4.0, 3.0, 12.0)));
+        assert_eq!(MapId::Refinery.pump_sets().count(), 4);
+        assert!(MapId::Refinery.pump_sets().all(|at| crate::maps::map::MapId::Refinery.layout().has(zones::COMPRESSOR_HOUSE, at)));
     }
 
     /// Every machine builds the same Props from the Layout, and nothing about them is on the wire: two separately built Refineries (a Host's and a client's
@@ -1414,7 +1396,7 @@ mod tests {
         let mut bad = Vec::new();
         for prop in data::PROPS.iter() {
             let rect = (Vec2::new(prop.at.x - prop.size.x / 2.0, prop.at.z - prop.size.z / 2.0), Vec2::new(prop.at.x + prop.size.x / 2.0, prop.at.z + prop.size.z / 2.0));
-            let floor = prop.zone.floor();
+            let floor = crate::maps::map::MapId::Refinery.layout().floor(prop.zone);
             for (_, name, blaze) in blazes() {
                 if (blaze.floor - floor).abs() < 1.0 && gap(rect, (blaze.min, blaze.max)) < 1.5 {
                     bad.push(format!("the {:?} at {} is {:.2} m from the {name}'s Blaze", prop.kind, prop.at, gap(rect, (blaze.min, blaze.max))));
@@ -1428,7 +1410,7 @@ mod tests {
                     }
                 }
             }
-            for &(zone, at) in layout.lamps.iter().filter(|(zone, at)| *zone == prop.zone && at.y - zone.floor() > 6.0 && at.y - zone.floor() < 7.5) {
+            for &(zone, at) in layout.lamps.iter().filter(|(zone, at)| *zone == prop.zone && at.y - crate::maps::map::MapId::Refinery.layout().floor(*zone) > 6.0 && at.y - crate::maps::map::MapId::Refinery.layout().floor(*zone) < 7.5) {
                 let d = gap(rect, (Vec2::new(at.x, at.z), Vec2::new(at.x, at.z)));
                 if d < 0.9 && zone == prop.zone {
                     bad.push(format!("the {:?} at {} is {d:.2} m from the post lamp at {at}", prop.kind, prop.at));

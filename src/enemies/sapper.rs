@@ -12,6 +12,8 @@
 //! stunned by the Thundergun. It's never cleaned up: stuck, it's moved on toward its target. It
 //! carries over between Rounds with its health and helmet, and every death drops a Power-up.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 use bevy_transform_interpolation::TranslationEasingState;
 
@@ -626,7 +628,7 @@ fn spawn_sapper(
     let (point, barrier) = windows[rand::random_range(0..windows.len())];
     let health = SpecialKind::Sapper.health(zombie_health(round.number) as f32);
     let zombie = spawn_sapper_body(&mut commands, &zombie_assets, &assets, point, health, 1.0, &SpawnProfile::default());
-    commands.entity(zombie).insert((Entering::new(barrier), CarriesOver, Heavyweight::SAPPER));
+    commands.entity(zombie).insert((Entering::new(map.as_deref().copied().unwrap_or_default(), barrier), CarriesOver, Heavyweight::SAPPER));
     // Every Plank off in one blow.
     barriers.smash(barrier);
     cues.write(SpecialCue {
@@ -687,7 +689,7 @@ pub(crate) fn spawn_requested_sappers(
             entity.insert(CarriesOver);
         }
         if let Some(barrier) = barrier {
-            entity.insert(Entering::new(barrier));
+            entity.insert(Entering::new(entry.map(), barrier));
         }
     }
 }
@@ -1343,12 +1345,11 @@ mod tests {
 
     #[test]
     fn the_sapper_comes_through_a_window_in_the_players_zone_first() {
-        use ZoneId::*;
-        let active = ZoneSet::from_iter([StartRoom, WestHall]);
-        let points = [(StartRoom, 1), (WestHall, 2), (Yard, 3), (StartRoom, 4)];
-        assert_eq!(window_candidates(points, StartRoom, active), [1, 4]);
-        assert_eq!(window_candidates(points, EastHall, active), [1, 2, 4]);
-        assert!(window_candidates([(Yard, 3)], StartRoom, active).is_empty());
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM, zones::greybox::WEST_HALL]);
+        let points = [(zones::greybox::START_ROOM, 1), (zones::greybox::WEST_HALL, 2), (zones::greybox::YARD, 3), (zones::greybox::START_ROOM, 4)];
+        assert_eq!(window_candidates(points, zones::greybox::START_ROOM, active), [1, 4]);
+        assert_eq!(window_candidates(points, zones::greybox::EAST_HALL, active), [1, 2, 4]);
+        assert!(window_candidates([(zones::greybox::YARD, 3)], zones::greybox::START_ROOM, active).is_empty());
     }
 
     fn at(target: u32, job: impl Into<Job>, x: f32, powered: bool, in_use: bool) -> Candidate<u32> {
@@ -1567,7 +1568,7 @@ mod taking_tests {
         let mut sim = Sim::on(MapId::Dam, 30.0, |app| {
             app.init_resource::<Teleporter>()
                 .init_resource::<Power>()
-                .insert_resource(ActiveZones(ZoneSet::from_iter(ZoneId::ALL)))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                 .add_message::<BonusPoints>()
                 .add_message::<DropPowerUp>()
                 .add_systems(Startup, load_assets)
@@ -1680,7 +1681,7 @@ mod wheel_tests {
             app.add_plugins(crate::maps::shifting::ShiftingPlugin)
                 .init_resource::<Teleporter>()
                 .init_resource::<Power>()
-                .insert_resource(ActiveZones(ZoneSet::from_iter(ZoneId::ALL)))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                 .add_message::<BonusPoints>()
                 .add_message::<DropPowerUp>()
                 .add_message::<Purchased>()
@@ -1798,7 +1799,7 @@ mod fuel_line_tests {
             app.add_plugins(FirePlugin)
                 .init_resource::<Teleporter>()
                 .init_resource::<Power>()
-                .insert_resource(ActiveZones(ZoneSet::from_iter(ZoneId::ALL)))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                 .add_message::<BonusPoints>()
                 .add_message::<DropPowerUp>()
                 .add_message::<HoldPurchased>()

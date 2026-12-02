@@ -3,6 +3,8 @@
 //! to know. Perk Machines, Traps and Pack-a-Punch ask `Supply`, which reads `Power` on a Map with
 //! a Power Switch and the Generators (see `generator`) on a Map with them.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -385,7 +387,7 @@ mod tests {
     fn with_a_power_switch_everything_waits_for_the_power() {
         let generators = Generators::for_map(MapId::Greybox);
         let (off, on) = (Powering::new(false, Some(&generators)), Powering::new(true, Some(&generators)));
-        for zone in [Some(crate::maps::zone::ZoneId::PowerRoom), None] {
+        for zone in [Some(zones::greybox::POWER_ROOM), None] {
             assert!(!off.powers(zone));
             assert!(on.powers(zone));
             assert!(!off.cut_off(zone), "a Power Switch's Power never goes back off");
@@ -402,16 +404,15 @@ mod tests {
     #[test]
     fn with_generators_each_machine_waits_for_its_section() {
         use crate::maps::generator::SectionId;
-        use crate::maps::zone::ZoneId;
         let mut generators = Generators::for_map(MapId::Dam);
         let index = |section| MapId::Dam.layout().generators.iter().position(|generator| generator.section == section).unwrap();
         let powered = |power_on, generators: &Generators, zone| Powering::new(power_on, Some(generators)).powers(Some(zone));
-        assert!(!powered(true, &generators, ZoneId::SwitchgearRoom), "the Power counts for nothing");
-        assert!(Powering::new(true, Some(&generators)).cut_off(Some(ZoneId::SwitchgearRoom)));
-        assert!(powered(false, &generators, ZoneId::CrestRoad));
+        assert!(!powered(true, &generators, zones::dam::SWITCHGEAR_ROOM), "the Power counts for nothing");
+        assert!(Powering::new(true, Some(&generators)).cut_off(Some(zones::dam::SWITCHGEAR_ROOM)));
+        assert!(powered(false, &generators, zones::dam::CREST_ROAD));
         generators.hold(index(SectionId::TurbineHall));
-        assert!(powered(false, &generators, ZoneId::SwitchgearRoom));
-        assert!(!powered(false, &generators, ZoneId::TowerHead));
+        assert!(powered(false, &generators, zones::dam::SWITCHGEAR_ROOM));
+        assert!(!powered(false, &generators, zones::dam::TOWER_HEAD));
         assert!(!Powering::new(true, Some(&generators)).powers_pack_a_punch());
         assert!(Powering::new(false, Some(&generators)).has_been_on(), "once any Generator is Held");
         generators.hold(index(SectionId::IntakeTower));

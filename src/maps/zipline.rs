@@ -3,6 +3,8 @@
 //! stops or ends early, so it is part of the movement step and a client replaying its inputs rides
 //! exactly as the Host does. Zombies never use one, and a line joins no Zones.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::economy::buy::Focus;
@@ -216,7 +218,7 @@ mod tests {
     use super::*;
 
     fn line() -> Zipline {
-        Zipline { zone: ZoneId::Lighthouse, from: Vec3::new(0.0, 20.0, 0.0), to: Vec3::new(30.0, 4.0, 40.0), lands_in: ZoneId::Shingle }
+        Zipline { zone: zones::cove::LIGHTHOUSE, from: Vec3::new(0.0, 20.0, 0.0), to: Vec3::new(30.0, 4.0, 40.0), lands_in: zones::cove::SHINGLE }
     }
 
     /// Rides `line` in `dt` steps from the start, returning seconds taken.
@@ -296,13 +298,13 @@ mod tests {
     #[test]
     fn open_zones_follow_open_joins_from_the_start() {
         let cove = MapId::Cove;
-        assert_eq!(cove.layout().start_zone(), ZoneId::Strand);
+        assert_eq!(cove.layout().start_zone(), zones::cove::STRAND);
         let none = open_zones(cove, []);
-        assert!(none.contains(ZoneId::Strand) && !none.contains(ZoneId::Shingle));
-        let some = open_zones(cove, [(ZoneId::Strand, ZoneId::Shingle), (ZoneId::Shingle, ZoneId::SeaCave)]);
-        assert!(some.contains(ZoneId::Shingle) && some.contains(ZoneId::SeaCave) && !some.contains(ZoneId::Boathouse));
+        assert!(none.contains(zones::cove::STRAND) && !none.contains(zones::cove::SHINGLE));
+        let some = open_zones(cove, [(zones::cove::STRAND, zones::cove::SHINGLE), (zones::cove::SHINGLE, zones::cove::SEA_CAVE)]);
+        assert!(some.contains(zones::cove::SHINGLE) && some.contains(zones::cove::SEA_CAVE) && !some.contains(zones::cove::BOATHOUSE));
         // A join works from either end.
-        assert!(open_zones(cove, [(ZoneId::Boathouse, ZoneId::Strand)]).contains(ZoneId::Boathouse));
+        assert!(open_zones(cove, [(zones::cove::BOATHOUSE, zones::cove::STRAND)]).contains(zones::cove::BOATHOUSE));
     }
 
     #[test]
@@ -311,9 +313,9 @@ mod tests {
         assert_eq!(MapId::Cove.layout().ziplines.len(), 3);
         assert!(lands(open_zones(MapId::Cove, [])).is_empty());
         let mut some = open_zones(MapId::Cove, []);
-        some.insert(ZoneId::Piazza);
-        assert_eq!(lands(some), vec![ZoneId::Piazza]);
-        let every: ZoneSet = ZoneId::ALL.into_iter().collect();
+        some.insert(zones::cove::PIAZZA);
+        assert_eq!(lands(some), vec![zones::cove::PIAZZA]);
+        let every: ZoneSet = crate::maps::zone::ZoneSet::everything();
         assert_eq!(lands(every).len(), 3);
         assert!(working(MapId::Greybox, every).is_empty());
     }

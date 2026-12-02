@@ -25,6 +25,7 @@
 //! the parts are drawn from code when they are not, so headless runs need no asset files. With no sprites on disk the cards are left
 //! out and the rest still builds.
 
+use crate::maps::map::zones;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -35,7 +36,6 @@ use super::fire::{FireClock, FireShown, FuelLine, FuelLineId, FuelLines, LinePha
 use super::map::MapId;
 use super::map::decals::{Decal, DecalPiece};
 use super::map::textures::{Material, Shape, Textured, box_uv_mesh, on_disk};
-use super::zone::ZoneId;
 use crate::enemies::zombie::{Dying, Zombie, burns_in_a_blaze};
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::state::{InRun, world_runs};
@@ -659,7 +659,7 @@ pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials:
             ));
         }
         // The Furnace Blaze burns under the Column Platform's grating: its glow strip is on the grating's underside.
-        if blaze.zone == ZoneId::ColumnYard {
+        if blaze.zone == zones::refinery::COLUMN_YARD {
             commands.spawn((
                 InRun,
                 Name::new("Grating glow"),
@@ -679,7 +679,7 @@ pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials:
             ));
         }
         // The light: the entity is kept, and its intensity is set.
-        let light_height = if blaze.zone == ZoneId::ColumnYard { FURNACE_LIGHT_HEIGHT } else { LIGHT_HEIGHT };
+        let light_height = if blaze.zone == zones::refinery::COLUMN_YARD { FURNACE_LIGHT_HEIGHT } else { LIGHT_HEIGHT };
         commands.spawn((
             InRun,
             Name::new(format!("Blaze light of the {}", line.name)),

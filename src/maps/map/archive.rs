@@ -23,6 +23,8 @@
 //! the Material Sets and the Props each come in a later ticket. Its path
 //! nodes, lamps, windows, stairwells and Props (in `data`) are laid out by `tools/archive_layout.py`.
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::sapper::SapperTiming;
@@ -42,7 +44,6 @@ pub(crate) mod daylight;
 #[path = "archive/flood.rs"]
 pub(crate) mod flood;
 
-pub(in crate::maps::map) use data::WINDOWS;
 
 /// The levels: the Cellar, the Stacks level a storey up and the Reading level two up.
 const CELLAR: f32 = 0.0;
@@ -56,15 +57,6 @@ const PEN_WALL: f32 = 3.0;
 /// How far a window's hatch wall stands in from the wall it faces, and how wide a pen is each side of its window.
 pub(super) const PEN: f32 = 2.8;
 const PEN_HALF: f32 = 2.0;
-
-/// The first of the Archive's windows in `WINDOWS`, after the other Maps'.
-const W0: u8 = (super::greybox::WINDOWS.len()
-    + super::quarry::WINDOWS.len()
-    + super::village::WINDOWS.len()
-    + super::dam::WINDOWS.len()
-    + super::cove::WINDOWS.len()
-    + super::polder::WINDOWS.len()
-    + super::sanatorium::WINDOWS.len()) as u8;
 
 /// The Doors' prices: G0 and GA to GD are the Ranges' gates, then D1 to D10 (D7 was cut, and PD is the Power Door).
 const G0: u64 = 750;
@@ -93,14 +85,12 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 pub(super) const ARCHIVE: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [CatalogueHall, ReadingRoom, MapRoom, LectureTheatre, OldStacks, FolioStacks, PeriodicalStacks, NewStacks, Bindery, WellStair, FloodedCellar, Undercroft, StrongRoom, PumpRoom]
-    },
+    zones: zones::ZONES,
     // In a row across the Catalogue Hall, between the south wall's chalk and the card catalogues.
     seats: [at(-4.5, READING, 3.5), at(-1.5, READING, 3.5), at(1.5, READING, 3.5), at(4.5, READING, 3.5)],
     wall_weapons: &WALL_WEAPONS,
     windows: &data::WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &[],
     wading: &WADING_POINTS,
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -137,13 +127,13 @@ pub(super) const ARCHIVE: Layout = Layout {
     // Brass pendants with opal globes; the five cellar Zones keep caged bulbs, which run at half until the Power.
     lamp_style: super::LampStyle::Pendant,
     rail_style: super::RailStyle::Solid,
-    bulb_zones: &[ZoneId::WellStair, ZoneId::FloodedCellar, ZoneId::Undercroft, ZoneId::StrongRoom, ZoneId::PumpRoom],
+    bulb_zones: &[zones::WELL_STAIR, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM],
     plan: (Vec2::new(-36.0, 0.0), Vec2::new(36.0, 36.0)),
     build,
 };
 
 /// The Well Stair's archway into the Flooded Cellar never closes.
-const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(ZoneId::WellStair, ZoneId::FloodedCellar)];
+const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(zones::WELL_STAIR, zones::FLOODED_CELLAR)];
 
 // ---------------------------------------------------------------- The Ranges
 
@@ -183,18 +173,17 @@ const WHEEL_OFF: f32 = 0.3;
 const GATE_OFF: f32 = 1.4;
 
 pub(super) const RANGES: [Range; 5] = {
-    use ZoneId::*;
     [
         // R0, the Great Range: the wall between the Catalogue Hall and the Reading Room, its Aisle in the middle.
-        Range { name: "r0", along_x: true, line: 12.0, rail: -3.9, bookcases: 4, start: 2, floor: READING, gate_side: 1.0, zones: (CatalogueHall, ReadingRoom), price: G0 },
+        Range { name: "r0", along_x: true, line: 12.0, rail: -3.9, bookcases: 4, start: 2, floor: READING, gate_side: 1.0, zones: (zones::CATALOGUE_HALL, zones::READING_ROOM), price: G0 },
         // RA, between the Old and the Folio Stacks, its Aisle at the west end.
-        Range { name: "ra", along_x: true, line: 20.0, rail: -14.3, bookcases: 3, start: 0, floor: STACKS, gate_side: 1.0, zones: (OldStacks, FolioStacks), price: GA },
+        Range { name: "ra", along_x: true, line: 20.0, rail: -14.3, bookcases: 3, start: 0, floor: STACKS, gate_side: 1.0, zones: (zones::OLD_STACKS, zones::FOLIO_STACKS), price: GA },
         // RB, between the Folio and the Periodical Stacks, its Aisle at the south end.
-        Range { name: "rb", along_x: false, line: 0.0, rail: 26.8, bookcases: 2, start: 0, floor: STACKS, gate_side: 1.0, zones: (FolioStacks, PeriodicalStacks), price: GB },
+        Range { name: "rb", along_x: false, line: 0.0, rail: 26.8, bookcases: 2, start: 0, floor: STACKS, gate_side: 1.0, zones: (zones::FOLIO_STACKS, zones::PERIODICAL_STACKS), price: GB },
         // RC, between the New and the Periodical Stacks, its Aisle at the east end.
-        Range { name: "rc", along_x: true, line: 20.0, rail: 7.7, bookcases: 3, start: 3, floor: STACKS, gate_side: 1.0, zones: (NewStacks, PeriodicalStacks), price: GC },
+        Range { name: "rc", along_x: true, line: 20.0, rail: 7.7, bookcases: 3, start: 3, floor: STACKS, gate_side: 1.0, zones: (zones::NEW_STACKS, zones::PERIODICAL_STACKS), price: GC },
         // RD, between the Old and the New Stacks, its Aisle at the north end.
-        Range { name: "rd", along_x: false, line: 0.0, rail: 7.8, bookcases: 2, start: 2, floor: STACKS, gate_side: 1.0, zones: (OldStacks, NewStacks), price: GD },
+        Range { name: "rd", along_x: false, line: 0.0, rail: 7.8, bookcases: 2, start: 2, floor: STACKS, gate_side: 1.0, zones: (zones::OLD_STACKS, zones::NEW_STACKS), price: GD },
     ]
 };
 
@@ -309,23 +298,23 @@ const fn range_piece(r: &Range, leaves: &'static [Leaf], rests: &'static [Rest],
 
 const R0_AT: [[f32; 4]; 5] = rest_table();
 const R0_LEAVES: [Leaf; 4] = leaves(&RANGES[0]);
-const R0_RESTS: [Rest; 5] = rests(&R0_AT, &[(ZoneId::CatalogueHall, ZoneId::ReadingRoom)]);
+const R0_RESTS: [Rest; 5] = rests(&R0_AT, &[(zones::CATALOGUE_HALL, zones::READING_ROOM)]);
 const R0_WHEELS: [Wheel; 10] = wheels(&RANGES[0]);
 const RA_AT: [[f32; 3]; 4] = rest_table();
 const RA_LEAVES: [Leaf; 3] = leaves(&RANGES[1]);
-const RA_RESTS: [Rest; 4] = rests(&RA_AT, &[(ZoneId::OldStacks, ZoneId::FolioStacks)]);
+const RA_RESTS: [Rest; 4] = rests(&RA_AT, &[(zones::OLD_STACKS, zones::FOLIO_STACKS)]);
 const RA_WHEELS: [Wheel; 8] = wheels(&RANGES[1]);
 const RB_AT: [[f32; 2]; 3] = rest_table();
 const RB_LEAVES: [Leaf; 2] = leaves(&RANGES[2]);
-const RB_RESTS: [Rest; 3] = rests(&RB_AT, &[(ZoneId::FolioStacks, ZoneId::PeriodicalStacks)]);
+const RB_RESTS: [Rest; 3] = rests(&RB_AT, &[(zones::FOLIO_STACKS, zones::PERIODICAL_STACKS)]);
 const RB_WHEELS: [Wheel; 6] = wheels(&RANGES[2]);
 const RC_AT: [[f32; 3]; 4] = rest_table();
 const RC_LEAVES: [Leaf; 3] = leaves(&RANGES[3]);
-const RC_RESTS: [Rest; 4] = rests(&RC_AT, &[(ZoneId::NewStacks, ZoneId::PeriodicalStacks)]);
+const RC_RESTS: [Rest; 4] = rests(&RC_AT, &[(zones::NEW_STACKS, zones::PERIODICAL_STACKS)]);
 const RC_WHEELS: [Wheel; 8] = wheels(&RANGES[3]);
 const RD_AT: [[f32; 2]; 3] = rest_table();
 const RD_LEAVES: [Leaf; 2] = leaves(&RANGES[4]);
-const RD_RESTS: [Rest; 3] = rests(&RD_AT, &[(ZoneId::OldStacks, ZoneId::NewStacks)]);
+const RD_RESTS: [Rest; 3] = rests(&RD_AT, &[(zones::OLD_STACKS, zones::NEW_STACKS)]);
 const RD_WHEELS: [Wheel; 6] = wheels(&RANGES[4]);
 
 /// The five Ranges as Shifting Pieces, in `RANGES`' order: R0, RA, RB, RC, RD (`PieceId` 0 to 4).
@@ -378,73 +367,73 @@ fn rail_and_soffit(b: &mut Builder, r: &Range) {
 /// The chalk outlines: the cheap guns either side of the Catalogue Hall's south wall, the MP40 in the Map Room, the Trench Gun
 /// in the Folio Stacks for the lanes and the AK-74u in the Periodical Stacks.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
-    (WeaponId::M14, ZoneId::CatalogueHall, at(-4.5, READING + CHALK, 0.2), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::CatalogueHall, at(4.5, READING + CHALK, 0.2), Vec2::Y),
-    (WeaponId::Mp40, ZoneId::MapRoom, at(-30.0, READING + CHALK, 12.2), Vec2::Y),
-    (WeaponId::TrenchGun, ZoneId::FolioStacks, at(-10.0, STACKS + CHALK, 35.8), Vec2::NEG_Y),
-    (WeaponId::Ak74u, ZoneId::PeriodicalStacks, at(10.0, STACKS + CHALK, 35.8), Vec2::NEG_Y),
+    (WeaponId::M14, zones::CATALOGUE_HALL, at(-4.5, READING + CHALK, 0.2), Vec2::Y),
+    (WeaponId::Olympia, zones::CATALOGUE_HALL, at(4.5, READING + CHALK, 0.2), Vec2::Y),
+    (WeaponId::Mp40, zones::MAP_ROOM, at(-30.0, READING + CHALK, 12.2), Vec2::Y),
+    (WeaponId::TrenchGun, zones::FOLIO_STACKS, at(-10.0, STACKS + CHALK, 35.8), Vec2::NEG_Y),
+    (WeaponId::Ak74u, zones::PERIODICAL_STACKS, at(10.0, STACKS + CHALK, 35.8), Vec2::NEG_Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Map Room, two Doors from the Catalogue Hall (G0 and
 /// D2). None is in the Catalogue Hall, the Pump Room or the Strong Room, and none is in a Range's sweep.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Map Room's south wall.
-    (ZoneId::MapRoom, at(-26.0, READING, 12.65), Vec2::Y),
+    (zones::MAP_ROOM, at(-26.0, READING, 12.65), Vec2::Y),
     // Against the Reading Room's west wall.
-    (ZoneId::ReadingRoom, at(-19.35, READING, 14.0), Vec2::X),
+    (zones::READING_ROOM, at(-19.35, READING, 14.0), Vec2::X),
     // Against the Periodical Stacks' east wall.
-    (ZoneId::PeriodicalStacks, at(19.35, STACKS, 33.0), Vec2::NEG_X),
+    (zones::PERIODICAL_STACKS, at(19.35, STACKS, 33.0), Vec2::NEG_X),
     // Against the Bindery's west wall.
-    (ZoneId::Bindery, at(20.65, STACKS, 26.0), Vec2::X),
+    (zones::BINDERY, at(20.65, STACKS, 26.0), Vec2::X),
     // Against the Undercroft's east wall.
-    (ZoneId::Undercroft, at(-0.65, CELLAR, 22.5), Vec2::NEG_X),
+    (zones::UNDERCROFT, at(-0.65, CELLAR, 22.5), Vec2::NEG_X),
     // On the Causeway, at its west end.
-    (ZoneId::FloodedCellar, at(-14.5, 0.6, 10.0), Vec2::X),
+    (zones::FLOODED_CELLAR, at(-14.5, 0.6, 10.0), Vec2::X),
 ];
 
 /// The Hellhound Spawn Points: one in every Zone, and two each in the Reading Room, the Flooded Cellar and the Undercroft.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 17] = [
-    (ZoneId::CatalogueHall, at(10.0, READING, 9.6)),
-    (ZoneId::ReadingRoom, at(-11.0, READING, 21.5)),
-    (ZoneId::ReadingRoom, at(11.0, READING, 28.8)),
-    (ZoneId::MapRoom, at(-26.0, READING, 23.5)),
-    (ZoneId::LectureTheatre, at(30.5, STACKS, 19.5)),
-    (ZoneId::OldStacks, at(-9.2, STACKS, 6.5)),
-    (ZoneId::FolioStacks, at(-9.2, STACKS, 25.6)),
-    (ZoneId::PeriodicalStacks, at(10.1, STACKS, 25.6)),
-    (ZoneId::NewStacks, at(10.1, STACKS, 15.4)),
-    (ZoneId::Bindery, at(27.0, STACKS, 29.5)),
-    (ZoneId::WellStair, at(-27.0, STACKS, 6.5)),
-    (ZoneId::FloodedCellar, at(-4.5, CELLAR, 6.8)),
-    (ZoneId::FloodedCellar, at(9.0, CELLAR, 13.0)),
-    (ZoneId::Undercroft, at(-12.5, CELLAR, 26.0)),
-    (ZoneId::Undercroft, at(-7.5, CELLAR, 31.0)),
-    (ZoneId::StrongRoom, at(8.0, CELLAR, 29.0)),
-    (ZoneId::PumpRoom, at(28.0, CELLAR, 13.0)),
+    (zones::CATALOGUE_HALL, at(10.0, READING, 9.6)),
+    (zones::READING_ROOM, at(-11.0, READING, 21.5)),
+    (zones::READING_ROOM, at(11.0, READING, 28.8)),
+    (zones::MAP_ROOM, at(-26.0, READING, 23.5)),
+    (zones::LECTURE_THEATRE, at(30.5, STACKS, 19.5)),
+    (zones::OLD_STACKS, at(-9.2, STACKS, 6.5)),
+    (zones::FOLIO_STACKS, at(-9.2, STACKS, 25.6)),
+    (zones::PERIODICAL_STACKS, at(10.1, STACKS, 25.6)),
+    (zones::NEW_STACKS, at(10.1, STACKS, 15.4)),
+    (zones::BINDERY, at(27.0, STACKS, 29.5)),
+    (zones::WELL_STAIR, at(-27.0, STACKS, 6.5)),
+    (zones::FLOODED_CELLAR, at(-4.5, CELLAR, 6.8)),
+    (zones::FLOODED_CELLAR, at(9.0, CELLAR, 13.0)),
+    (zones::UNDERCROFT, at(-12.5, CELLAR, 26.0)),
+    (zones::UNDERCROFT, at(-7.5, CELLAR, 31.0)),
+    (zones::STRONG_ROOM, at(8.0, CELLAR, 29.0)),
+    (zones::PUMP_ROOM, at(28.0, CELLAR, 13.0)),
 ];
 
 /// The Special Spawn Points, where a Napalm or a Shrieker rises: the Reading Room, the Bindery, the Flooded Cellar and the Undercroft.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::ReadingRoom, at(11.0, READING, 21.5)),
-    (ZoneId::Bindery, at(30.5, STACKS, 29.5)),
-    (ZoneId::FloodedCellar, at(13.5, CELLAR, 6.8)),
-    (ZoneId::Undercroft, at(-12.5, CELLAR, 31.0)),
+    (zones::READING_ROOM, at(11.0, READING, 21.5)),
+    (zones::BINDERY, at(30.5, STACKS, 29.5)),
+    (zones::FLOODED_CELLAR, at(13.5, CELLAR, 6.8)),
+    (zones::UNDERCROFT, at(-12.5, CELLAR, 31.0)),
 ];
 
 /// The Wading Points: four on the bed of the Flooded Cellar, standing in for Risers.
 const WADING_POINTS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::FloodedCellar, at(-13.5, CELLAR, 6.8)),
-    (ZoneId::FloodedCellar, at(-4.5, CELLAR, 13.0)),
-    (ZoneId::FloodedCellar, at(4.5, CELLAR, 6.8)),
-    (ZoneId::FloodedCellar, at(13.5, CELLAR, 13.0)),
+    (zones::FLOODED_CELLAR, at(-13.5, CELLAR, 6.8)),
+    (zones::FLOODED_CELLAR, at(-4.5, CELLAR, 13.0)),
+    (zones::FLOODED_CELLAR, at(4.5, CELLAR, 6.8)),
+    (zones::FLOODED_CELLAR, at(13.5, CELLAR, 13.0)),
 ];
 
 /// The Vents: in the Reading Room, the Lecture Theatre's dais, the Folio Stacks and the New Stacks, each over the floor spot named.
 const VENTS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::ReadingRoom, at(-11.0, READING, 28.8)),
-    (ZoneId::LectureTheatre, at(26.5, STACKS, 19.5)),
-    (ZoneId::FolioStacks, at(-13.4, STACKS, 25.6)),
-    (ZoneId::NewStacks, at(14.3, STACKS, 15.4)),
+    (zones::READING_ROOM, at(-11.0, READING, 28.8)),
+    (zones::LECTURE_THEATRE, at(26.5, STACKS, 19.5)),
+    (zones::FOLIO_STACKS, at(-13.4, STACKS, 25.6)),
+    (zones::NEW_STACKS, at(14.3, STACKS, 15.4)),
 ];
 
 /// Wood and iron, for the pieces that aren't a Zone's wall.
@@ -454,26 +443,26 @@ const STONE: Color = Color::srgb(0.46, 0.46, 0.43);
 
 /// The Lecture Theatre's top crossover (z 0 to 4, up at the Reading level) and the Causeway across the Flooded Cellar's pool (3 m wide, 0.6 m
 /// over the bed, with steps at both ends, built in `build`).
-const CROSSOVER: RaisedFloor = RaisedFloor { zone: ZoneId::LectureTheatre, min: v(20.0, 0.0), max: v(36.0, 4.0), height: READING, colour: TIMBER };
-const CAUSEWAY: RaisedFloor = RaisedFloor { zone: ZoneId::FloodedCellar, min: v(-16.0, 8.5), max: v(16.0, 11.5), height: 0.6, colour: STONE };
+const CROSSOVER: RaisedFloor = RaisedFloor { zone: zones::LECTURE_THEATRE, min: v(20.0, 0.0), max: v(36.0, 4.0), height: READING, colour: TIMBER };
+const CAUSEWAY: RaisedFloor = RaisedFloor { zone: zones::FLOODED_CELLAR, min: v(-16.0, 8.5), max: v(16.0, 11.5), height: 0.6, colour: STONE };
 const RAISED_FLOORS: [RaisedFloor; 2] = [CROSSOVER, CAUSEWAY];
 
 /// The stairs: the Theatre's two aisles (7 tiers' worth, raking from the dais up to the crossover), the Map Stair, the Bindery Stair
 /// and the Well Stair, in their wells (`data::SUNKEN`). The Causeway's steps are built in `build`.
 const SLOPES: [Slope; 5] = [
-    Slope { zone: ZoneId::LectureTheatre, foot: at(21.5, STACKS, 18.0), up: Vec2::NEG_Y, run: 14.0, rise: STOREY, width: 3.0, steps: true, colour: STONE },
-    Slope { zone: ZoneId::LectureTheatre, foot: at(34.5, STACKS, 18.0), up: Vec2::NEG_Y, run: 14.0, rise: STOREY, width: 3.0, steps: true, colour: STONE },
+    Slope { zone: zones::LECTURE_THEATRE, foot: at(21.5, STACKS, 18.0), up: Vec2::NEG_Y, run: 14.0, rise: STOREY, width: 3.0, steps: true, colour: STONE },
+    Slope { zone: zones::LECTURE_THEATRE, foot: at(34.5, STACKS, 18.0), up: Vec2::NEG_Y, run: 14.0, rise: STOREY, width: 3.0, steps: true, colour: STONE },
     // The Map Stair: down along the Map Room's north wall, climbing west to the Map Room's floor.
-    Slope { zone: ZoneId::MapRoom, foot: at(-27.2, STACKS, 34.5), up: Vec2::NEG_X, run: 6.8, rise: STOREY, width: 2.8, steps: true, colour: STONE },
+    Slope { zone: zones::MAP_ROOM, foot: at(-27.2, STACKS, 34.5), up: Vec2::NEG_X, run: 6.8, rise: STOREY, width: 2.8, steps: true, colour: STONE },
     // The Bindery Stair: from D8 up north onto the Bindery's floor.
-    Slope { zone: ZoneId::Bindery, foot: at(34.2, CELLAR, 25.4), up: Vec2::Y, run: 6.8, rise: STOREY, width: 3.0, steps: true, colour: IRON },
+    Slope { zone: zones::BINDERY, foot: at(34.2, CELLAR, 25.4), up: Vec2::Y, run: 6.8, rise: STOREY, width: 3.0, steps: true, colour: IRON },
     // The Well Stair: from the Flooded Cellar's arch up north to the landing by D6.
-    Slope { zone: ZoneId::WellStair, foot: at(-22.0, CELLAR, 2.6), up: Vec2::Y, run: 6.4, rise: STOREY, width: 3.4, steps: true, colour: STONE },
+    Slope { zone: zones::WELL_STAIR, foot: at(-22.0, CELLAR, 2.6), up: Vec2::Y, run: 6.4, rise: STOREY, width: 3.4, steps: true, colour: STONE },
 ];
 
 /// The pool: Still water, its surface at `0.5` over the bed at the floor under it (the Cellar's `Sunken`), over the whole Zone, so it is
 /// Shallow everywhere and Deep nowhere.
-const POOLS: [Pool; 1] = [Pool { zone: ZoneId::FloodedCellar, min: v(-20.0, 0.0), max: v(20.0, 20.0), level: Level::Still(0.5), bed: 0.0 }];
+const POOLS: [Pool; 1] = [Pool { zone: zones::FLOODED_CELLAR, min: v(-20.0, 0.0), max: v(20.0, 20.0), level: Level::Still(0.5), bed: 0.0 }];
 
 /// The Props: the fixed stacks of the ring halls (`Stack` Props, drawn by `stacks_look`), the Training loops' centres (the first four, the
 /// card-catalogue banks, the issue desk and the theatre's tiers, wear their Zone's variants; the cellar's piers and columns wear castle brick and
@@ -503,8 +492,8 @@ const FLAT_IRON: Color = Color::srgb(0.02, 0.02, 0.025);
 /// An iron lattice of black flats on each face of a core quarter that stands free of its Zone's walls: uprights at a half metre and three
 /// cross-bars, drawn only (no collider), so what stands in the Infill's face is what the Infill is.
 fn lift_lattice(b: &mut Builder, infill: &Infill) {
-    let (floor, top) = infill.span();
-    let (lo, hi) = infill.zone.volume();
+    let (floor, top) = infill.span(MapId::Archive);
+    let (lo, hi) = MapId::Archive.layout().volume(infill.zone);
     let (bottom, ceiling) = (floor + LATTICE_FOOT, top - LATTICE_HEAD);
     let height = ceiling - bottom;
     // Each face: where it lies across its normal, the normal's sign, which way it runs, its run, and the Zone's wall on that side.
@@ -583,7 +572,6 @@ fn pen(b: &mut Builder, centre: Vec3, out: Vec2) {
 
 /// The walls, Doors, balustrades, pens, Ranges and the Causeway of the Archive.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
     // The outer walls: the plan's four sides, each as tall as the rooms it closes in.
     xwall(b, (-36.0, -20.0), 0.0, CELLAR, 2.0 * STOREY, vec![]);
     xwall(b, (-20.0, 36.0), 0.0, CELLAR, 3.0 * STOREY, vec![]);
@@ -598,9 +586,9 @@ fn build(b: &mut Builder) {
     // x = -20: the Cellar level (with the Well Stair's archway into the Flooded Cellar), the Stacks level (D6 up the Well Stair's landing and
     // D3 at the Map Stair's foot) and the Reading level (D2 between the Reading Room and the Map Room).
     zwall(b, -20.0, (0.0, 36.0), CELLAR, STOREY, vec![(1.3, arch())]);
-    zwall(b, -20.0, (0.0, 36.0), STACKS, STOREY, vec![(10.4, door(WellStair, OldStacks, D6)), (34.5, door(MapRoom, FolioStacks, D3))]);
+    zwall(b, -20.0, (0.0, 36.0), STACKS, STOREY, vec![(10.4, door(zones::WELL_STAIR, zones::OLD_STACKS, D6)), (34.5, door(zones::MAP_ROOM, zones::FOLIO_STACKS, D3))]);
     zwall(b, -20.0, (0.0, 12.0), READING, STOREY, vec![]);
-    zwall(b, -20.0, (12.0, 36.0), READING, 2.0 * STOREY, vec![(24.0, door(MapRoom, ReadingRoom, D2))]);
+    zwall(b, -20.0, (12.0, 36.0), READING, 2.0 * STOREY, vec![(24.0, door(zones::MAP_ROOM, zones::READING_ROOM, D2))]);
 
     // x = 0: the ring's wall between the Old and the New Stacks and the Folio and the Periodical, with RD's and RB's openings, and the
     // Undercroft's wall with the Strong Room.
@@ -609,9 +597,9 @@ fn build(b: &mut Builder) {
 
     // x = 20: the Pump Room's D9 to the Flooded Cellar, D5 between the Periodical Stacks and the Bindery, D1 from the Catalogue Hall to the
     // Theatre's crossover and the Reading Room's east wall.
-    zwall(b, 20.0, (0.0, 36.0), CELLAR, STOREY, vec![(10.0, door(FloodedCellar, PumpRoom, D9))]);
-    zwall(b, 20.0, (0.0, 36.0), STACKS, STOREY, vec![(30.0, door(PeriodicalStacks, Bindery, D5))]);
-    zwall(b, 20.0, (0.0, 12.0), READING, STOREY, vec![(2.0, door(CatalogueHall, LectureTheatre, D1))]);
+    zwall(b, 20.0, (0.0, 36.0), CELLAR, STOREY, vec![(10.0, door(zones::FLOODED_CELLAR, zones::PUMP_ROOM, D9))]);
+    zwall(b, 20.0, (0.0, 36.0), STACKS, STOREY, vec![(30.0, door(zones::PERIODICAL_STACKS, zones::BINDERY, D5))]);
+    zwall(b, 20.0, (0.0, 12.0), READING, STOREY, vec![(2.0, door(zones::CATALOGUE_HALL, zones::LECTURE_THEATRE, D1))]);
     zwall(b, 20.0, (12.0, 36.0), READING, 2.0 * STOREY, vec![]);
 
     // z = 4: the Stacks level's south wall, over the hoist passage above the Cellar and under the Catalogue Hall.
@@ -621,17 +609,17 @@ fn build(b: &mut Builder) {
     xwall(b, (-20.0, 20.0), 12.0, READING, 2.0 * STOREY, vec![(0.0, opening(7.8))]);
     // z = 20: the ring's wall with RA's and RC's openings, and the Cellar's with D10 and the Power Door.
     xwall(b, (-20.0, 20.0), 20.0, STACKS, STOREY, vec![(-11.0, opening(6.6)), (11.0, opening(6.6))]);
-    xwall(b, (-20.0, 20.0), 20.0, CELLAR, STOREY, vec![(-10.0, door(FloodedCellar, Undercroft, D10)), (10.0, pdoor(FloodedCellar, StrongRoom))]);
+    xwall(b, (-20.0, 20.0), 20.0, CELLAR, STOREY, vec![(-10.0, door(zones::FLOODED_CELLAR, zones::UNDERCROFT, D10)), (10.0, pdoor(zones::FLOODED_CELLAR, zones::STRONG_ROOM))]);
     // z = 24: between the Pump Room and the Bindery (D8), the Theatre's dais and the Bindery (D4) and the Theatre's high wall.
-    xwall(b, (20.0, 36.0), 24.0, CELLAR, STOREY, vec![(34.2, door(PumpRoom, Bindery, D8))]);
-    xwall(b, (20.0, 36.0), 24.0, STACKS, STOREY, vec![(26.0, door(LectureTheatre, Bindery, D4))]);
+    xwall(b, (20.0, 36.0), 24.0, CELLAR, STOREY, vec![(34.2, door(zones::PUMP_ROOM, zones::BINDERY, D8))]);
+    xwall(b, (20.0, 36.0), 24.0, STACKS, STOREY, vec![(26.0, door(zones::LECTURE_THEATRE, zones::BINDERY, D4))]);
     xwall(b, (20.0, 36.0), 24.0, READING, STOREY, vec![]);
 
     // Balustrades round the open stairwells: along the Map Stair's south edge, the Bindery Stair's west and the Well Stair's west.
-    let trim = palette(Some(MapRoom)).trim;
+    let trim = palette(MapId::Archive, Some(zones::MAP_ROOM)).trim;
     b.block(Vec3::new(14.0, RAIL, 0.2), Vec3::new(-27.0, READING + RAIL / 2.0, 32.9), trim);
-    b.block(Vec3::new(0.2, RAIL, 8.2), Vec3::new(32.3, STACKS + RAIL / 2.0, 28.1), palette(Some(Bindery)).trim);
-    b.block(Vec3::new(0.2, RAIL, 9.0), Vec3::new(-24.1, STACKS + RAIL / 2.0, 4.5), palette(Some(WellStair)).trim);
+    b.block(Vec3::new(0.2, RAIL, 8.2), Vec3::new(32.3, STACKS + RAIL / 2.0, 28.1), palette(MapId::Archive, Some(zones::BINDERY)).trim);
+    b.block(Vec3::new(0.2, RAIL, 9.0), Vec3::new(-24.1, STACKS + RAIL / 2.0, 4.5), palette(MapId::Archive, Some(zones::WELL_STAIR)).trim);
 
     // The Ranges: their walls (above), their Bookcases and their gates.
     for r in &RANGES {
@@ -649,7 +637,7 @@ fn build(b: &mut Builder) {
     }
 
     // Under each of the Theatre's aisles, a wedge of tiers, so nobody (and nothing) stands in the void under the rake.
-    let wedge = palette(Some(LectureTheatre)).floor;
+    let wedge = palette(MapId::Archive, Some(zones::LECTURE_THEATRE)).floor;
     for x in [21.5, 34.5] {
         for k in 0..7 {
             let (z0, z1) = (18.0 - 2.0 * (k as f32 + 1.0), 18.0 - 2.0 * k as f32);
@@ -682,7 +670,6 @@ mod tests {
     use crate::maps::map::PropKind;
     use crate::maps::map::door_look;
     use crate::maps::map::textures::{Material, Textured};
-    use ZoneId::*;
 
     fn archive() -> &'static Layout {
         MapId::Archive.layout()
@@ -695,21 +682,21 @@ mod tests {
 
     #[test]
     fn fourteen_zones_starting_in_the_catalogue_hall_centred_on_the_origin_and_all_indoors() {
-        assert_eq!(archive().zones.len(), 14);
-        assert_eq!(archive().start_zone(), CatalogueHall);
+        assert_eq!(archive().ids().len(), 14);
+        assert_eq!(archive().start_zone(), zones::CATALOGUE_HALL);
         assert_eq!(archive().plan, (Vec2::new(-36.0, 0.0), Vec2::new(36.0, 36.0)));
         assert!(archive().outdoor.is_empty() && archive().roofed && archive().outside.is_none());
         assert!(archive().sections.is_empty() && archive().generators.is_empty() && !archive().darkness);
         assert_eq!(archive().shifting.len(), 5);
         assert!(archive().wings.is_empty());
-        for zone in [CatalogueHall, ReadingRoom, MapRoom] {
-            assert_eq!(zone.floor(), READING, "{}", zone.name());
+        for zone in [zones::CATALOGUE_HALL, zones::READING_ROOM, zones::MAP_ROOM] {
+            assert_eq!(crate::maps::map::MapId::Archive.layout().floor(zone), READING, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
-        for zone in [LectureTheatre, OldStacks, FolioStacks, PeriodicalStacks, NewStacks, Bindery, WellStair] {
-            assert_eq!(zone.floor(), STACKS, "{}", zone.name());
+        for zone in [zones::LECTURE_THEATRE, zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS, zones::BINDERY, zones::WELL_STAIR] {
+            assert_eq!(crate::maps::map::MapId::Archive.layout().floor(zone), STACKS, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
-        for zone in [Undercroft, StrongRoom, PumpRoom] {
-            assert_eq!(zone.floor(), CELLAR, "{}", zone.name());
+        for zone in [zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM] {
+            assert_eq!(crate::maps::map::MapId::Archive.layout().floor(zone), CELLAR, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
     }
 
@@ -717,20 +704,20 @@ mod tests {
     /// into their stairwells, the Theatre up its tiers, and the levels meet at the floors).
     #[test]
     fn archive_zone_boxes_do_not_overlap_across_levels() {
-        for (i, &a) in archive().zones.iter().enumerate() {
-            for &b in &archive().zones[i + 1..] {
-                let ((alo, ahi), (blo, bhi)) = (a.volume(), b.volume());
+        for (i, &a) in archive().ids().iter().enumerate() {
+            for &b in &archive().ids()[i + 1..] {
+                let ((alo, ahi), (blo, bhi)) = (crate::maps::map::MapId::Archive.layout().volume(a), crate::maps::map::MapId::Archive.layout().volume(b));
                 let overlap = alo.cmplt(bhi).all() && blo.cmplt(ahi).all();
-                assert!(!overlap, "{} overlaps {}", a.name(), b.name());
+                assert!(!overlap, "{} overlaps {}", crate::maps::map::MapId::Archive.layout().zone_name(a), crate::maps::map::MapId::Archive.layout().zone_name(b));
             }
         }
         // The stairwells' Zones reach down to where their stairs end.
-        assert_eq!(MapRoom.volume().0.y, STACKS - 0.25);
-        assert_eq!(Bindery.volume().0.y, CELLAR - 0.25);
-        assert_eq!(WellStair.volume().0.y, CELLAR - 0.25);
-        assert_eq!(FloodedCellar.volume().0.y, CELLAR - 0.25);
+        assert_eq!(crate::maps::map::MapId::Archive.layout().volume(zones::MAP_ROOM).0.y, STACKS - 0.25);
+        assert_eq!(crate::maps::map::MapId::Archive.layout().volume(zones::BINDERY).0.y, CELLAR - 0.25);
+        assert_eq!(crate::maps::map::MapId::Archive.layout().volume(zones::WELL_STAIR).0.y, CELLAR - 0.25);
+        assert_eq!(crate::maps::map::MapId::Archive.layout().volume(zones::FLOODED_CELLAR).0.y, CELLAR - 0.25);
         // The Lecture Theatre is the Reading level's height over its dais.
-        assert_eq!(LectureTheatre.volume().1.y, 3.0 * STOREY);
+        assert_eq!(crate::maps::map::MapId::Archive.layout().volume(zones::LECTURE_THEATRE).1.y, 3.0 * STOREY);
     }
 
     /// The Doors a Run can buy, with their joins: 14 bought and the one Power Door.
@@ -745,7 +732,7 @@ mod tests {
 
     /// The cheapest price of Doors from the Catalogue Hall to each Zone, bought one by one, over the Doors that `allowed` lets through.
     fn door_costs(doors: &[(Option<(ZoneId, ZoneId)>, Option<u64>)], allowed: impl Fn((ZoneId, ZoneId)) -> bool) -> std::collections::HashMap<ZoneId, u64> {
-        let mut cost = std::collections::HashMap::from([(CatalogueHall, 0u64)]);
+        let mut cost = std::collections::HashMap::from([(zones::CATALOGUE_HALL, 0u64)]);
         for _ in 0..20 {
             for &(joins, price) in doors {
                 let (Some((a, b)), Some(price)) = (joins, price) else { continue };
@@ -790,9 +777,9 @@ mod tests {
                 .map(|&(a, b)| doors.iter().find(|(joins, _)| matches!(joins, Some((x, y)) if (*x, *y) == (a, b) || (*x, *y) == (b, a))).and_then(|d| d.1).unwrap())
                 .sum()
         };
-        assert_eq!(prices(&[(CatalogueHall, LectureTheatre), (LectureTheatre, Bindery), (Bindery, PumpRoom)]), 3000);
-        assert_eq!(door_costs(&doors, |joins| !is_a_gate(joins))[&PumpRoom], 3000, "the east route has no Range on it");
-        assert_eq!(door_costs(&doors, |_| true)[&PumpRoom], 3000, "no Range is a cheaper way to the Power");
+        assert_eq!(prices(&[(zones::CATALOGUE_HALL, zones::LECTURE_THEATRE), (zones::LECTURE_THEATRE, zones::BINDERY), (zones::BINDERY, zones::PUMP_ROOM)]), 3000);
+        assert_eq!(door_costs(&doors, |joins| !is_a_gate(joins))[&zones::PUMP_ROOM], 3000, "the east route has no Range on it");
+        assert_eq!(door_costs(&doors, |_| true)[&zones::PUMP_ROOM], 3000, "no Range is a cheaper way to the Power");
     }
 
     /// Pack-a-Punch costs 4000: the Power route and D9, with the Power Door PD opening on the Power.
@@ -802,14 +789,14 @@ mod tests {
         let mut sim = Sim::on(MapId::Archive, 60.0, |_| {});
         let doors = doors(&mut sim);
         let costs = door_costs(&doors, |_| true);
-        assert_eq!(costs[&FloodedCellar], 4000, "D1, D4, D8 and D9");
+        assert_eq!(costs[&zones::FLOODED_CELLAR], 4000, "D1, D4, D8 and D9");
         let power_door = doors.iter().find(|(_, price)| price.is_none()).unwrap().0.unwrap();
-        assert_eq!(power_door, (FloodedCellar, StrongRoom), "the Power Door leads from the Flooded Cellar into the Strong Room");
+        assert_eq!(power_door, (zones::FLOODED_CELLAR, zones::STRONG_ROOM), "the Power Door leads from the Flooded Cellar into the Strong Room");
         assert_eq!(crate::weapons::pack_a_punch::machine_at(MapId::Archive), at(4.0, CELLAR, 21.0));
         let zone = crate::enemies::nav::zone_at(MapId::Archive, crate::weapons::pack_a_punch::machine_at(MapId::Archive) + Vec3::Y * 0.1);
-        assert_eq!(zone, Some(StrongRoom));
+        assert_eq!(zone, Some(zones::STRONG_ROOM));
         let switch = crate::maps::power::switch_spot(MapId::Archive).expect("the Archive has a Power Switch").0;
-        assert_eq!(crate::enemies::nav::zone_at(MapId::Archive, switch), Some(PumpRoom));
+        assert_eq!(crate::enemies::nav::zone_at(MapId::Archive, switch), Some(zones::PUMP_ROOM));
     }
 
     /// The Power Switch and Pack-a-Punch are reachable with every Range gate unbought: by the Doors that aren't Range gates (and the
@@ -819,7 +806,7 @@ mod tests {
         use crate::enemies::zombie::headless::Sim;
         let mut sim = Sim::on(MapId::Archive, 60.0, |_| {});
         let doors = doors(&mut sim);
-        let mut seen = std::collections::HashSet::from([CatalogueHall]);
+        let mut seen = std::collections::HashSet::from([zones::CATALOGUE_HALL]);
         loop {
             let before = seen.len();
             for &(joins, _) in &doors {
@@ -842,8 +829,8 @@ mod tests {
                 break;
             }
         }
-        assert!(seen.contains(&PumpRoom), "the Power Switch's Pump Room");
-        assert!(seen.contains(&StrongRoom), "Pack-a-Punch's Strong Room");
+        assert!(seen.contains(&zones::PUMP_ROOM), "the Power Switch's Pump Room");
+        assert!(seen.contains(&zones::STRONG_ROOM), "Pack-a-Punch's Strong Room");
         // And by nav, with every Door but the Range gates bought.
         let graph = NavGraph::new(MapId::Archive);
         let yes = |_: crate::maps::map::BarrierId| true;
@@ -862,7 +849,7 @@ mod tests {
         let layout = archive();
         assert_eq!(layout.water.len(), 1, "one Still Pool");
         let pool = layout.water[0];
-        assert_eq!((pool.zone, pool.bed, pool.level), (FloodedCellar, 0.0, Level::Still(0.5)));
+        assert_eq!((pool.zone, pool.bed, pool.level), (zones::FLOODED_CELLAR, 0.0, Level::Still(0.5)));
         assert!(pool.depth(layout.canals, TideLevel::Low) < crate::tuning::DEEP_WATER_DEPTH);
         for i in 0..=20 {
             for j in 0..=10 {
@@ -887,7 +874,7 @@ mod tests {
 
         use crate::enemies::zombie::headless::Sim;
         use crate::layers::GameLayer;
-        let causeway = archive().raised_floors.iter().find(|raised| raised.zone == FloodedCellar).expect("a Causeway");
+        let causeway = archive().raised_floors.iter().find(|raised| raised.zone == zones::FLOODED_CELLAR).expect("a Causeway");
         assert_eq!((causeway.height, causeway.max.y - causeway.min.y, causeway.max.x - causeway.min.x), (0.6, 3.0, 32.0));
         let on: Vec<&(&str, f32, f32, f32)> =
             archive().nav_nodes.iter().filter(|&&(_, x, y, z)| y == 0.6 && x >= causeway.min.x && x <= causeway.max.x && z > causeway.min.y && z < causeway.max.y).collect();
@@ -927,11 +914,11 @@ mod tests {
         let layout = archive();
         let mut things: Vec<(String, Vec3)> = Vec::new();
         for barrier in MapId::Archive.barriers() {
-            things.push((format!("window {}'s Spawn Point", barrier.0 - W0), window_spawn(barrier)));
-            things.push((format!("window {}", barrier.0 - W0), crate::maps::map::window_centre(barrier)));
+            things.push((format!("window {}'s Spawn Point", barrier.0), window_spawn(crate::maps::map::MapId::Archive, barrier)));
+            things.push((format!("window {}", barrier.0), crate::maps::map::window_centre(MapId::Archive, barrier)));
         }
         for &(zone, at) in layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.wading).chain(layout.vents) {
-            things.push((format!("a Spawn Point in the {}", zone.name()), at));
+            things.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at));
         }
         for i in MapId::Archive.box_locations() {
             things.push(("a Box Location".into(), BOX_LOCATIONS[i].1));
@@ -959,7 +946,7 @@ mod tests {
             things.push((format!("{}'s gate Door", r.name), Vec3::new(door.x, r.floor, door.y)));
         }
         for &(zone, at) in layout.lamps {
-            things.push((format!("a lamp in the {}", zone.name()), Vec3::new(at.x, zone.floor(), at.z)));
+            things.push((format!("a lamp in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), Vec3::new(at.x, crate::maps::map::MapId::Archive.layout().floor(zone), at.z)));
         }
         for (what, at) in &things {
             assert_eq!(in_a_range(Vec2::new(at.x, at.z), at.y), None, "{what} at {at} is in a Range's sweep or mouth strip");
@@ -981,7 +968,7 @@ mod tests {
                 }
                 for (rlo, rhi) in regions {
                     let overlap = lo.x < rhi.x && rlo.x < hi.x && lo.y < rhi.y && rlo.y < hi.y;
-                    assert!(!overlap, "a {:?} Prop of the {} is in {}'s sweep or mouth strip", prop.kind, prop.zone.name(), r.name);
+                    assert!(!overlap, "a {:?} Prop of the {} is in {}'s sweep or mouth strip", prop.kind, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone), r.name);
                 }
             }
         }
@@ -998,19 +985,19 @@ mod tests {
     #[test]
     fn no_archive_lamp_hangs_over_a_fixed_stack_or_in_a_sweep() {
         for &(zone, at) in archive().lamps {
-            assert_eq!(in_a_range(Vec2::new(at.x, at.z), zone.floor()), None, "a lamp in the {} at {at} is in a Range's sweep or mouth strip", zone.name());
+            assert_eq!(in_a_range(Vec2::new(at.x, at.z), crate::maps::map::MapId::Archive.layout().floor(zone)), None, "a lamp in the {} at {at} is in a Range's sweep or mouth strip", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             for stack in data::FIXED_STACKS {
                 let (lo, hi) = (Vec2::new(stack.at.x, stack.at.z) - Vec2::new(stack.size.x, stack.size.z) / 2.0, Vec2::new(stack.at.x, stack.at.z) + Vec2::new(stack.size.x, stack.size.z) / 2.0);
-                let over = at.x > lo.x && at.x < hi.x && at.z > lo.y && at.z < hi.y && (stack.at.y - zone.floor()).abs() < 1.0;
-                assert!(!over, "a lamp in the {} at {at} hangs over a fixed stack at {}", zone.name(), stack.at);
+                let over = at.x > lo.x && at.x < hi.x && at.z > lo.y && at.z < hi.y && (stack.at.y - crate::maps::map::MapId::Archive.layout().floor(zone)).abs() < 1.0;
+                assert!(!over, "a lamp in the {} at {at} hangs over a fixed stack at {}", crate::maps::map::MapId::Archive.layout().zone_name(zone), stack.at);
             }
             // Hung 0.15 m under the ceiling, or 2.5 m down in the Reading Room's 6 m.
-            let (_, hi) = zone.volume();
-            if zone != ReadingRoom && hi.y - at.y > 0.5 {
-                assert!((at.y - zone.floor()).rem_euclid(STOREY) > STOREY - 0.2, "a lamp in the {} at {at}", zone.name());
+            let (_, hi) = crate::maps::map::MapId::Archive.layout().volume(zone);
+            if zone != zones::READING_ROOM && hi.y - at.y > 0.5 {
+                assert!((at.y - crate::maps::map::MapId::Archive.layout().floor(zone)).rem_euclid(STOREY) > STOREY - 0.2, "a lamp in the {} at {at}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             }
         }
-        assert_eq!(archive().lamps.iter().filter(|(zone, _)| *zone == ReadingRoom).map(|(_, at)| at.y).fold(0.0, f32::max), 11.5);
+        assert_eq!(archive().lamps.iter().filter(|(zone, _)| *zone == zones::READING_ROOM).map(|(_, at)| at.y).fold(0.0, f32::max), 11.5);
     }
 
     #[test]
@@ -1064,7 +1051,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         // The rule: a gate of the Archive is a grille, and nothing else of it is.
         for r in &RANGES {
-            assert_eq!(door_look::look(Some(r.zones.0.map()), true, false), door_look::DoorLook::Grille, "{}", r.name);
+            assert_eq!(door_look::look(Some(MapId::Archive), true, false), door_look::DoorLook::Grille, "{}", r.name);
         }
         assert_eq!(door_look::look(Some(MapId::Archive), false, false), door_look::DoorLook::Boarded);
         // And as built: each Range's gate Door has no slab to draw but its brass bars, which are children (so they move and hide
@@ -1098,7 +1085,7 @@ mod tests {
     fn the_fixed_stacks_are_stack_props_and_the_ranges_wear_soffit_letters() {
         use bevy::ecs::system::RunSystemOnce;
         // Every fixed stack is a Stack (none of the stack halls' Props a Shelf), a Bookcase's size, so the shared book rows fit it.
-        assert!(archive().props.iter().filter(|prop| [OldStacks, FolioStacks, PeriodicalStacks, NewStacks].contains(&prop.zone)).all(|prop| prop.kind != PropKind::Shelf));
+        assert!(archive().props.iter().filter(|prop| [zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS].contains(&prop.zone)).all(|prop| prop.kind != PropKind::Shelf));
         let stacks: Vec<_> = archive().props.iter().filter(|prop| prop.kind == PropKind::Stack).collect();
         assert_eq!(stacks.len(), data::FIXED_STACKS.len());
         assert!(stacks.iter().all(|prop| prop.size.x.min(prop.size.z) == BOOKCASE.x && prop.size.x.max(prop.size.z) == BOOKCASE.z && prop.size.y == BOOKCASE.y));
@@ -1126,18 +1113,18 @@ mod tests {
         assert_eq!(probes.len(), 15);
         let zone_probes: Vec<&ProbeSpec> = probes.iter().filter(|probe| probe.zone.is_some()).collect();
         assert_eq!(zone_probes.len(), 14);
-        for &zone in archive().zones {
-            let (lo, hi) = zone.volume();
-            let probe = zone_probes.iter().find(|probe| probe.zone == Some(zone)).unwrap_or_else(|| panic!("no probe in the {}", zone.name()));
-            assert!(probe.lo.cmple(lo).all() && probe.hi.cmpge(hi).all(), "the {}'s probe {:?}..{:?} doesn't cover its volume {lo}..{hi}", zone.name(), probe.lo, probe.hi);
+        for &zone in archive().ids() {
+            let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(zone);
+            let probe = zone_probes.iter().find(|probe| probe.zone == Some(zone)).unwrap_or_else(|| panic!("no probe in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)));
+            assert!(probe.lo.cmple(lo).all() && probe.hi.cmpge(hi).all(), "the {}'s probe {:?}..{:?} doesn't cover its volume {lo}..{hi}", crate::maps::map::MapId::Archive.layout().zone_name(zone), probe.lo, probe.hi);
             // Tinted 60% of the way to its lamps' colour.
-            assert_eq!(probe.colour, archive().look.probe_colour(palette(Some(zone)).light));
+            assert_eq!(probe.colour, archive().look.probe_colour(palette(MapId::Archive, Some(zone)).light));
             assert_ne!(probe.colour, crate::maps::look::INDOOR_PROBE_COLOUR);
         }
         // The Theatre and the Well Stair are covered through their full height.
         let height = |zone: ZoneId| zone_probes.iter().find(|probe| probe.zone == Some(zone)).map(|probe| (probe.lo.y, probe.hi.y)).unwrap();
-        assert!(height(LectureTheatre).0 <= 4.0 && height(LectureTheatre).1 >= 12.0);
-        assert!(height(WellStair).0 <= 0.0 && height(WellStair).1 >= 8.0);
+        assert!(height(zones::LECTURE_THEATRE).0 <= 4.0 && height(zones::LECTURE_THEATRE).1 >= 12.0);
+        assert!(height(zones::WELL_STAIR).0 <= 0.0 && height(zones::WELL_STAIR).1 >= 8.0);
         // The extra one is the lantern's: 6 x 6 m, from the desk to the glazing, cool, at 0.6x.
         let lantern = probes.iter().find(|probe| probe.zone.is_none()).unwrap();
         assert_eq!((lantern.hi - lantern.lo).x, 6.0);
@@ -1147,7 +1134,7 @@ mod tests {
         assert!((lantern.brightness - crate::tuning::INDOOR_PROBE_BRIGHTNESS * 0.6).abs() < 1e-3);
         assert_eq!(lantern.colour, Color::srgb(0.72, 0.8, 0.95));
         // Nothing else has one but the indoor Zones.
-        assert_eq!(crate::maps::map::probes(MapId::Greybox).len(), MapId::Greybox.layout().zones.iter().filter(|&&zone| MapId::Greybox.layout().indoor(zone)).count());
+        assert_eq!(crate::maps::map::probes(MapId::Greybox).len(), MapId::Greybox.layout().ids().iter().filter(|&&zone| MapId::Greybox.layout().indoor(zone)).count());
     }
 
     #[test]
@@ -1158,7 +1145,7 @@ mod tests {
         let first = MapId::Archive.box_locations().next().unwrap();
         let zone = crate::maps::map::BOX_LOCATIONS[first].0;
         // Breadth first from the Catalogue Hall, one Door a step (the archway costs none).
-        let mut hops = std::collections::HashMap::from([(CatalogueHall, 0u32)]);
+        let mut hops = std::collections::HashMap::from([(zones::CATALOGUE_HALL, 0u32)]);
         for step in 0..8 {
             for &(joins, _) in &doors {
                 let Some((a, b)) = joins else { continue };
@@ -1169,7 +1156,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(zone, MapRoom);
+        assert_eq!(zone, zones::MAP_ROOM);
         assert_eq!(hops[&zone], 2, "the Box starts in the Map Room, two Doors out");
         // G0 and D2.
         assert_eq!(door_costs(&doors, |_| true)[&zone], 1750);
@@ -1182,29 +1169,26 @@ mod tests {
         assert_eq!(archive().wading.len(), 4);
         assert_eq!(archive().vents.len(), 4);
         assert_eq!(archive().hellhound_spawns.len(), 17);
-        for &zone in archive().zones {
-            let want = if matches!(zone, ReadingRoom | FloodedCellar | Undercroft) { 2 } else { 1 };
-            assert_eq!(archive().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", zone.name());
+        for &zone in archive().ids() {
+            let want = if matches!(zone, zones::READING_ROOM | zones::FLOODED_CELLAR | zones::UNDERCROFT) { 2 } else { 1 };
+            assert_eq!(archive().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
         let specials: Vec<ZoneId> = archive().special_spawns.iter().map(|&(zone, _)| zone).collect();
-        assert_eq!(specials, [ReadingRoom, Bindery, FloodedCellar, Undercroft]);
+        assert_eq!(specials, [zones::READING_ROOM, zones::BINDERY, zones::FLOODED_CELLAR, zones::UNDERCROFT]);
         let boxes: Vec<ZoneId> = MapId::Archive.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
-        assert_eq!(boxes, [MapRoom, ReadingRoom, PeriodicalStacks, Bindery, Undercroft, FloodedCellar]);
+        assert_eq!(boxes, [zones::MAP_ROOM, zones::READING_ROOM, zones::PERIODICAL_STACKS, zones::BINDERY, zones::UNDERCROFT, zones::FLOODED_CELLAR]);
         assert_eq!(archive().lamps.len(), 88);
         // Every window is in its own Zone's walls, 2 each but the Reading Room's 3 and the Well Stair's 1.
-        for &zone in archive().zones {
+        for &zone in archive().ids() {
             let want = match zone {
-                ReadingRoom => 3,
-                WellStair => 1,
+                zones::READING_ROOM => 3,
+                zones::WELL_STAIR => 1,
                 _ => 2,
             };
-            let got = MapId::Archive.barriers().filter(|b| crate::maps::map::WINDOWS[b.0 as usize].0 == zone).count();
-            assert_eq!(got, want, "{}", zone.name());
+            let got = MapId::Archive.barriers().filter(|b| crate::maps::map::MapId::Archive.layout().windows[b.0 as usize].0 == zone).count();
+            assert_eq!(got, want, "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
-        // The Archive's windows are a run of their own after the other Maps', each the size of its own table.
-        assert_eq!(data::WINDOWS.len(), 28);
-        assert_eq!(usize::from(W0) + 28 + crate::maps::map::refinery::WINDOWS.len(), crate::maps::map::WINDOWS.len());
-        assert!(crate::maps::map::WINDOWS.len() <= 256, "a BarrierId is a u8");
+        assert_eq!(MapId::Archive.barriers().count(), 28);
     }
 
     /// The Archive's five Ranges are 38 Wheels' worth of Aisles (4 + 3 + 2 + 3 + 2 Bookcases, plus one Aisle each), each Rest with its own
@@ -1298,7 +1282,7 @@ mod tests {
     #[test]
     fn every_rest_combination_keeps_every_archive_zone_reachable() {
         let graph = NavGraph::new(MapId::Archive);
-        let zones = archive().zones;
+        let zones = archive().ids();
         let doors: Vec<(ZoneId, ZoneId)> = zones.iter().flat_map(|&a| zones.iter().map(move |&b| (a, b))).collect();
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(archive().seat_start(0));
@@ -1317,7 +1301,7 @@ mod tests {
                 assert_eq!(reached, !shut, "{} with Rests {rests:?}", node.name);
             }
             // By joins: each Range's Rest joins its Zone pair, so the Zones are one connected whole (the Doors' joins plus the fixed ones).
-            let mut seen = std::collections::HashSet::from([CatalogueHall]);
+            let mut seen = std::collections::HashSet::from([zones::CATALOGUE_HALL]);
             let mut joins: Vec<(ZoneId, ZoneId)> = FIXED_JOINS.to_vec();
             joins.extend(archive().shifting.iter().enumerate().flat_map(|(k, piece)| piece.open_joins(rests[k], true).iter().copied()));
             joins.extend(plain.iter().copied());
@@ -1419,9 +1403,9 @@ mod tests {
             .run_system_once(|spatial: SpatialQuery| -> Vec<String> {
                 let filter = SpatialQueryFilter::from_mask(GameLayer::World);
                 let layout = MapId::Archive.layout();
-                let mut spots: Vec<(String, Vec3)> = MapId::Archive.barriers().map(|b| (format!("window {}", b.0 - W0), crate::maps::map::window_spawn(b))).collect();
-                spots.extend(layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.wading).map(|&(zone, at)| (format!("a spawn point in the {}", zone.name()), at)));
-                spots.extend(layout.vents.iter().map(|&(zone, at)| (format!("a vent's floor in the {}", zone.name()), at)));
+                let mut spots: Vec<(String, Vec3)> = MapId::Archive.barriers().map(|b| (format!("window {}", b.0), crate::maps::map::window_spawn(MapId::Archive, b))).collect();
+                spots.extend(layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.wading).map(|&(zone, at)| (format!("a spawn point in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at)));
+                spots.extend(layout.vents.iter().map(|&(zone, at)| (format!("a vent's floor in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at)));
                 spots
                     .into_iter()
                     .filter_map(|(what, spawn)| {
@@ -1467,8 +1451,8 @@ mod tests {
     fn no_archive_infill_in_a_sweep_soffit_or_mouth_strip() {
         let mut bad = Vec::new();
         for infill in archive().infills {
-            let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, infill.zone.name());
-            for r in RANGES.iter().filter(|r| (r.floor - infill.zone.floor()).abs() < 1.0) {
+            let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, crate::maps::map::MapId::Archive.layout().zone_name(infill.zone));
+            for r in RANGES.iter().filter(|r| (r.floor - crate::maps::map::MapId::Archive.layout().floor(infill.zone)).abs() < 1.0) {
                 let (sweep, strips, gate) = (r.sweep(), r.mouth_strips(), gate_corridor(r));
                 // The soffit is the wall over the sweep's whole run, the Range's line down the middle of it.
                 let soffit = r.rect((r.rail, r.rail + r.length()), (-stacks_look::WALL_FACE, stacks_look::WALL_FACE));
@@ -1488,19 +1472,19 @@ mod tests {
     fn the_book_lift_core_is_3_m_from_every_sweep() {
         let core: Vec<&Infill> = archive().infills.iter().filter(|infill| is_core(infill)).collect();
         let mut zones: Vec<ZoneId> = core.iter().map(|infill| infill.zone).collect();
-        zones.sort_by_key(|zone| zone.name());
-        let mut wanted = vec![OldStacks, FolioStacks, PeriodicalStacks, NewStacks, FloodedCellar, Undercroft, StrongRoom];
-        wanted.sort_by_key(|zone| zone.name());
+        zones.sort_by_key(|&zone| crate::maps::map::MapId::Archive.layout().zone_name(zone));
+        let mut wanted = vec![zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM];
+        wanted.sort_by_key(|&zone| crate::maps::map::MapId::Archive.layout().zone_name(zone));
         assert_eq!(zones, wanted, "the core's quarters");
         for infill in core {
-            for r in RANGES.iter().filter(|r| (r.floor - infill.zone.floor()).abs() < 1.0) {
+            for r in RANGES.iter().filter(|r| (r.floor - crate::maps::map::MapId::Archive.layout().floor(infill.zone)).abs() < 1.0) {
                 let (lo, hi) = r.sweep();
                 let apart = (lo - infill.max).max(infill.min - hi).max(Vec2::ZERO).length();
-                assert!(apart >= 3.0, "the core in {} is {apart:.2} m from {}'s sweep", infill.zone.name(), r.name);
+                assert!(apart >= 3.0, "the core in {} is {apart:.2} m from {}'s sweep", crate::maps::map::MapId::Archive.layout().zone_name(infill.zone), r.name);
             }
         }
         // The Stacks level's four quarters meet at the middle of the core: each holds one quadrant of the 6 x 6 m shaft.
-        let quarter_area: f32 = archive().infills.iter().filter(|i| is_core(i) && i.zone.floor() == STACKS).map(|i| (i.max - i.min).element_product()).sum();
+        let quarter_area: f32 = archive().infills.iter().filter(|i| is_core(i) && crate::maps::map::MapId::Archive.layout().floor(i.zone) == STACKS).map(|i| (i.max - i.min).element_product()).sum();
         assert_eq!(quarter_area, 36.0, "the four quarters fill the shaft");
     }
 
@@ -1518,20 +1502,20 @@ mod tests {
     fn training_loops() -> Vec<(&'static str, ZoneId, Vec<Vec2>)> {
         let pts = |list: &[(f32, f32)]| list.iter().map(|&(x, z)| Vec2::new(x, z)).collect::<Vec<_>>();
         vec![
-            ("the west Catalogue bank", CatalogueHall, ring(v(-12.5, 6.5), v(8.0, 1.2), LANE)),
-            ("the east Catalogue bank", CatalogueHall, ring(v(12.5, 6.5), v(8.0, 1.2), LANE)),
-            ("the Issue Desk", ReadingRoom, ring(v(0.0, 24.0), v(6.0, 6.0), LANE)),
-            ("the Tiers", LectureTheatre, pts(&[(21.5, 2.0), (34.5, 2.0), (34.5, 19.5), (21.5, 19.5), (21.5, 2.0)])),
-            ("the Columns (west)", Undercroft, ring(v(-15.0, 28.5), v(0.6, 0.6), 2.5)),
-            ("the Columns (middle)", Undercroft, ring(v(-10.0, 28.5), v(0.6, 0.6), 2.5)),
-            ("the Columns (east)", Undercroft, ring(v(-5.0, 28.5), v(0.6, 0.6), 2.5)),
-            ("the Causeway", FloodedCellar, pts(&[(-16.0, 10.0), (16.0, 10.0), (16.0, 6.7), (-16.0, 6.7), (-16.0, 10.0)])),
-            ("the Stack Ring (Old Stacks)", OldStacks, pts(&[(-3.1, 10.5), (-4.8, 10.5), (-4.8, 15.4), (-9.2, 15.4), (-9.2, 16.9)])),
-            ("the Stack Ring (Folio Stacks)", FolioStacks, pts(&[(-9.2, 23.1), (-9.2, 25.6), (-4.8, 25.6), (-4.8, 28.3), (-3.1, 28.3)])),
-            ("the Stack Ring (Periodical Stacks)", PeriodicalStacks, pts(&[(3.1, 28.3), (5.75, 28.3), (5.75, 25.6), (12.8, 25.6), (12.8, 23.1)])),
-            ("the Stack Ring (New Stacks)", NewStacks, pts(&[(12.8, 16.9), (12.8, 15.4), (5.75, 15.4), (5.75, 10.5), (3.1, 10.5)])),
-            ("the Grand loop (Bindery)", Bindery, pts(&[(26.0, 25.5), (26.0, 29.5), (21.8, 30.0)])),
-            ("the Grand loop (Map Room)", MapRoom, pts(&[(-35.0, 31.2), (-31.0, 31.2), (-31.0, 24.0), (-21.8, 24.0)])),
+            ("the west Catalogue bank", zones::CATALOGUE_HALL, ring(v(-12.5, 6.5), v(8.0, 1.2), LANE)),
+            ("the east Catalogue bank", zones::CATALOGUE_HALL, ring(v(12.5, 6.5), v(8.0, 1.2), LANE)),
+            ("the Issue Desk", zones::READING_ROOM, ring(v(0.0, 24.0), v(6.0, 6.0), LANE)),
+            ("the Tiers", zones::LECTURE_THEATRE, pts(&[(21.5, 2.0), (34.5, 2.0), (34.5, 19.5), (21.5, 19.5), (21.5, 2.0)])),
+            ("the Columns (west)", zones::UNDERCROFT, ring(v(-15.0, 28.5), v(0.6, 0.6), 2.5)),
+            ("the Columns (middle)", zones::UNDERCROFT, ring(v(-10.0, 28.5), v(0.6, 0.6), 2.5)),
+            ("the Columns (east)", zones::UNDERCROFT, ring(v(-5.0, 28.5), v(0.6, 0.6), 2.5)),
+            ("the Causeway", zones::FLOODED_CELLAR, pts(&[(-16.0, 10.0), (16.0, 10.0), (16.0, 6.7), (-16.0, 6.7), (-16.0, 10.0)])),
+            ("the Stack Ring (Old Stacks)", zones::OLD_STACKS, pts(&[(-3.1, 10.5), (-4.8, 10.5), (-4.8, 15.4), (-9.2, 15.4), (-9.2, 16.9)])),
+            ("the Stack Ring (Folio Stacks)", zones::FOLIO_STACKS, pts(&[(-9.2, 23.1), (-9.2, 25.6), (-4.8, 25.6), (-4.8, 28.3), (-3.1, 28.3)])),
+            ("the Stack Ring (Periodical Stacks)", zones::PERIODICAL_STACKS, pts(&[(3.1, 28.3), (5.75, 28.3), (5.75, 25.6), (12.8, 25.6), (12.8, 23.1)])),
+            ("the Stack Ring (New Stacks)", zones::NEW_STACKS, pts(&[(12.8, 16.9), (12.8, 15.4), (5.75, 15.4), (5.75, 10.5), (3.1, 10.5)])),
+            ("the Grand loop (Bindery)", zones::BINDERY, pts(&[(26.0, 25.5), (26.0, 29.5), (21.8, 30.0)])),
+            ("the Grand loop (Map Room)", zones::MAP_ROOM, pts(&[(-35.0, 31.2), (-31.0, 31.2), (-31.0, 24.0), (-21.8, 24.0)])),
         ]
     }
 
@@ -1567,7 +1551,7 @@ mod tests {
     fn no_archive_prop_in_a_sweep_soffit_or_mouth_strip() {
         let mut bad = Vec::new();
         for prop in archive().props {
-            let what = format!("the {:?} at {} in {}", prop.kind, prop.at, prop.zone.name());
+            let what = format!("the {:?} at {} in {}", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             for r in RANGES.iter().filter(|r| (r.floor - prop.at.y).abs() < 1.0) {
                 let (sweep, strips, gate) = (r.sweep(), r.mouth_strips(), gate_corridor(r));
                 let soffit = r.rect((r.rail, r.rail + r.length()), (-stacks_look::WALL_FACE, stacks_look::WALL_FACE));
@@ -1603,10 +1587,10 @@ mod tests {
     #[test]
     fn every_reading_level_prop_stands_on_its_zones_floor_inside_its_zone() {
         for prop in data::READING_PROPS {
-            let (lo, hi) = prop.zone.volume();
-            assert!(prop.at.y == prop.zone.floor() || archive().raised_floors.iter().any(|r| r.zone == prop.zone && (r.height - prop.at.y).abs() < 1e-3), "the {:?} at {}", prop.kind, prop.at);
+            let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(prop.zone);
+            assert!(prop.at.y == crate::maps::map::MapId::Archive.layout().floor(prop.zone) || archive().raised_floors.iter().any(|r| r.zone == prop.zone && (r.height - prop.at.y).abs() < 1e-3), "the {:?} at {}", prop.kind, prop.at);
             let (min, max) = footprint_of(&prop);
-            assert!(min.x >= lo.x && max.x <= hi.x && min.y >= lo.z && max.y <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, prop.zone.name());
+            assert!(min.x >= lo.x && max.x <= hi.x && min.y >= lo.z && max.y <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             assert!(prop.at.y + prop.size.y < hi.y, "the {:?} at {} reaches the ceiling", prop.kind, prop.at);
             assert!(prop.turn == 0 || prop.turn == 2, "the {:?} at {}: only half turns face a wall", prop.kind, prop.at);
             // Ladders only stand against a wall (a Zone's edge), never in the open.
@@ -1625,15 +1609,15 @@ mod tests {
     #[test]
     fn every_stacks_and_cellar_prop_stands_on_a_floor_inside_its_zone_and_ladders_lean_on_walls_or_fixed_stacks() {
         for prop in data::STACKS_PROPS {
-            let (lo, hi) = prop.zone.volume();
+            let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(prop.zone);
             let (min, max) = footprint_of(&prop);
-            let floor = if prop.zone == FloodedCellar { 0.0 } else { prop.zone.floor() };
+            let floor = if prop.zone == zones::FLOODED_CELLAR { 0.0 } else { crate::maps::map::MapId::Archive.layout().floor(prop.zone) };
             let under = data::STACKS_PROPS.iter().find(|other| other.zone == prop.zone && other.at.y < prop.at.y && footprint_of(other).0.x <= min.x + 1e-3 && footprint_of(other).1.x >= max.x - 1e-3 && footprint_of(other).0.y <= min.y + 1e-3 && footprint_of(other).1.y >= max.y - 1e-3);
             match under {
                 Some(under) => assert!((under.at.y + under.size.y - prop.at.y).abs() < 1e-3, "the {:?} at {} floats over its support", prop.kind, prop.at),
                 None => assert!((prop.at.y - floor).abs() < 1e-3, "the {:?} at {} is not on the floor {floor}", prop.kind, prop.at),
             }
-            assert!(min.x >= lo.x && max.x <= hi.x && min.y >= lo.z && max.y <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, prop.zone.name());
+            assert!(min.x >= lo.x && max.x <= hi.x && min.y >= lo.z && max.y <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             assert!(prop.at.y + prop.size.y < hi.y, "the {:?} at {} reaches the ceiling", prop.kind, prop.at);
             assert!(prop.turn == 0 || prop.turn == 2, "the {:?} at {}: only half turns face a wall", prop.kind, prop.at);
             if prop.kind == PropKind::Ladder {
@@ -1677,11 +1661,11 @@ mod tests {
             }
         }
         for barrier in MapId::Archive.barriers() {
-            points.push(("a window's landing".into(), crate::maps::map::window_spawn(barrier), 1.0));
-            points.push(("a window".into(), crate::maps::map::window_centre(barrier), 1.5));
+            points.push(("a window's landing".into(), crate::maps::map::window_spawn(MapId::Archive, barrier), 1.0));
+            points.push(("a window".into(), crate::maps::map::window_centre(MapId::Archive, barrier), 1.5));
         }
         for &(zone, at) in layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.wading).chain(layout.vents) {
-            points.push((format!("a Spawn Point in the {}", zone.name()), at, 1.0));
+            points.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at, 1.0));
         }
         for i in MapId::Archive.box_locations() {
             points.push(("a Box Location".into(), crate::maps::map::BOX_LOCATIONS[i].1, 1.6));
@@ -1706,7 +1690,7 @@ mod tests {
         let mut bad = Vec::new();
         for prop in data::STACKS_PROPS {
             let (min, max) = footprint_of(&prop);
-            let what = format!("the {:?} at {} in {}", prop.kind, prop.at, prop.zone.name());
+            let what = format!("the {:?} at {} in {}", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             // Only what is in the Prop's own Zone and storey: a Buyable on the far side of a wall is no crowd.
             for (name, at, clearance) in &points {
                 let beside = crate::enemies::nav::zone_at(MapId::Archive, *at + Vec3::Y * 0.1).is_none_or(|zone| zone == prop.zone);
@@ -1737,7 +1721,7 @@ mod tests {
                 }
             }
             // The Causeway, its steps and its Training lane (z 6.7 to 10, x -16 to 16), with the lane's 1.5 m of room.
-            if prop.zone == FloodedCellar && near((min, max), (v(-17.5, 5.2), v(17.5, 11.5)), 0.0) {
+            if prop.zone == zones::FLOODED_CELLAR && near((min, max), (v(-17.5, 5.2), v(17.5, 11.5)), 0.0) {
                 bad.push(format!("{what} crowds the Causeway"));
             }
         }
@@ -1748,7 +1732,7 @@ mod tests {
     /// by it but clear of it, and 1.5 x 1.2 m.
     #[test]
     fn the_vault_door_reveal_stands_beside_pd_on_its_hinge_side() {
-        let reveal = archive().infills.iter().find(|infill| infill.zone == StrongRoom && (infill.max - infill.min - v(1.5, 1.2)).abs().max_element() < 1e-4).expect("a 1.5 x 1.2 m reveal");
+        let reveal = archive().infills.iter().find(|infill| infill.zone == zones::STRONG_ROOM && (infill.max - infill.min - v(1.5, 1.2)).abs().max_element() < 1e-4).expect("a 1.5 x 1.2 m reveal");
         let pd = v(10.0, 20.0);
         assert!(reveal.max.x < pd.x && reveal.min.y == 20.0, "the reveal is on the west side, against the wall");
         let apart = gap(reveal.min, reveal.max, pd);
@@ -1773,15 +1757,15 @@ mod tests {
                 let mut bad = Vec::new();
                 for infill in archive().infills {
                     let middle = (infill.min + infill.max) / 2.0;
-                    let (floor, top) = infill.span();
+                    let (floor, top) = infill.span(crate::maps::map::MapId::Archive);
                     let mut heights = vec![floor + 0.5, (floor + top) / 2.0, top - 0.5];
                     // In the pool: just over the bed, under the water's face.
-                    if infill.zone == FloodedCellar {
+                    if infill.zone == zones::FLOODED_CELLAR {
                         heights.push(floor - 0.4);
                     }
                     for y in heights {
                         if spatial.shape_intersections(&probe, Vec3::new(middle.x, y, middle.y), Quat::IDENTITY, &filter).is_empty() {
-                            bad.push(format!("the Infill at {}..{} in {} is hollow at y {y}", infill.min, infill.max, infill.zone.name()));
+                            bad.push(format!("the Infill at {}..{} in {} is hollow at y {y}", infill.min, infill.max, crate::maps::map::MapId::Archive.layout().zone_name(infill.zone)));
                         }
                     }
                 }

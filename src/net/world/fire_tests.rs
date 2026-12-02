@@ -130,7 +130,7 @@ fn feet_on(run: &mut Run, on: usize, seat: u8) -> Vec3 {
 }
 
 fn open_every_zone(run: &mut Run) {
-    run.world(0).resource_mut::<crate::maps::zone::ActiveZones>().0 = crate::maps::zone::ZoneSet::from_iter(crate::maps::zone::ZoneId::ALL);
+    run.world(0).resource_mut::<crate::maps::zone::ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
 }
 
 fn middle_of_line(line: u8) -> Vec3 {

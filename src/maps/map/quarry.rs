@@ -22,6 +22,8 @@
 //!
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::weapons::arsenal::WeaponId;
@@ -49,9 +51,6 @@ const STAIR_X: f32 = -4.3;
 const INCLINE_RAMP_X: f32 = -28.5;
 const INCLINE_STEPS_X: f32 = -22.0;
 
-/// The first of the Quarry's windows in `WINDOWS`, after the Greybox's.
-const W0: u8 = super::greybox::WINDOWS.len() as u8;
-
 /// A point in the Quarry, `x` along from its middle.
 const fn at(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -63,18 +62,16 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 const fn barrier(i: u8) -> Gate {
-    Gate::Barrier(BarrierId(W0 + i))
+    Gate::Barrier(BarrierId(i))
 }
 
 pub(super) const QUARRY: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [PumpHouse, QuarryFloor, RailYard, CrusherShed, WindingHouse, Offices, Headframe, Incline, LoadingDock]
-    },
+    zones: zones::ZONES,
     // In the Pump House, clear of its Box, its windows and the Door out.
     seats: [at(0.0, 0.0, -26.0), at(-3.0, 0.0, -26.0), at(3.0, 0.0, -26.0), at(0.0, 0.0, -23.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &RISERS,
     wading: &[],
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -101,7 +98,7 @@ pub(super) const QUARRY: Layout = Layout {
     sections: &[],
     generators: &[],
     darkness: false,
-    outdoor: &[ZoneId::QuarryFloor, ZoneId::RailYard, ZoneId::Headframe, ZoneId::Incline],
+    outdoor: &[zones::QUARRY_FLOOR, zones::RAIL_YARD, zones::HEADFRAME, zones::INCLINE],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::GravelGround01, wall: super::textures::Material::RustyCorrugatedIron }),
     sun: Vec3::new(1.0, -3.0, -1.5),
@@ -116,31 +113,31 @@ pub(super) const QUARRY: Layout = Layout {
 /// The chalk outlines. The Quarry has all five Wall Weapons, the dearer the higher up.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
     // Either side of the Pump House's Door, facing the Players at the start.
-    (WeaponId::M14, ZoneId::PumpHouse, at(-5.0, 1.5, -20.2), Vec2::NEG_Y),
-    (WeaponId::Olympia, ZoneId::PumpHouse, at(5.0, 1.5, -20.2), Vec2::NEG_Y),
+    (WeaponId::M14, zones::PUMP_HOUSE, at(-5.0, 1.5, -20.2), Vec2::NEG_Y),
+    (WeaponId::Olympia, zones::PUMP_HOUSE, at(5.0, 1.5, -20.2), Vec2::NEG_Y),
     // On the face of the terrace, at the pit floor's far end.
-    (WeaponId::Mp40, ZoneId::QuarryFloor, at(-14.0, 1.5, 1.8), Vec2::NEG_Y),
+    (WeaponId::Mp40, zones::QUARRY_FLOOR, at(-14.0, 1.5, 1.8), Vec2::NEG_Y),
     // On the Crusher Shed's outside wall, facing the Rail Yard.
-    (WeaponId::TrenchGun, ZoneId::RailYard, at(0.2, TERRACE_1 + 1.5, 13.0), Vec2::X),
+    (WeaponId::TrenchGun, zones::RAIL_YARD, at(0.2, TERRACE_1 + 1.5, 13.0), Vec2::X),
     // Inside the Crusher Shed, on its south wall over the pit.
-    (WeaponId::Ak74u, ZoneId::CrusherShed, at(-9.0, TERRACE_1 + 1.5, 2.2), Vec2::Y),
+    (WeaponId::Ak74u, zones::CRUSHER_SHED, at(-9.0, TERRACE_1 + 1.5, 2.2), Vec2::Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the
 /// Incline, two Doors from the Pump House.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the south wall at the foot of the Incline.
-    (ZoneId::Incline, at(-25.0, 0.0, -11.35), Vec2::Y),
+    (zones::INCLINE, at(-25.0, 0.0, -11.35), Vec2::Y),
     // Against the pit's south wall, west of the Pump House.
-    (ZoneId::QuarryFloor, at(-17.5, 0.0, -19.35), Vec2::Y),
+    (zones::QUARRY_FLOOR, at(-17.5, 0.0, -19.35), Vec2::Y),
     // Against the Crusher Shed's south wall.
-    (ZoneId::CrusherShed, at(-5.0, TERRACE_1, 2.65), Vec2::Y),
+    (zones::CRUSHER_SHED, at(-5.0, TERRACE_1, 2.65), Vec2::Y),
     // In the Offices' south-west corner.
-    (ZoneId::Offices, at(-17.0, TERRACE_2, 16.65), Vec2::Y),
+    (zones::OFFICES, at(-17.0, TERRACE_2, 16.65), Vec2::Y),
     // Under the Headframe's deck, against its east wall.
-    (ZoneId::Headframe, at(5.35, TERRACE_2, 37.0), Vec2::NEG_X),
+    (zones::HEADFRAME, at(5.35, TERRACE_2, 37.0), Vec2::NEG_X),
     // Up on the Loading Dock's platform, against its east wall.
-    (ZoneId::LoadingDock, at(33.35, DOCK_PLATFORM.height, -11.0), Vec2::NEG_X),
+    (zones::LOADING_DOCK, at(33.35, DOCK_PLATFORM.height, -11.0), Vec2::NEG_X),
 ];
 
 /// The 14 windows: three in the Pump House, an old adit planked up in the pit's west wall, two
@@ -148,20 +145,20 @@ pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
 /// over a ledge of rock outside where Zombies gather, and one up on the Headframe's deck, onto
 /// the lip of the pit behind it, so camping at Pack-a-Punch isn't free.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 14] = [
-    (ZoneId::PumpHouse, at(-4.0, 0.0, -30.0), Vec2::NEG_Y),
-    (ZoneId::PumpHouse, at(4.0, 0.0, -30.0), Vec2::NEG_Y),
-    (ZoneId::PumpHouse, at(-8.0, 0.0, -25.0), Vec2::NEG_X),
-    (ZoneId::QuarryFloor, at(-20.0, 0.0, -16.0), Vec2::NEG_X),
-    (ZoneId::LoadingDock, at(28.0, 0.0, -2.0), Vec2::Y),
-    (ZoneId::RailYard, at(20.0, TERRACE_1, 4.5), Vec2::X),
-    (ZoneId::Incline, at(-30.0, 0.0, -6.0), Vec2::NEG_X),
-    (ZoneId::Incline, at(-30.0, TERRACE_1, 12.0), Vec2::NEG_X),
-    (ZoneId::WindingHouse, at(20.0, TERRACE_2, 22.0), Vec2::X),
-    (ZoneId::WindingHouse, at(14.0, TERRACE_2, 28.0), Vec2::Y),
-    (ZoneId::Incline, at(-30.0, TERRACE_2, 27.0), Vec2::NEG_X),
-    (ZoneId::Offices, at(-12.0, TERRACE_2, 28.0), Vec2::Y),
-    (ZoneId::LoadingDock, at(27.0, 0.0, -20.0), Vec2::NEG_Y),
-    (ZoneId::Headframe, at(DECK_WINDOW_X, DECK, 40.0), Vec2::Y),
+    (zones::PUMP_HOUSE, at(-4.0, 0.0, -30.0), Vec2::NEG_Y),
+    (zones::PUMP_HOUSE, at(4.0, 0.0, -30.0), Vec2::NEG_Y),
+    (zones::PUMP_HOUSE, at(-8.0, 0.0, -25.0), Vec2::NEG_X),
+    (zones::QUARRY_FLOOR, at(-20.0, 0.0, -16.0), Vec2::NEG_X),
+    (zones::LOADING_DOCK, at(28.0, 0.0, -2.0), Vec2::Y),
+    (zones::RAIL_YARD, at(20.0, TERRACE_1, 4.5), Vec2::X),
+    (zones::INCLINE, at(-30.0, 0.0, -6.0), Vec2::NEG_X),
+    (zones::INCLINE, at(-30.0, TERRACE_1, 12.0), Vec2::NEG_X),
+    (zones::WINDING_HOUSE, at(20.0, TERRACE_2, 22.0), Vec2::X),
+    (zones::WINDING_HOUSE, at(14.0, TERRACE_2, 28.0), Vec2::Y),
+    (zones::INCLINE, at(-30.0, TERRACE_2, 27.0), Vec2::NEG_X),
+    (zones::OFFICES, at(-12.0, TERRACE_2, 28.0), Vec2::Y),
+    (zones::LOADING_DOCK, at(27.0, 0.0, -20.0), Vec2::NEG_Y),
+    (zones::HEADFRAME, at(DECK_WINDOW_X, DECK, 40.0), Vec2::Y),
 ];
 
 /// Where along the Headframe's back wall its deck's window is, between the stairs' landing and
@@ -174,103 +171,103 @@ const PIT_LIP: (Vec2, Vec2) = (v(DECK_WINDOW_X - 3.0, 40.0), v(DECK_WINDOW_X + 3
 /// The Risers: on the pit floor, clear of the sump, the spoil heap and the ramp, in the Rail
 /// Yard, at the foot of the Incline and on the Loading Dock's floor.
 const RISERS: [(ZoneId, Vec3); 8] = [
-    (ZoneId::QuarryFloor, at(-4.0, 0.0, -15.0)),
-    (ZoneId::QuarryFloor, at(15.5, 0.0, -8.5)),
-    (ZoneId::QuarryFloor, at(-14.0, 0.0, -1.0)),
-    (ZoneId::QuarryFloor, at(11.0, 0.0, -1.0)),
-    (ZoneId::RailYard, at(4.0, TERRACE_1, 12.0)),
-    (ZoneId::RailYard, at(12.0, TERRACE_1, 10.0)),
-    (ZoneId::Incline, at(-24.0, 0.0, -2.0)),
-    (ZoneId::LoadingDock, at(24.0, 0.0, -11.0)),
+    (zones::QUARRY_FLOOR, at(-4.0, 0.0, -15.0)),
+    (zones::QUARRY_FLOOR, at(15.5, 0.0, -8.5)),
+    (zones::QUARRY_FLOOR, at(-14.0, 0.0, -1.0)),
+    (zones::QUARRY_FLOOR, at(11.0, 0.0, -1.0)),
+    (zones::RAIL_YARD, at(4.0, TERRACE_1, 12.0)),
+    (zones::RAIL_YARD, at(12.0, TERRACE_1, 10.0)),
+    (zones::INCLINE, at(-24.0, 0.0, -2.0)),
+    (zones::LOADING_DOCK, at(24.0, 0.0, -11.0)),
 ];
 
 /// The Hellhound Spawn Points, two in every Zone, and one on each of the Incline's floors.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 20] = [
-    (ZoneId::PumpHouse, at(-5.0, 0.0, -22.5)),
-    (ZoneId::PumpHouse, at(4.5, 0.0, -22.5)),
-    (ZoneId::QuarryFloor, at(-2.0, 0.0, -5.0)),
-    (ZoneId::QuarryFloor, at(12.0, 0.0, -6.0)),
-    (ZoneId::QuarryFloor, at(-14.0, 0.0, -18.5)),
-    (ZoneId::RailYard, at(12.0, TERRACE_1, 5.5)),
-    (ZoneId::RailYard, at(6.0, TERRACE_1, 11.0)),
-    (ZoneId::CrusherShed, at(-15.0, TERRACE_1, 6.0)),
-    (ZoneId::CrusherShed, at(-4.0, TERRACE_1, 13.0)),
-    (ZoneId::WindingHouse, at(16.0, TERRACE_2, 25.0)),
-    (ZoneId::WindingHouse, at(4.0, TERRACE_2, 19.5)),
-    (ZoneId::Offices, at(-3.0, TERRACE_2, 18.5)),
-    (ZoneId::Offices, at(-16.0, TERRACE_2, 21.0)),
-    (ZoneId::Headframe, at(4.5, TERRACE_2, 31.0)),
-    (ZoneId::Headframe, at(3.5, DECK, 38.6)),
-    (ZoneId::Incline, at(-25.0, 0.0, -7.0)),
-    (ZoneId::Incline, at(-26.5, TERRACE_1, 19.0)),
-    (ZoneId::Incline, at(-26.0, TERRACE_2, 28.0)),
-    (ZoneId::LoadingDock, at(24.0, 0.0, -11.0)),
-    (ZoneId::LoadingDock, at(31.0, 0.0, -3.5)),
+    (zones::PUMP_HOUSE, at(-5.0, 0.0, -22.5)),
+    (zones::PUMP_HOUSE, at(4.5, 0.0, -22.5)),
+    (zones::QUARRY_FLOOR, at(-2.0, 0.0, -5.0)),
+    (zones::QUARRY_FLOOR, at(12.0, 0.0, -6.0)),
+    (zones::QUARRY_FLOOR, at(-14.0, 0.0, -18.5)),
+    (zones::RAIL_YARD, at(12.0, TERRACE_1, 5.5)),
+    (zones::RAIL_YARD, at(6.0, TERRACE_1, 11.0)),
+    (zones::CRUSHER_SHED, at(-15.0, TERRACE_1, 6.0)),
+    (zones::CRUSHER_SHED, at(-4.0, TERRACE_1, 13.0)),
+    (zones::WINDING_HOUSE, at(16.0, TERRACE_2, 25.0)),
+    (zones::WINDING_HOUSE, at(4.0, TERRACE_2, 19.5)),
+    (zones::OFFICES, at(-3.0, TERRACE_2, 18.5)),
+    (zones::OFFICES, at(-16.0, TERRACE_2, 21.0)),
+    (zones::HEADFRAME, at(4.5, TERRACE_2, 31.0)),
+    (zones::HEADFRAME, at(3.5, DECK, 38.6)),
+    (zones::INCLINE, at(-25.0, 0.0, -7.0)),
+    (zones::INCLINE, at(-26.5, TERRACE_1, 19.0)),
+    (zones::INCLINE, at(-26.0, TERRACE_2, 28.0)),
+    (zones::LOADING_DOCK, at(24.0, 0.0, -11.0)),
+    (zones::LOADING_DOCK, at(31.0, 0.0, -3.5)),
 ];
 
 /// The Special Spawn Points, one in each of the bigger Zones.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 8] = [
-    (ZoneId::QuarryFloor, at(-2.0, 0.0, -5.0)),
-    (ZoneId::QuarryFloor, at(12.0, 0.0, -6.0)),
-    (ZoneId::RailYard, at(12.0, TERRACE_1, 5.5)),
-    (ZoneId::CrusherShed, at(-15.0, TERRACE_1, 6.0)),
-    (ZoneId::WindingHouse, at(16.0, TERRACE_2, 25.0)),
-    (ZoneId::Offices, at(-3.0, TERRACE_2, 18.5)),
-    (ZoneId::Incline, at(-25.0, 0.0, -7.0)),
-    (ZoneId::LoadingDock, at(24.0, 0.0, -11.0)),
+    (zones::QUARRY_FLOOR, at(-2.0, 0.0, -5.0)),
+    (zones::QUARRY_FLOOR, at(12.0, 0.0, -6.0)),
+    (zones::RAIL_YARD, at(12.0, TERRACE_1, 5.5)),
+    (zones::CRUSHER_SHED, at(-15.0, TERRACE_1, 6.0)),
+    (zones::WINDING_HOUSE, at(16.0, TERRACE_2, 25.0)),
+    (zones::OFFICES, at(-3.0, TERRACE_2, 18.5)),
+    (zones::INCLINE, at(-25.0, 0.0, -7.0)),
+    (zones::LOADING_DOCK, at(24.0, 0.0, -11.0)),
 ];
 
 /// The Vents, in the three buildings up on the terraces.
 const VENTS: [(ZoneId, Vec3); 3] = [
-    (ZoneId::CrusherShed, at(-10.0, TERRACE_1, 4.5)),
-    (ZoneId::WindingHouse, at(15.0, TERRACE_2, 19.0)),
-    (ZoneId::Offices, at(-14.0, TERRACE_2, 25.0)),
+    (zones::CRUSHER_SHED, at(-10.0, TERRACE_1, 4.5)),
+    (zones::WINDING_HOUSE, at(15.0, TERRACE_2, 19.0)),
+    (zones::OFFICES, at(-14.0, TERRACE_2, 25.0)),
 ];
 
 /// The drops off the Rail Yard's edge into the pit, always open: one-way to walk, but they make
 /// each of the two Zones Active from the other.
-const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(ZoneId::RailYard, ZoneId::QuarryFloor)];
+const FIXED_JOINS: [(ZoneId, ZoneId); 1] = [(zones::RAIL_YARD, zones::QUARRY_FLOOR)];
 
 /// The Jump Pads, working once the Power is on: from the pit floor up over the Rail Yard's rail,
 /// and from the foot of the Headframe up onto its deck, past its Power Door.
 const JUMP_PADS: [JumpPad; 2] = [
-    JumpPad { zone: ZoneId::QuarryFloor, at: at(6.0, 0.0, -3.0), to: at(6.0, TERRACE_1, 7.0) },
-    JumpPad { zone: ZoneId::Headframe, at: at(1.5, TERRACE_2, 30.0), to: at(-1.0, DECK, 37.5) },
+    JumpPad { zone: zones::QUARRY_FLOOR, at: at(6.0, 0.0, -3.0), to: at(6.0, TERRACE_1, 7.0) },
+    JumpPad { zone: zones::HEADFRAME, at: at(1.5, TERRACE_2, 30.0), to: at(-1.0, DECK, 37.5) },
 ];
 
 /// The lamps: floodlights over the pit, the Rail Yard and the Incline, and under every ceiling
 /// enough that no point of an indoor floor is further than `LAMP_REACH` from one in its Zone (a
 /// test checks).
 const LAMPS: [(ZoneId, Vec3); 25] = [
-    (ZoneId::PumpHouse, at(-4.0, STOREY - 0.5, -25.0)),
-    (ZoneId::PumpHouse, at(4.0, STOREY - 0.5, -25.0)),
-    (ZoneId::QuarryFloor, at(-6.0, STOREY + 2.5, -9.0)),
-    (ZoneId::QuarryFloor, at(12.0, STOREY + 2.5, -12.0)),
-    (ZoneId::RailYard, at(9.0, TERRACE_1 + STOREY + 1.0, 9.0)),
-    (ZoneId::CrusherShed, at(-15.0, TERRACE_1 + STOREY - 0.5, 6.0)),
-    (ZoneId::CrusherShed, at(-15.0, TERRACE_1 + STOREY - 0.5, 12.0)),
-    (ZoneId::CrusherShed, at(-5.0, TERRACE_1 + STOREY - 0.5, 6.0)),
-    (ZoneId::CrusherShed, at(-5.0, TERRACE_1 + STOREY - 0.5, 12.0)),
-    (ZoneId::WindingHouse, at(5.0, TERRACE_2 + STOREY - 0.5, 19.5)),
-    (ZoneId::WindingHouse, at(5.0, TERRACE_2 + STOREY - 0.5, 24.5)),
-    (ZoneId::WindingHouse, at(15.0, TERRACE_2 + STOREY - 0.5, 19.5)),
-    (ZoneId::WindingHouse, at(15.0, TERRACE_2 + STOREY - 0.5, 24.5)),
-    (ZoneId::Offices, at(-15.0, TERRACE_2 + STOREY - 0.5, 19.5)),
-    (ZoneId::Offices, at(-15.0, TERRACE_2 + STOREY - 0.5, 24.5)),
-    (ZoneId::Offices, at(-5.0, TERRACE_2 + STOREY - 0.5, 19.5)),
-    (ZoneId::Offices, at(-5.0, TERRACE_2 + STOREY - 0.5, 24.5)),
-    (ZoneId::Headframe, at(1.5, DECK + STOREY - 0.5, 32.0)),
-    (ZoneId::Incline, at(-25.0, STOREY + 1.0, -5.0)),
-    (ZoneId::Incline, at(-25.0, TERRACE_1 + STOREY - 0.5, 13.0)),
-    (ZoneId::Incline, at(-25.0, TERRACE_2 + STOREY - 0.5, 27.0)),
-    (ZoneId::LoadingDock, at(24.0, STOREY - 0.5, -16.0)),
-    (ZoneId::LoadingDock, at(24.0, STOREY - 0.5, -6.0)),
-    (ZoneId::LoadingDock, at(30.0, STOREY - 0.5, -16.0)),
-    (ZoneId::LoadingDock, at(30.0, STOREY - 0.5, -6.0)),
+    (zones::PUMP_HOUSE, at(-4.0, STOREY - 0.5, -25.0)),
+    (zones::PUMP_HOUSE, at(4.0, STOREY - 0.5, -25.0)),
+    (zones::QUARRY_FLOOR, at(-6.0, STOREY + 2.5, -9.0)),
+    (zones::QUARRY_FLOOR, at(12.0, STOREY + 2.5, -12.0)),
+    (zones::RAIL_YARD, at(9.0, TERRACE_1 + STOREY + 1.0, 9.0)),
+    (zones::CRUSHER_SHED, at(-15.0, TERRACE_1 + STOREY - 0.5, 6.0)),
+    (zones::CRUSHER_SHED, at(-15.0, TERRACE_1 + STOREY - 0.5, 12.0)),
+    (zones::CRUSHER_SHED, at(-5.0, TERRACE_1 + STOREY - 0.5, 6.0)),
+    (zones::CRUSHER_SHED, at(-5.0, TERRACE_1 + STOREY - 0.5, 12.0)),
+    (zones::WINDING_HOUSE, at(5.0, TERRACE_2 + STOREY - 0.5, 19.5)),
+    (zones::WINDING_HOUSE, at(5.0, TERRACE_2 + STOREY - 0.5, 24.5)),
+    (zones::WINDING_HOUSE, at(15.0, TERRACE_2 + STOREY - 0.5, 19.5)),
+    (zones::WINDING_HOUSE, at(15.0, TERRACE_2 + STOREY - 0.5, 24.5)),
+    (zones::OFFICES, at(-15.0, TERRACE_2 + STOREY - 0.5, 19.5)),
+    (zones::OFFICES, at(-15.0, TERRACE_2 + STOREY - 0.5, 24.5)),
+    (zones::OFFICES, at(-5.0, TERRACE_2 + STOREY - 0.5, 19.5)),
+    (zones::OFFICES, at(-5.0, TERRACE_2 + STOREY - 0.5, 24.5)),
+    (zones::HEADFRAME, at(1.5, DECK + STOREY - 0.5, 32.0)),
+    (zones::INCLINE, at(-25.0, STOREY + 1.0, -5.0)),
+    (zones::INCLINE, at(-25.0, TERRACE_1 + STOREY - 0.5, 13.0)),
+    (zones::INCLINE, at(-25.0, TERRACE_2 + STOREY - 0.5, 27.0)),
+    (zones::LOADING_DOCK, at(24.0, STOREY - 0.5, -16.0)),
+    (zones::LOADING_DOCK, at(24.0, STOREY - 0.5, -6.0)),
+    (zones::LOADING_DOCK, at(30.0, STOREY - 0.5, -16.0)),
+    (zones::LOADING_DOCK, at(30.0, STOREY - 0.5, -6.0)),
 ];
 
 /// The sump: a pond gone dry in the pit floor's south-west corner, a few steps down.
-const SUMP: Sunken = Sunken { zone: ZoneId::QuarryFloor, min: v(-16.0, -16.0), max: v(-8.0, -8.0), depth: 0.6, rim: true };
+const SUMP: Sunken = Sunken { zone: zones::QUARRY_FLOOR, min: v(-16.0, -16.0), max: v(-8.0, -8.0), depth: 0.6, rim: true };
 
 /// Gravel, for the ramps and the spoil heap; pale stone, for the sump's steps; black iron, for
 /// the Headframe's stairs; clay and pit timber, for the Incline's landings and steps; and
@@ -284,14 +281,14 @@ const CONCRETE: Color = Color::srgb(0.52, 0.51, 0.48);
 
 /// The Incline's landings: the first terrace's, round the head of its ramp and on to the foot of
 /// its steps, and the second terrace's at the top. The south edge of each drops a storey.
-const INCLINE_LANDING: RaisedFloor = RaisedFloor { zone: ZoneId::Incline, min: v(-30.0, 8.0), max: v(-20.0, 16.0), height: TERRACE_1, colour: CLAY };
-const INCLINE_LANDING_N: RaisedFloor = RaisedFloor { zone: ZoneId::Incline, min: v(-30.0, 16.0), max: v(-24.0, 24.0), height: TERRACE_1, colour: CLAY };
-const INCLINE_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::Incline, min: v(-30.0, 24.0), max: v(-20.0, 30.0), height: TERRACE_2, colour: CLAY };
+const INCLINE_LANDING: RaisedFloor = RaisedFloor { zone: zones::INCLINE, min: v(-30.0, 8.0), max: v(-20.0, 16.0), height: TERRACE_1, colour: CLAY };
+const INCLINE_LANDING_N: RaisedFloor = RaisedFloor { zone: zones::INCLINE, min: v(-30.0, 16.0), max: v(-24.0, 24.0), height: TERRACE_1, colour: CLAY };
+const INCLINE_TOP: RaisedFloor = RaisedFloor { zone: zones::INCLINE, min: v(-30.0, 24.0), max: v(-20.0, 30.0), height: TERRACE_2, colour: CLAY };
 /// The Loading Dock's platform along its east wall, wagon-bed high: too high to step onto, so
 /// it's the steps up.
-const DOCK_PLATFORM: RaisedFloor = RaisedFloor { zone: ZoneId::LoadingDock, min: v(30.0, -17.0), max: v(34.0, -5.0), height: 1.1, colour: CONCRETE };
+const DOCK_PLATFORM: RaisedFloor = RaisedFloor { zone: zones::LOADING_DOCK, min: v(30.0, -17.0), max: v(34.0, -5.0), height: 1.1, colour: CONCRETE };
 /// The spoil heap in the pit's south-east corner: up a ramp from the west, down steps to the north.
-const SPOIL_HEAP: RaisedFloor = RaisedFloor { zone: ZoneId::QuarryFloor, min: v(9.0, -19.8), max: v(15.0, -15.0), height: 1.2, colour: GRAVEL };
+const SPOIL_HEAP: RaisedFloor = RaisedFloor { zone: zones::QUARRY_FLOOR, min: v(9.0, -19.8), max: v(15.0, -15.0), height: 1.2, colour: GRAVEL };
 
 const RAISED_FLOORS: [RaisedFloor; 5] = [INCLINE_LANDING, INCLINE_LANDING_N, INCLINE_TOP, DOCK_PLATFORM, SPOIL_HEAP];
 
@@ -299,96 +296,93 @@ const RAISED_FLOORS: [RaisedFloor; 5] = [INCLINE_LANDING, INCLINE_LANDING_N, INC
 /// of the Doors, windows, Buyables and Spawn Points, and of every path-node edge, and leaves the
 /// loop round each room's island wider than 3 m.
 const INFILLS: [Infill; 12] = {
-    use ZoneId::*;
     [
         // The Pump House: a chimney breast in the south-east corner beside the bench, and a switch
         // cupboard boxed off in the north-west corner.
-        infill(PumpHouse, (6.6, -30.0), (8.0, -28.6)),
-        infill(PumpHouse, (-8.0, -21.8), (-6.8, -20.0)),
+        infill(zones::PUMP_HOUSE, (6.6, -30.0), (8.0, -28.6)),
+        infill(zones::PUMP_HOUSE, (-8.0, -21.8), (-6.8, -20.0)),
         // The Crusher Shed: a flue breast in the middle of its north wall, and a boxed-off corner
         // in the north-east.
-        infill(CrusherShed, (-11.0, 14.8), (-9.0, 16.0)),
-        infill(CrusherShed, (-2.2, 14.2), (0.0, 16.0)),
+        infill(zones::CRUSHER_SHED, (-11.0, 14.8), (-9.0, 16.0)),
+        infill(zones::CRUSHER_SHED, (-2.2, 14.2), (0.0, 16.0)),
         // The Winding House: a pier on the south wall, a nib on the north wall between the Door and
         // the window, and a drive cupboard in the north-east corner.
-        infill(WindingHouse, (12.8, 16.0), (14.4, 17.4)),
-        infill(WindingHouse, (8.2, 27.0), (10.0, 28.0)),
-        infill(WindingHouse, (18.0, 26.0), (20.0, 28.0)),
+        infill(zones::WINDING_HOUSE, (12.8, 16.0), (14.4, 17.4)),
+        infill(zones::WINDING_HOUSE, (8.2, 27.0), (10.0, 28.0)),
+        infill(zones::WINDING_HOUSE, (18.0, 26.0), (20.0, 28.0)),
         // The Offices: a chimney breast on the north wall, and a cupboard in the south-east corner.
-        infill(Offices, (-16.8, 26.8), (-14.8, 28.0)),
-        infill(Offices, (-1.4, 16.0), (0.0, 17.6)),
+        infill(zones::OFFICES, (-16.8, 26.8), (-14.8, 28.0)),
+        infill(zones::OFFICES, (-1.4, 16.0), (0.0, 17.6)),
         // The Loading Dock: a corner either side of the platform at its east wall, and a pier on
         // the south wall past the window.
-        infill(LoadingDock, (32.8, -3.4), (34.0, -2.0)),
-        infill(LoadingDock, (32.8, -20.0), (34.0, -18.6)),
-        infill(LoadingDock, (30.0, -20.0), (31.4, -19.2)),
+        infill(zones::LOADING_DOCK, (32.8, -3.4), (34.0, -2.0)),
+        infill(zones::LOADING_DOCK, (32.8, -20.0), (34.0, -18.6)),
+        infill(zones::LOADING_DOCK, (30.0, -20.0), (31.4, -19.2)),
     ]
 };
 
 /// The ramps and the stairs between floors.
 const SLOPES: [Slope; 10] = [
     // Up the pit's east side to the Rail Yard, a storey over eight metres.
-    Slope { zone: ZoneId::QuarryFloor, foot: at(CLIMB_X, 0.0, -6.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: false, colour: GRAVEL },
+    Slope { zone: zones::QUARRY_FLOOR, foot: at(CLIMB_X, 0.0, -6.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: false, colour: GRAVEL },
     // Up from the Rail Yard to the Winding House's Door.
-    Slope { zone: ZoneId::RailYard, foot: at(CLIMB_X, TERRACE_1, 8.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: true, colour: IRON },
+    Slope { zone: zones::RAIL_YARD, foot: at(CLIMB_X, TERRACE_1, 8.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: true, colour: IRON },
     // Up the Headframe's west side to its deck, behind the Power Door.
-    Slope { zone: ZoneId::Headframe, foot: at(STAIR_X, TERRACE_2, 30.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: true, colour: IRON },
+    Slope { zone: zones::HEADFRAME, foot: at(STAIR_X, TERRACE_2, 30.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 3.0, steps: true, colour: IRON },
     // Down into the sump on its east and north sides.
-    Slope { zone: ZoneId::QuarryFloor, foot: at(-9.2, -SUMP.depth, -12.0), up: Vec2::X, run: 1.2, rise: SUMP.depth, width: 3.0, steps: true, colour: SUMP_STONE },
-    Slope { zone: ZoneId::QuarryFloor, foot: at(-12.0, -SUMP.depth, -9.2), up: Vec2::Y, run: 1.2, rise: SUMP.depth, width: 3.0, steps: true, colour: SUMP_STONE },
+    Slope { zone: zones::QUARRY_FLOOR, foot: at(-9.2, -SUMP.depth, -12.0), up: Vec2::X, run: 1.2, rise: SUMP.depth, width: 3.0, steps: true, colour: SUMP_STONE },
+    Slope { zone: zones::QUARRY_FLOOR, foot: at(-12.0, -SUMP.depth, -9.2), up: Vec2::Y, run: 1.2, rise: SUMP.depth, width: 3.0, steps: true, colour: SUMP_STONE },
     // Up onto the spoil heap from the west, and down off it to the north.
-    Slope { zone: ZoneId::QuarryFloor, foot: at(5.5, 0.0, -17.4), up: Vec2::X, run: 3.5, rise: SPOIL_HEAP.height, width: 3.0, steps: false, colour: GRAVEL },
-    Slope { zone: ZoneId::QuarryFloor, foot: at(12.0, 0.0, -13.2), up: Vec2::NEG_Y, run: 1.8, rise: SPOIL_HEAP.height, width: 3.0, steps: true, colour: SUMP_STONE },
+    Slope { zone: zones::QUARRY_FLOOR, foot: at(5.5, 0.0, -17.4), up: Vec2::X, run: 3.5, rise: SPOIL_HEAP.height, width: 3.0, steps: false, colour: GRAVEL },
+    Slope { zone: zones::QUARRY_FLOOR, foot: at(12.0, 0.0, -13.2), up: Vec2::NEG_Y, run: 1.8, rise: SPOIL_HEAP.height, width: 3.0, steps: true, colour: SUMP_STONE },
     // Up the Incline's west wall to its first landing, and up its east wall to the top.
-    Slope { zone: ZoneId::Incline, foot: at(INCLINE_RAMP_X, 0.0, 0.0), up: Vec2::Y, run: 8.0, rise: TERRACE_1, width: 3.0, steps: false, colour: GRAVEL },
-    Slope { zone: ZoneId::Incline, foot: at(INCLINE_STEPS_X, TERRACE_1, 16.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 4.0, steps: true, colour: TIMBER },
+    Slope { zone: zones::INCLINE, foot: at(INCLINE_RAMP_X, 0.0, 0.0), up: Vec2::Y, run: 8.0, rise: TERRACE_1, width: 3.0, steps: false, colour: GRAVEL },
+    Slope { zone: zones::INCLINE, foot: at(INCLINE_STEPS_X, TERRACE_1, 16.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: 4.0, steps: true, colour: TIMBER },
     // Up onto the Loading Dock's platform.
-    Slope { zone: ZoneId::LoadingDock, foot: at(28.0, 0.0, -11.0), up: Vec2::X, run: 2.0, rise: DOCK_PLATFORM.height, width: 3.0, steps: true, colour: CONCRETE },
+    Slope { zone: zones::LOADING_DOCK, foot: at(28.0, 0.0, -11.0), up: Vec2::X, run: 2.0, rise: DOCK_PLATFORM.height, width: 3.0, steps: true, colour: CONCRETE },
 ];
 
 /// The Props. The pit floor keeps one island to run laps round, an old excavator's carcass.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Pump House: a bench along its east wall.
-        prop(Bench, PumpHouse, (7.55, 0.0, -22.0), (0.5, 0.5, 2.4)),
+        prop(Bench, zones::PUMP_HOUSE, (7.55, 0.0, -22.0), (0.5, 0.5, 2.4)),
         // The Quarry Floor: the excavator, rubble at the foot of the walls, and fuel drums.
-        prop(Machine, QuarryFloor, (2.0, 0.0, -11.0), (4.0, 2.4, 3.0)),
-        prop(Rubble, QuarryFloor, (18.8, 0.0, -18.8), (1.4, 0.7, 1.2)),
-        prop(Barrel, QuarryFloor, (-17.0, 0.0, 1.2), (0.65, 0.95, 0.65)),
-        prop(Barrel, QuarryFloor, (-17.8, 0.0, 0.9), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::QUARRY_FLOOR, (2.0, 0.0, -11.0), (4.0, 2.4, 3.0)),
+        prop(Rubble, zones::QUARRY_FLOOR, (18.8, 0.0, -18.8), (1.4, 0.7, 1.2)),
+        prop(Barrel, zones::QUARRY_FLOOR, (-17.0, 0.0, 1.2), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::QUARRY_FLOOR, (-17.8, 0.0, 0.9), (0.65, 0.95, 0.65)),
         // The Rail Yard: an ore tub left on its rails, and a stack of sleepers.
-        prop(Machine, RailYard, (10.0, TERRACE_1, 13.8), (2.4, 1.6, 1.4)),
-        prop(Crate, RailYard, (1.2, TERRACE_1, 15.2), (1.2, 0.7, 1.2)),
+        prop(Machine, zones::RAIL_YARD, (10.0, TERRACE_1, 13.8), (2.4, 1.6, 1.4)),
+        prop(Crate, zones::RAIL_YARD, (1.2, TERRACE_1, 15.2), (1.2, 0.7, 1.2)),
         // The Crusher Shed: the crusher, an island to run round, with a rack and drums.
-        prop(Machine, CrusherShed, (-10.0, TERRACE_1, 9.0), (5.0, 2.6, 4.0)),
-        prop(Shelf, CrusherShed, (-15.0, TERRACE_1, 2.5), (3.0, 2.2, 0.6)),
-        prop(Barrel, CrusherShed, (-18.6, TERRACE_1, 15.2), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::CRUSHER_SHED, (-10.0, TERRACE_1, 9.0), (5.0, 2.6, 4.0)),
+        prop(Shelf, zones::CRUSHER_SHED, (-15.0, TERRACE_1, 2.5), (3.0, 2.2, 0.6)),
+        prop(Barrel, zones::CRUSHER_SHED, (-18.6, TERRACE_1, 15.2), (0.65, 0.95, 0.65)),
         // The Winding House: the winding drum, and a crate of spares.
-        prop(Machine, WindingHouse, (10.0, TERRACE_2, 22.0), (5.0, 2.4, 3.0)),
-        prop(Crate, WindingHouse, (1.5, TERRACE_2, 17.0), (1.0, 0.7, 1.0)),
+        prop(Machine, zones::WINDING_HOUSE, (10.0, TERRACE_2, 22.0), (5.0, 2.4, 3.0)),
+        prop(Crate, zones::WINDING_HOUSE, (1.5, TERRACE_2, 17.0), (1.0, 0.7, 1.0)),
         // The Offices: a big plan table, and filing cabinets.
-        prop(Table, Offices, (-10.0, TERRACE_2, 22.0), (4.0, 0.76, 1.4)),
-        prop(Shelf, Offices, (-19.4, TERRACE_2, 18.5), (0.6, 1.8, 1.6)),
+        prop(Table, zones::OFFICES, (-10.0, TERRACE_2, 22.0), (4.0, 0.76, 1.4)),
+        prop(Shelf, zones::OFFICES, (-19.4, TERRACE_2, 18.5), (0.6, 1.8, 1.6)),
         // The Incline: an ore tub run off its rails at the foot, and drums up at the top.
-        prop(Machine, Incline, (-21.2, 0.0, 2.5), (1.4, 1.2, 2.0)),
-        prop(Barrel, Incline, (-29.0, 0.0, -10.8), (0.65, 0.95, 0.65)),
-        prop(Barrel, Incline, (-21.0, TERRACE_2, 29.2), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::INCLINE, (-21.2, 0.0, 2.5), (1.4, 1.2, 2.0)),
+        prop(Barrel, zones::INCLINE, (-29.0, 0.0, -10.8), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::INCLINE, (-21.0, TERRACE_2, 29.2), (0.65, 0.95, 0.65)),
         // The Loading Dock: two wagons in from the sidings, and a crate up on the platform.
-        prop(Machine, LoadingDock, (25.75, 0.0, -6.5), (3.5, 1.5, 2.0)),
-        prop(Machine, LoadingDock, (25.75, 0.0, -15.5), (3.5, 1.5, 2.0)),
-        prop(Crate, LoadingDock, (33.0, 1.1, -15.8), (1.0, 0.8, 1.0)),
+        prop(Machine, zones::LOADING_DOCK, (25.75, 0.0, -6.5), (3.5, 1.5, 2.0)),
+        prop(Machine, zones::LOADING_DOCK, (25.75, 0.0, -15.5), (3.5, 1.5, 2.0)),
+        prop(Crate, zones::LOADING_DOCK, (33.0, 1.1, -15.8), (1.0, 0.8, 1.0)),
         // The Headframe: the legs holding up the front of its deck.
-        prop(Pillar, Headframe, (-2.0, TERRACE_2, 34.3), (0.4, STOREY - 0.2, 0.4)),
-        prop(Pillar, Headframe, (5.4, TERRACE_2, 34.3), (0.4, STOREY - 0.2, 0.4)),
+        prop(Pillar, zones::HEADFRAME, (-2.0, TERRACE_2, 34.3), (0.4, STOREY - 0.2, 0.4)),
+        prop(Pillar, zones::HEADFRAME, (5.4, TERRACE_2, 34.3), (0.4, STOREY - 0.2, 0.4)),
     ]
 };
 
 /// The rock, the walls, the Doors, the rails, the ledges outside the windows and the Headframe.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
-    let rock = palette(Some(QuarryFloor)).wall;
+    let rock = palette(MapId::Quarry, Some(zones::QUARRY_FLOOR)).wall;
 
     // Ground and ledges of rock outside the windows, each as high as the floor its windows open
     // onto, with a parapet round any edge Zombies could fall from.
@@ -410,21 +404,21 @@ fn build(b: &mut Builder) {
     b.outer_wall(v(-8.0, -30.0), v(8.0, -30.0), 0.0, STOREY);
     b.outer_wall(v(-8.0, -30.0), v(-8.0, -20.0), 0.0, STOREY);
     b.outer_wall(v(8.0, -30.0), v(8.0, -20.0), 0.0, STOREY);
-    b.wall(v(-8.0, -20.0), v(8.0, -20.0), 0.0, STOREY, &[(8.0, door(PumpHouse, QuarryFloor, DOOR_PRICE_PUMP_FLOOR))]);
+    b.wall(v(-8.0, -20.0), v(8.0, -20.0), 0.0, STOREY, &[(8.0, door(zones::PUMP_HOUSE, zones::QUARRY_FLOOR, DOOR_PRICE_PUMP_FLOOR))]);
 
     // The pit's rock walls, two storeys high, with an old adit planked up in the west one, the
     // Door into the Incline beyond it, and the Door into the Loading Dock in the east one.
     let cliff = 2.0 * STOREY;
     b.outer_wall(v(-20.0, -20.0), v(-20.0, -12.0), 0.0, cliff);
-    b.wall(v(-20.0, -12.0), v(-20.0, 2.0), 0.0, cliff, &[(4.0, door(QuarryFloor, Incline, DOOR_PRICE_FLOOR_INCLINE))]);
-    b.wall(v(20.0, -20.0), v(20.0, -2.0), 0.0, cliff, &[(6.0, door(QuarryFloor, LoadingDock, DOOR_PRICE_FLOOR_DOCK))]);
+    b.wall(v(-20.0, -12.0), v(-20.0, 2.0), 0.0, cliff, &[(4.0, door(zones::QUARRY_FLOOR, zones::INCLINE, DOOR_PRICE_FLOOR_INCLINE))]);
+    b.wall(v(20.0, -20.0), v(20.0, -2.0), 0.0, cliff, &[(6.0, door(zones::QUARRY_FLOOR, zones::LOADING_DOCK, DOOR_PRICE_FLOOR_DOCK))]);
     b.outer_wall(v(20.0, -2.0), v(20.0, 2.0), 0.0, cliff);
     b.wall(v(-20.0, -20.0), v(-8.0, -20.0), 0.0, cliff, &[]);
     b.wall(v(8.0, -20.0), v(20.0, -20.0), 0.0, cliff, &[]);
     // The face of the first terrace, and its edge: a solid wall either side of the Door at the top
     // of the ramp, and a rail along the rest with two gaps to drop through.
     b.wall(v(-20.0, 2.0), v(20.0, 2.0), 0.0, TERRACE_1, &[]);
-    b.wall(v(12.0, 2.0), v(20.0, 2.0), TERRACE_1, STOREY, &[(CLIMB_X - 12.0, door(QuarryFloor, RailYard, DOOR_PRICE_FLOOR_RAIL_YARD))]);
+    b.wall(v(12.0, 2.0), v(20.0, 2.0), TERRACE_1, STOREY, &[(CLIMB_X - 12.0, door(zones::QUARRY_FLOOR, zones::RAIL_YARD, DOOR_PRICE_FLOOR_RAIL_YARD))]);
     let drop = || Gap::Open { width: DOOR_WIDTH, height: RAIL_HEIGHT };
     b.wall(v(0.0, 2.0), v(12.0, 2.0), TERRACE_1, RAIL_HEIGHT, &[(3.0, drop()), (9.0, drop())]);
 
@@ -434,20 +428,20 @@ fn build(b: &mut Builder) {
     // onto it and off the far side.
     b.outer_wall(v(20.0, 2.0), v(20.0, 16.0), TERRACE_1, 2.0 * STOREY);
     b.wall(v(-20.0, 2.0), v(-20.0, 16.0), 0.0, TERRACE_1, &[]);
-    b.wall(v(-20.0, 2.0), v(-20.0, 16.0), TERRACE_1, STOREY, &[(10.0, door(Incline, CrusherShed, DOOR_PRICE_INCLINE_CRUSHER))]);
+    b.wall(v(-20.0, 2.0), v(-20.0, 16.0), TERRACE_1, STOREY, &[(10.0, door(zones::INCLINE, zones::CRUSHER_SHED, DOOR_PRICE_INCLINE_CRUSHER))]);
     b.wall(v(-20.0, 2.0), v(0.0, 2.0), TERRACE_1, STOREY, &[]);
-    b.wall(v(0.0, 2.0), v(0.0, 16.0), TERRACE_1, STOREY, &[(7.0, door(RailYard, CrusherShed, DOOR_PRICE_RAIL_YARD_CRUSHER))]);
+    b.wall(v(0.0, 2.0), v(0.0, 16.0), TERRACE_1, STOREY, &[(7.0, door(zones::RAIL_YARD, zones::CRUSHER_SHED, DOOR_PRICE_RAIL_YARD_CRUSHER))]);
     b.wall(v(-20.0, 16.0), v(20.0, 16.0), TERRACE_1, STOREY, &[]);
 
     // The second terrace: the Winding House and the Offices side by side.
     b.wall(v(-20.0, 16.0), v(0.0, 16.0), TERRACE_2, STOREY, &[]);
-    b.wall(v(0.0, 16.0), v(20.0, 16.0), TERRACE_2, STOREY, &[(CLIMB_X, door(RailYard, WindingHouse, DOOR_PRICE_RAIL_YARD_WINDING))]);
+    b.wall(v(0.0, 16.0), v(20.0, 16.0), TERRACE_2, STOREY, &[(CLIMB_X, door(zones::RAIL_YARD, zones::WINDING_HOUSE, DOOR_PRICE_RAIL_YARD_WINDING))]);
     b.outer_wall(v(20.0, 16.0), v(20.0, 28.0), TERRACE_2, STOREY);
     b.wall(v(-20.0, 16.0), v(-20.0, 28.0), 0.0, TERRACE_2, &[]);
-    b.wall(v(-20.0, 16.0), v(-20.0, 28.0), TERRACE_2, STOREY, &[(10.0, door(Incline, Offices, DOOR_PRICE_INCLINE_OFFICES))]);
+    b.wall(v(-20.0, 16.0), v(-20.0, 28.0), TERRACE_2, STOREY, &[(10.0, door(zones::INCLINE, zones::OFFICES, DOOR_PRICE_INCLINE_OFFICES))]);
     b.wall(v(-20.0, 28.0), v(-20.0, 30.0), TERRACE_2, STOREY, &[]);
-    b.wall(v(0.0, 16.0), v(0.0, 28.0), TERRACE_2, STOREY, &[(6.0, door(WindingHouse, Offices, DOOR_PRICE_WINDING_OFFICES))]);
-    b.wall(v(0.0, 28.0), v(20.0, 28.0), TERRACE_2, STOREY, &[(3.0, door(WindingHouse, Headframe, DOOR_PRICE_WINDING_HEADFRAME)), (14.0, Gap::Window)]);
+    b.wall(v(0.0, 16.0), v(0.0, 28.0), TERRACE_2, STOREY, &[(6.0, door(zones::WINDING_HOUSE, zones::OFFICES, DOOR_PRICE_WINDING_OFFICES))]);
+    b.wall(v(0.0, 28.0), v(20.0, 28.0), TERRACE_2, STOREY, &[(3.0, door(zones::WINDING_HOUSE, zones::HEADFRAME, DOOR_PRICE_WINDING_HEADFRAME)), (14.0, Gap::Window)]);
     b.outer_wall(v(-20.0, 28.0), v(0.0, 28.0), TERRACE_2, STOREY);
 
     // The Incline: a cutting walled by the cliff to the south and west, a window off each of its
@@ -460,7 +454,7 @@ fn build(b: &mut Builder) {
     b.outer_wall(v(-30.0, 30.0), v(-20.0, 30.0), 0.0, TERRACE_2 + STOREY);
     b.wall(v(INCLINE_RAMP_X + 1.5, 8.0), v(-20.0, 8.0), TERRACE_1, RAIL_HEIGHT, &[(3.5, drop())]);
     b.wall(v(-30.0, 24.0), v(-24.0, 24.0), TERRACE_2, RAIL_HEIGHT, &[(3.0, drop())]);
-    b.block(Vec3::new(4.0, TERRACE_1, 8.0), at(INCLINE_STEPS_X, TERRACE_1 / 2.0, 20.0), palette(Some(Incline)).wall);
+    b.block(Vec3::new(4.0, TERRACE_1, 8.0), at(INCLINE_STEPS_X, TERRACE_1 / 2.0, 20.0), palette(MapId::Quarry, Some(zones::INCLINE)).wall);
 
     // The Loading Dock: a goods shed of one storey off the pit's east side, a window to the
     // sidings north and south.
@@ -471,18 +465,18 @@ fn build(b: &mut Builder) {
     // The Headframe: steel walls two storeys high round its yard, a parapet over the roofs to its
     // south, the stairs walled off from the yard and shut behind a Power Door at their foot, and
     // the deck over the back of the yard, railed along its front with a gap to drop through.
-    let girder = palette(Some(Headframe)).wall;
+    let girder = palette(MapId::Quarry, Some(zones::HEADFRAME)).wall;
     b.wall(v(-6.0, 28.0), v(-6.0, 40.0), TERRACE_2, 2.0 * STOREY, &[]);
     b.wall(v(6.0, 28.0), v(6.0, 40.0), TERRACE_2, 2.0 * STOREY, &[]);
     // The back wall, with the deck's window up in its top storey.
     b.wall(v(-6.0, 40.0), v(6.0, 40.0), TERRACE_2, STOREY, &[]);
     b.outer_wall(v(-6.0, 40.0), v(6.0, 40.0), DECK, STOREY);
     b.wall(v(-6.0, 28.0), v(6.0, 28.0), DECK, STOREY, &[]);
-    b.wall(v(-6.0, 30.0), v(-2.6, 30.0), TERRACE_2, DOOR_HEIGHT, &[(STAIR_X + 6.0, Gap::Door(Some((Headframe, Headframe)), None))]);
+    b.wall(v(-6.0, 30.0), v(-2.6, 30.0), TERRACE_2, DOOR_HEIGHT, &[(STAIR_X + 6.0, Gap::Door(Some((zones::HEADFRAME, zones::HEADFRAME)), None))]);
     b.wall(v(-2.6, 30.0), v(-2.6, 38.0), TERRACE_2, STOREY + RAIL_HEIGHT, &[]);
     // The space under the stairs' upper half is boxed in solid, so nothing is ever lost in it.
     b.block(Vec3::new(3.0, 1.3, 5.0), at(STAIR_X, TERRACE_2 + 0.65, 35.5), girder);
-    let deck = palette(Some(Headframe)).floor;
+    let deck = palette(MapId::Quarry, Some(zones::HEADFRAME)).floor;
     b.block(Vec3::new(8.2, 0.2, 5.8), at(1.7, DECK - 0.1, 36.9), deck);
     b.block(Vec3::new(3.4, 0.2, 1.8), at(-4.1, DECK - 0.1, 38.9), deck);
     b.wall(v(-2.6, 34.0), v(6.0, 34.0), DECK, RAIL_HEIGHT, &[(7.1, Gap::Open { width: DOOR_WIDTH, height: RAIL_HEIGHT })]);
@@ -673,7 +667,6 @@ const OPEN: Gate = Gate::Open;
 
 /// The edges, by node name. Barrier and one-way edges run from the first node to the second.
 const EDGES: &[(&str, &str, Gate)] = {
-    use ZoneId::*;
     &[
         // The Pump House
         ("pump", "pump_n", OPEN),
@@ -683,7 +676,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w0_out", "w0_in", barrier(0)),
         ("w1_out", "w1_in", barrier(1)),
         ("w2_out", "w2_in", barrier(2)),
-        ("pump_n", "floor_s", Gate::Door(PumpHouse, QuarryFloor)),
+        ("pump_n", "floor_s", Gate::Door(zones::PUMP_HOUSE, zones::QUARRY_FLOOR)),
         // The Quarry Floor
         ("floor_s", "isl_s", OPEN),
         ("floor_s", "floor_sw", OPEN),
@@ -702,7 +695,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("floor_wdoor", "w3_in", OPEN),
         ("floor_sw", "w3_in", OPEN),
         ("w3_out", "w3_in", barrier(3)),
-        ("floor_wdoor", "inc_door", Gate::Door(QuarryFloor, Incline)),
+        ("floor_wdoor", "inc_door", Gate::Door(zones::QUARRY_FLOOR, zones::INCLINE)),
         ("floor_nw", "isl_n", OPEN),
         ("floor_nw", "floor_n", OPEN),
         ("floor_n", "floor_ne", OPEN),
@@ -711,7 +704,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("floor_ne", "floor_e", OPEN),
         ("isl_e", "floor_e", OPEN),
         ("floor_e", "floor_edoor", OPEN),
-        ("floor_edoor", "dock_w", Gate::Door(QuarryFloor, LoadingDock)),
+        ("floor_edoor", "dock_w", Gate::Door(zones::QUARRY_FLOOR, zones::LOADING_DOCK)),
         // The spoil heap
         ("floor_s", "heap_foot", OPEN),
         ("isl_s", "heap_foot", OPEN),
@@ -726,7 +719,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("floor_e", "ramp_foot", OPEN),
         ("ramp_foot", "ramp_mid", OPEN),
         ("ramp_mid", "ramp_top", OPEN),
-        ("ramp_top", "yard_ramp", Gate::Door(QuarryFloor, RailYard)),
+        ("ramp_top", "yard_ramp", Gate::Door(zones::QUARRY_FLOOR, zones::RAIL_YARD)),
         // The Rail Yard, and its drops into the pit
         ("yard_ramp", "yard_c", OPEN),
         ("yard_ramp", "w5_in", OPEN),
@@ -740,10 +733,10 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("yard_n", "yard_shed", OPEN),
         ("yard_dw", "floor_n", Gate::OneWay),
         ("yard_de", "floor_ne", Gate::OneWay),
-        ("yard_shed", "shed_e", Gate::Door(RailYard, CrusherShed)),
+        ("yard_shed", "shed_e", Gate::Door(zones::RAIL_YARD, zones::CRUSHER_SHED)),
         ("yard_steps", "steps_mid", OPEN),
         ("steps_mid", "steps_top", OPEN),
-        ("steps_top", "wind_s", Gate::Door(RailYard, WindingHouse)),
+        ("steps_top", "wind_s", Gate::Door(zones::RAIL_YARD, zones::WINDING_HOUSE)),
         // The Crusher Shed
         ("shed_e", "shed_se", OPEN),
         ("shed_e", "shed_ne", OPEN),
@@ -767,8 +760,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("wind_w", "wind_n", OPEN),
         ("w8_out", "w8_in", barrier(8)),
         ("w9_out", "w9_in", barrier(9)),
-        ("wind_w", "off_e", Gate::Door(WindingHouse, Offices)),
-        ("wind_n", "head_s", Gate::Door(WindingHouse, Headframe)),
+        ("wind_w", "off_e", Gate::Door(zones::WINDING_HOUSE, zones::OFFICES)),
+        ("wind_n", "head_s", Gate::Door(zones::WINDING_HOUSE, zones::HEADFRAME)),
         // The Offices
         ("off_e", "off_s", OPEN),
         ("off_e", "off_n", OPEN),
@@ -787,7 +780,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("head_e", "head_under", OPEN),
         ("head_s", "head_corner", OPEN),
         // Up the stairs, once the Power has opened their Door.
-        ("head_corner", "stair_low", Gate::Door(Headframe, Headframe)),
+        ("head_corner", "stair_low", Gate::Door(zones::HEADFRAME, zones::HEADFRAME)),
         ("stair_low", "stair_mid", OPEN),
         ("stair_mid", "stair_top", OPEN),
         ("stair_top", "landing", OPEN),
@@ -823,7 +816,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("inc_land_n", "inc_land_drop", OPEN),
         ("inc_shed", "inc_steps_foot", OPEN),
         ("inc_drop", "inc_low_n", Gate::OneWay),
-        ("inc_shed", "shed_wdoor", Gate::Door(Incline, CrusherShed)),
+        ("inc_shed", "shed_wdoor", Gate::Door(zones::INCLINE, zones::CRUSHER_SHED)),
         // Up its steps to the top landing, and the drop off that
         ("inc_steps_foot", "inc_steps_mid", OPEN),
         ("inc_steps_mid", "inc_steps_top", OPEN),
@@ -834,7 +827,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("inc_top", "w10_in", OPEN),
         ("w10_out", "w10_in", barrier(10)),
         ("inc_top_drop", "inc_land_drop", Gate::OneWay),
-        ("inc_off", "off_wdoor", Gate::Door(Incline, Offices)),
+        ("inc_off", "off_wdoor", Gate::Door(zones::INCLINE, zones::OFFICES)),
         // The Loading Dock
         ("dock_w", "dock_nw", OPEN),
         ("dock_w", "dock_sw", OPEN),
@@ -865,16 +858,16 @@ mod tests {
     use crate::maps::map::MapId;
 
     /// The deck's window, onto the lip of the pit.
-    const DECK_WINDOW: BarrierId = BarrierId(W0 + 13);
+    const DECK_WINDOW: BarrierId = BarrierId(13);
 
     /// Pack-a-Punch's deck isn't a free camp: a window lets Zombies onto it from the lip of the
     /// pit, besides the stairs.
     #[test]
     fn the_headframe_deck_has_a_window_of_its_own() {
         let (zone, centre, _) = WINDOWS[13];
-        assert_eq!(zone, ZoneId::Headframe);
+        assert_eq!(zone, zones::HEADFRAME);
         assert_eq!(centre.y, DECK);
-        assert_eq!(crate::maps::map::WINDOWS[DECK_WINDOW.0 as usize].1, centre);
+        assert_eq!(WINDOWS[usize::from(DECK_WINDOW.0)].1, centre);
     }
 
     /// The lip of the pit outside the deck's window is walled in all round, so a Zombie knocked

@@ -14,25 +14,38 @@ use crate::enemies::nav::Gate;
 use crate::state::{GameState, InRun};
 use crate::tuning::*;
 use crate::weapons::wall_weapon::{WallWeapon, priced_for, wall_price};
-use crate::maps::zone::ZoneId;
+use crate::maps::zone::{ZoneDef, ZoneId};
 
 mod build;
-mod cove;
+pub(crate) mod cove;
 mod door_look;
 pub mod decals;
-mod dam;
+pub(crate) mod dam;
 pub(crate) mod archive;
 pub(crate) mod refinery;
 mod fitting;
 mod garnish;
-mod greybox;
-mod polder;
-mod quarry;
+pub(crate) mod greybox;
+pub(crate) mod polder;
+pub(crate) mod quarry;
 pub(crate) mod sanatorium;
 pub mod textures;
-mod village;
+pub(crate) mod village;
 
 use build::{Builder, Gap};
+
+/// Each Map's Zones, by Map, for the code that names one.
+pub(crate) mod zones {
+    pub(crate) use super::greybox::zones as greybox;
+    pub(crate) use super::quarry::zones as quarry;
+    pub(crate) use super::village::zones as village;
+    pub(crate) use super::dam::zones as dam;
+    pub(crate) use super::cove::zones as cove;
+    pub(crate) use super::polder::zones as polder;
+    pub(crate) use super::sanatorium::zones as sanatorium;
+    pub(crate) use super::archive::zones as archive;
+    pub(crate) use super::refinery::zones as refinery;
+}
 
 pub use greybox::CONTROL_PLATFORM;
 #[cfg(test)]
@@ -143,15 +156,20 @@ impl MapId {
 /// Things a system owns, like the Perk machines, the Power Switch, Pack-a-Punch and the Traps,
 /// keep their spots with that system, by `MapId`.
 pub struct Layout {
-    /// The Map's Zones. The first is where every Run starts.
-    pub zones: &'static [ZoneId],
+    /// The Map's Zones. A `ZoneId` is a Zone's place in this list, and the first is where every Run
+    /// starts.
+    pub zones: &'static [ZoneDef],
     /// Where each Seat's Player starts, in Seat order, all in the first Zone.
     pub seats: [Vec3; 4],
     /// The chalk outlines: each Wall Weapon, the Zone it's in, where on a wall's face its centre
     /// sits, and which way that face looks (x, z).
     pub wall_weapons: &'static [(WeaponId, ZoneId, Vec3, Vec2)],
-    /// The windows, in `WINDOWS`' order.
+    /// The windows, each with the Zone it lets into, its centre on the wall line at the height of the
+    /// floor it lets onto, and the way out. A `BarrierId` is a window's place in this list; each is
+    /// planked up by its Barrier.
     pub windows: &'static [(ZoneId, Vec3, Vec2)],
+    /// The Box Locations, as `BOX_LOCATIONS` has them: the first is where every Run starts the Box.
+    pub box_locations: &'static [(ZoneId, Vec3, Vec2)],
     /// The Risers, where Zombies climb out of the ground, and the Zone each serves.
     pub risers: &'static [(ZoneId, Vec3)],
     /// The Wading Points, where Zombies stand up out of Shallow Water, and the Zone each serves:
@@ -289,7 +307,7 @@ impl Layout {
         if self.lamp_style == LampStyle::Sodium {
             return if self.indoor(zone) {
                 if self.bulb_zones.contains(&zone) { LampStyle::Bulb } else { LampStyle::Tube }
-            } else if zone.floor() > self.lowest_floor() + 1.0 {
+            } else if self.floor(zone) > self.lowest_floor() + 1.0 {
                 LampStyle::Bulb
             } else {
                 LampStyle::Sodium
@@ -305,7 +323,7 @@ impl Layout {
 
     /// The Zone every Run starts in.
     pub fn start_zone(&self) -> ZoneId {
-        self.zones[0]
+        ZoneId(0)
     }
 
     /// Where the Player in Seat `seat` starts.
@@ -316,21 +334,9 @@ impl Layout {
     /// The height of the Map's lowest floor: its lowest Zone's, or the bottom of its deepest
     /// sunken floor.
     pub fn lowest_floor(&self) -> f32 {
-        let zones = self.zones.iter().map(|zone| zone.floor());
-        let sunken = self.sunken.iter().map(|sunken| sunken.zone.floor() - sunken.depth);
+        let zones = self.zones.iter().map(|zone| zone.floor);
+        let sunken = self.sunken.iter().map(|sunken| self.floor(sunken.zone) - sunken.depth);
         zones.chain(sunken).fold(f32::INFINITY, f32::min)
-    }
-
-    /// Where the Map's pump engines run, each the middle of its box: the Archive's Pump Room's two Machines (#541), for `BoilerDrone` (`audio::ambience`)
-    /// to play from. Every other Map's Layout has none. Built from the Layout, so every machine has the same.
-    pub fn pump_engines(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.props.iter().filter(|prop| prop.zone == ZoneId::PumpRoom && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
-    }
-
-    /// Where the Refinery's pump sets run, each the middle of its box: the Compressor House's Machines (#574), for the sound ticket's `PumpDrone` to play from
-    /// while the Power is on. Every other Map's Layout has none. Built from the Layout, so every machine has the same.
-    pub fn pump_sets(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.props.iter().filter(|prop| prop.zone == ZoneId::CompressorHouse && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
     }
 
     /// Whether `at` is Out of Bounds: outside the Map's plan, in Deep Water, or more than
@@ -363,18 +369,6 @@ const fn concat<T: Copy, const A: usize, const B: usize, const N: usize>(a: [T; 
     out
 }
 
-/// Every Map's windows, each Map's in a run of its own in `MapId::ALL` order, so a `BarrierId`
-/// names one window in one Map: the Zone it lets into, its centre on the wall line at the height
-/// of the floor it lets onto, and the way out. Each is planked up by its Barrier.
-pub const WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_REFINERY_WINDOWS.len() + refinery::WINDOWS.len()] = concat(BEFORE_THE_REFINERY_WINDOWS, refinery::WINDOWS);
-const BEFORE_THE_REFINERY_WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_ARCHIVE_WINDOWS.len() + archive::WINDOWS.len()] = concat(BEFORE_THE_ARCHIVE_WINDOWS, archive::WINDOWS);
-const BEFORE_THE_ARCHIVE_WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_SANATORIUM_WINDOWS.len() + sanatorium::WINDOWS.len()] = concat(BEFORE_THE_SANATORIUM_WINDOWS, sanatorium::WINDOWS);
-const BEFORE_THE_SANATORIUM_WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_POLDER_WINDOWS.len() + polder::WINDOWS.len()] = concat(BEFORE_THE_POLDER_WINDOWS, polder::WINDOWS);
-const BEFORE_THE_POLDER_WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_COVE_WINDOWS.len() + cove::WINDOWS.len()] = concat(BEFORE_THE_COVE_WINDOWS, cove::WINDOWS);
-const BEFORE_THE_COVE_WINDOWS: [(ZoneId, Vec3, Vec2); BEFORE_THE_DAM_WINDOWS.len() + dam::WINDOWS.len()] = concat(BEFORE_THE_DAM_WINDOWS, dam::WINDOWS);
-const BEFORE_THE_DAM_WINDOWS: [(ZoneId, Vec3, Vec2); GREYBOX_AND_QUARRY_WINDOWS.len() + village::WINDOWS.len()] = concat(GREYBOX_AND_QUARRY_WINDOWS, village::WINDOWS);
-const GREYBOX_AND_QUARRY_WINDOWS: [(ZoneId, Vec3, Vec2); greybox::WINDOWS.len() + quarry::WINDOWS.len()] = concat(greybox::WINDOWS, quarry::WINDOWS);
-
 /// Every Map's Box Locations, each Map's in a run of its own, in order: the Zone, where the Box's
 /// centre sits on the floor, and which way its front faces (where the Player stands). Every Run
 /// starts the Box at its Map's first.
@@ -391,37 +385,65 @@ const GREYBOX_AND_QUARRY_BOXES: [(ZoneId, Vec3, Vec2); greybox::BOX_LOCATIONS.le
 
 impl MapId {
     /// The Map's windows, as Barriers.
-    pub fn barriers(self) -> impl Iterator<Item = BarrierId> {
-        (0..WINDOWS.len()).filter(move |&i| WINDOWS[i].0.map() == self).map(|i| BarrierId(i as u8))
+    pub fn barriers(self) -> impl Iterator<Item = BarrierId> + Clone {
+        (0..self.layout().windows.len()).map(|i| BarrierId(i as u8))
+    }
+
+    /// Where the Map's pump engines run, each the middle of its box: the Archive's Pump Room's two Machines (#541), for `BoilerDrone` (`audio::ambience`)
+    /// to play from. Every other Map has none. Built from the Layout, so every machine has the same.
+    pub fn pump_engines(self) -> impl Iterator<Item = Vec3> {
+        self.machines_in(MapId::Archive, zones::archive::PUMP_ROOM)
+    }
+
+    /// Where the Refinery's pump sets run, each the middle of its box: the Compressor House's Machines (#574), for the sound ticket's `PumpDrone` to play from
+    /// while the Power is on. Every other Map has none. Built from the Layout, so every machine has the same.
+    pub fn pump_sets(self) -> impl Iterator<Item = Vec3> {
+        self.machines_in(MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE)
+    }
+
+    /// The middles of the Machine Props in `zone` of `of`, if this is that Map.
+    fn machines_in(self, of: MapId, zone: ZoneId) -> impl Iterator<Item = Vec3> {
+        let props = if self == of { self.layout().props } else { &[] };
+        props.iter().filter(move |prop| prop.zone == zone && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
     }
 
     /// The Map's Box Locations, as indices into `BOX_LOCATIONS`; the first is where every Run
     /// starts the Box.
     pub fn box_locations(self) -> std::ops::Range<usize> {
-        let first = BOX_LOCATIONS.iter().position(|(zone, ..)| zone.map() == self).expect("every Map has Box Locations");
-        let count = BOX_LOCATIONS.iter().filter(|(zone, ..)| zone.map() == self).count();
-        first..first + count
+        let first = Self::ALL.iter().take_while(|&&map| map != self).map(|map| map.layout().box_locations.len()).sum();
+        first..first + self.layout().box_locations.len()
     }
 }
 
-/// The middle of a window on the wall line, at the height of the floor it lets onto.
-pub fn window_centre(barrier: BarrierId) -> Vec3 {
-    WINDOWS[barrier.0 as usize].1
+/// Every window of every Map: its Map, its Barrier and the window.
+#[cfg(test)]
+pub fn every_window() -> impl Iterator<Item = (MapId, BarrierId, (ZoneId, Vec3, Vec2))> {
+    MapId::ALL.into_iter().flat_map(|map| map.barriers().map(move |barrier| (map, barrier, map.layout().windows[usize::from(barrier.0)])))
+}
+
+/// The middle of a window of `map`'s on the wall line, at the height of the floor it lets onto.
+pub fn window_centre(map: MapId, barrier: BarrierId) -> Vec3 {
+    map.layout().windows[usize::from(barrier.0)].1
 }
 
 /// Where a window's Spawn Point stands: on the floor just outside it.
-pub fn window_spawn(barrier: BarrierId) -> Vec3 {
-    let (_, _, out) = WINDOWS[barrier.0 as usize];
-    window_centre(barrier) + Vec3::new(out.x, 0.0, out.y) * WINDOW_SPAWN_OUT
+pub fn window_spawn(map: MapId, barrier: BarrierId) -> Vec3 {
+    let (_, _, out) = map.layout().windows[usize::from(barrier.0)];
+    window_centre(map, barrier) + Vec3::new(out.x, 0.0, out.y) * WINDOW_SPAWN_OUT
 }
 
 const WINDOW_WIDTH: f32 = 1.6;
 /// How far outside its window a window Spawn Point sits.
 const WINDOW_SPAWN_OUT: f32 = 2.0;
 
-/// One of the windows, each the home of one Barrier (an index into `WINDOWS`).
+/// One of the current Map's windows, each the home of one Barrier: its place in `Layout::windows`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarrierId(pub u8);
+
+impl BarrierId {
+    /// How many windows a Map could have: one for every number a `BarrierId` can be.
+    pub const COUNT: usize = u8::MAX as usize + 1;
+}
 
 /// A Zone's look: flat colours for its floor, its walls and the trim along their foot and top, and
 /// the tint of its lamps. The outside has one too, for the outer walls' faces and the ground.
@@ -529,8 +551,8 @@ fn default_variants(kind: PropKind) -> &'static [PropVariant] {
 /// set names its variants and `nth` picks between them (the next one along if its unit model
 /// can't fit `size` and another's can), falling back to the kind's default. A Pillar wears its
 /// Zone's wall. `None` for a kind that stays in paint.
-pub fn prop_variant(zone: ZoneId, kind: PropKind, nth: usize, size: Vec3) -> Option<PropVariant> {
-    let set = materials(Some(zone));
+pub fn prop_variant(map: MapId, zone: ZoneId, kind: PropKind, nth: usize, size: Vec3) -> Option<PropVariant> {
+    let set = materials(map, Some(zone));
     let listed = set.and_then(|set| set.props.iter().find(|(k, _)| *k == kind).map(|(_, variants)| *variants));
     let variants = listed.unwrap_or_else(|| default_variants(kind));
     let count = variants.len().max(1);
@@ -655,81 +677,80 @@ const WORKSHOP_PROPS: &[(PropKind, &[PropVariant])] = &[
 /// The Prop variants a Zone's set names beyond its default look: which Poly Haven Barrels, Tables,
 /// Counters and Shelves its Props wear, `nth` picking between them. Each is one that fits some Prop
 /// of its kind in the Zone (tested); the rest stay textured boxes.
-fn zone_props(zone: ZoneId) -> &'static [(PropKind, &'static [PropVariant])] {
-    use ZoneId::*;
-    match zone {
+fn zone_props(map: MapId, zone: ZoneId) -> &'static [(PropKind, &'static [PropVariant])] {
+    match (map, zone) {
         // The house.
-        StartRoom => &[(PropKind::Counter, &[DRAWER])],
-        WestHall => &[(PropKind::Table, &[PAINTED_TABLE]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
-        DiningRoom => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
-        Yard => &[(PropKind::Barrel, &[WINE_BARREL])],
-        PowerRoom => &[(PropKind::Barrel, &[BARREL_03])],
-        Storeroom => &[(PropKind::Shelf, &[CABINET, METAL_RACK])],
-        GeneratorRoom => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
+        (MapId::Greybox, zones::greybox::START_ROOM) => &[(PropKind::Counter, &[DRAWER])],
+        (MapId::Greybox, zones::greybox::WEST_HALL) => &[(PropKind::Table, &[PAINTED_TABLE]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
+        (MapId::Greybox, zones::greybox::DINING_ROOM) => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
+        (MapId::Greybox, zones::greybox::YARD) => &[(PropKind::Barrel, &[WINE_BARREL])],
+        (MapId::Greybox, zones::greybox::POWER_ROOM) => &[(PropKind::Barrel, &[BARREL_03])],
+        (MapId::Greybox, zones::greybox::STOREROOM) => &[(PropKind::Shelf, &[CABINET, METAL_RACK])],
+        (MapId::Greybox, zones::greybox::GENERATOR_ROOM) => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
         // The Dam.
-        ControlRoom => &[(PropKind::Counter, &[DRAWER]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
-        SwitchgearRoom => &[(PropKind::Shelf, &[METAL_RACK, CABINET])],
-        SpillwayGatehouse => &[(PropKind::Shelf, &[BOOKSHELF])],
+        (MapId::Dam, zones::dam::CONTROL_ROOM) => &[(PropKind::Counter, &[DRAWER]), (PropKind::Shelf, &[BOOKSHELF, CABINET])],
+        (MapId::Dam, zones::dam::SWITCHGEAR_ROOM) => &[(PropKind::Shelf, &[METAL_RACK, CABINET])],
+        (MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE) => &[(PropKind::Shelf, &[BOOKSHELF])],
         // The Quarry.
-        QuarryFloor | Incline => &[(PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        CrusherShed => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
+        (MapId::Quarry, zones::quarry::QUARRY_FLOOR) | (MapId::Quarry, zones::quarry::INCLINE) => &[(PropKind::Barrel, &[BARREL_03, BARREL_01])],
+        (MapId::Quarry, zones::quarry::CRUSHER_SHED) => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
         // The Village.
-        Inn => &[(PropKind::Counter, &[DRAWER])],
-        Bakery => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
-        Schoolhouse => &[(PropKind::Table, &[WOODEN_TABLE])],
-        WestEnd | EastEnd => &[(PropKind::Barrel, &[BARREL_01, WINE_BARREL])],
-        BackLane | ChurchLane => &[(PropKind::Barrel, &[WINE_BARREL])],
+        (MapId::Village, zones::village::INN) => &[(PropKind::Counter, &[DRAWER])],
+        (MapId::Village, zones::village::BAKERY) => &[(PropKind::Table, &[PAINTED_TABLE, WOODEN_TABLE])],
+        (MapId::Village, zones::village::SCHOOLHOUSE) => &[(PropKind::Table, &[WOODEN_TABLE])],
+        (MapId::Village, zones::village::WEST_END) | (MapId::Village, zones::village::EAST_END) => &[(PropKind::Barrel, &[BARREL_01, WINE_BARREL])],
+        (MapId::Village, zones::village::BACK_LANE) | (MapId::Village, zones::village::CHURCH_LANE) => &[(PropKind::Barrel, &[WINE_BARREL])],
         // The Cove and the Polder.
-        FishMarket | TownSquare => &[(PropKind::Counter, &[DRAWER])],
-        Taverna | KeepersCottage => &[(PropKind::Table, &[WOODEN_TABLE])],
-        LockYard => &[(PropKind::Barrel, &[WINE_BARREL])],
+        (MapId::Cove, zones::cove::FISH_MARKET) | (MapId::Polder, zones::polder::TOWN_SQUARE) => &[(PropKind::Counter, &[DRAWER])],
+        (MapId::Cove, zones::cove::TAVERNA) | (MapId::Cove, zones::cove::KEEPERS_COTTAGE) => &[(PropKind::Table, &[WOODEN_TABLE])],
+        (MapId::Polder, zones::polder::LOCK_YARD) => &[(PropKind::Barrel, &[WINE_BARREL])],
         // The Sanatorium (#505 §7): what each Zone's Props wear. The kinds it doesn't name stay planks,
         // steel or stone boxes. nth picks between variants, the one whose unit fits the Prop size first.
-        EntranceHall => &[(PropKind::Counter, &[DRAWER]), (PropKind::Trolley, &[WHEELCHAIR])],
-        Forecourt => &[(PropKind::Pillar, &[STONE_BOX]), (PropKind::Machine, &[AMBULANCE])],
-        WestCorridor | EastCorridor => &[(PropKind::Trolley, &[WHEELCHAIR, DRESSING_TROLLEY]), (PropKind::Sign, &[WET_FLOOR_SIGN])],
-        GardenCourt => &[(PropKind::Pillar, &[PLANK_BOX])],
-        Refectory => &[(PropKind::Table, &[PAINTED_TABLE])],
-        BoilerHouse => &[
+        (MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL) => &[(PropKind::Counter, &[DRAWER]), (PropKind::Trolley, &[WHEELCHAIR])],
+        (MapId::Sanatorium, zones::sanatorium::FORECOURT) => &[(PropKind::Pillar, &[STONE_BOX]), (PropKind::Machine, &[AMBULANCE])],
+        (MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR) | (MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR) => &[(PropKind::Trolley, &[WHEELCHAIR, DRESSING_TROLLEY]), (PropKind::Sign, &[WET_FLOOR_SIGN])],
+        (MapId::Sanatorium, zones::sanatorium::GARDEN_COURT) => &[(PropKind::Pillar, &[PLANK_BOX])],
+        (MapId::Sanatorium, zones::sanatorium::REFECTORY) => &[(PropKind::Table, &[PAINTED_TABLE])],
+        (MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE) => &[
             (PropKind::Machine, &[BOILER_BOX]),
             (PropKind::Rubble, &[COAL_BOX]),
             (PropKind::Barrel, &[BARREL_03, BARREL_01]),
             (PropKind::Trolley, &[TOOL_CART]),
         ],
-        Mortuary => &[(PropKind::Bed, &[MORTUARY_SLAB]), (PropKind::Locker, &[DRAWER_CABINET, LOCKER_BANK])],
-        LongWard | IsolationWard | SunRoof => &[(PropKind::Bed, &[OLD_BED]), (PropKind::Shelf, &[FABRIC_BOX])],
-        DayRoom => &[
+        (MapId::Sanatorium, zones::sanatorium::MORTUARY) => &[(PropKind::Bed, &[MORTUARY_SLAB]), (PropKind::Locker, &[DRAWER_CABINET, LOCKER_BANK])],
+        (MapId::Sanatorium, zones::sanatorium::LONG_WARD) | (MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD) | (MapId::Sanatorium, zones::sanatorium::SUN_ROOF) => &[(PropKind::Bed, &[OLD_BED]), (PropKind::Shelf, &[FABRIC_BOX])],
+        (MapId::Sanatorium, zones::sanatorium::DAY_ROOM) => &[
             (PropKind::Bed, &[DAY_BED]),
             (PropKind::Bench, &[FABRIC_BOX]),
             (PropKind::Counter, &[PIANO_BOX]),
         ],
-        BathHall => &[(PropKind::Tub, &[BATH_TUB])],
-        TreatmentRoom => &[(PropKind::Machine, &[PLATE_BOX]), (PropKind::Bed, &[GURNEY])],
-        ChildrensWard => &[(PropKind::Bed, &[COT]), (PropKind::Bench, &[ROCKING_HORSE])],
-        UpperLanding => &[(PropKind::Shelf, &[STEEL_SHELVES]), (PropKind::Trolley, &[WHEELCHAIR])],
-        OperatingTheatre => &[(PropKind::Trolley, &[DRESSING_TROLLEY])],
+        (MapId::Sanatorium, zones::sanatorium::BATH_HALL) => &[(PropKind::Tub, &[BATH_TUB])],
+        (MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM) => &[(PropKind::Machine, &[PLATE_BOX]), (PropKind::Bed, &[GURNEY])],
+        (MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD) => &[(PropKind::Bed, &[COT]), (PropKind::Bench, &[ROCKING_HORSE])],
+        (MapId::Sanatorium, zones::sanatorium::UPPER_LANDING) => &[(PropKind::Shelf, &[STEEL_SHELVES]), (PropKind::Trolley, &[WHEELCHAIR])],
+        (MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE) => &[(PropKind::Trolley, &[DRESSING_TROLLEY])],
         // The Archive's reading level (#540 section 9): what each Zone's Props wear. The Catalogue Hall's trolleys are book trolleys (#541);
         // a plinth (a Pillar) carries a bust (`garnish`).
-        CatalogueHall => &[
+        (MapId::Archive, zones::archive::CATALOGUE_HALL) => &[
             (PropKind::Catalogue, &[CARD_CATALOGUE]),
             (PropKind::Shelf, &[GRANDFATHER_CLOCK]),
             (PropKind::Trolley, &[BOOK_TROLLEY]),
             (PropKind::Pillar, &[PANEL_BOX]),
         ],
-        ReadingRoom => &[
+        (MapId::Archive, zones::archive::READING_ROOM) => &[
             (PropKind::Table, &[DINING_TABLE, ISSUE_DESK]),
             (PropKind::Pillar, &[PANEL_BOX]),
             (PropKind::Case, &[DISPLAY_CASE]),
             (PropKind::Shelf, &[GRANDFATHER_CLOCK]),
             (PropKind::Ladder, &[WOODEN_LADDER]),
         ],
-        MapRoom => &[
+        (MapId::Archive, zones::archive::MAP_ROOM) => &[
             (PropKind::Counter, &[DRAWER]),
             (PropKind::Globe, &[GLOBE]),
             (PropKind::Table, &[LECTERN]),
             (PropKind::Shelf, &[GOTHIC_CABINET, BOOKSHELF]),
         ],
-        LectureTheatre => &[
+        (MapId::Archive, zones::archive::LECTURE_THEATRE) => &[
             (PropKind::Bench, &[THEATRE_TIERS]),
             (PropKind::Table, &[LECTERN, PROJECTOR]),
             (PropKind::Sign, &[CHALKBOARD]),
@@ -738,207 +759,207 @@ fn zone_props(zone: ZoneId) -> &'static [(PropKind, &'static [PropVariant])] {
         // Crate) on a wall; the Bindery's presses and guillotine are Machines, its work benches the small table laid once and its drying rack a
         // metal rack; the cellar's piers are castle brick and the Undercroft's columns medieval blocks (the Zone's wall, named so the Pillar
         // keeps them); the deed boxes are Crates (a rack laid twice, a stack once); the Pump Room's engines are Machines.
-        OldStacks | FolioStacks | PeriodicalStacks | NewStacks => &[
+        (MapId::Archive, zones::archive::OLD_STACKS) | (MapId::Archive, zones::archive::FOLIO_STACKS) | (MapId::Archive, zones::archive::PERIODICAL_STACKS) | (MapId::Archive, zones::archive::NEW_STACKS) => &[
             (PropKind::Ladder, &[WOODEN_LADDER]),
             (PropKind::Trolley, &[BOOK_TROLLEY]),
             (PropKind::Crate, &[BOOK_PILE]),
         ],
-        Bindery => &[(PropKind::Machine, &[BOOK_PRESS, GUILLOTINE]), (PropKind::Bench, &[WOODEN_TABLE]), (PropKind::Shelf, &[METAL_RACK])],
-        WellStair => &[(PropKind::Crate, &[BOOK_PILE])],
-        FloodedCellar => &[(PropKind::Pillar, &[BRICK_PIER]), (PropKind::Barrel, &[BUCKET])],
-        Undercroft => &[(PropKind::Pillar, &[BLOCK_COLUMN]), (PropKind::Crate, &[DEED_BOXES])],
-        StrongRoom => &[(PropKind::Safe, &[SAFE]), (PropKind::Crate, &[DEED_BOXES]), (PropKind::Case, &[DISPLAY_CASE])],
-        PumpRoom => &[(PropKind::Machine, &[PUMP_ENGINE]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
+        (MapId::Archive, zones::archive::BINDERY) => &[(PropKind::Machine, &[BOOK_PRESS, GUILLOTINE]), (PropKind::Bench, &[WOODEN_TABLE]), (PropKind::Shelf, &[METAL_RACK])],
+        (MapId::Archive, zones::archive::WELL_STAIR) => &[(PropKind::Crate, &[BOOK_PILE])],
+        (MapId::Archive, zones::archive::FLOODED_CELLAR) => &[(PropKind::Pillar, &[BRICK_PIER]), (PropKind::Barrel, &[BUCKET])],
+        (MapId::Archive, zones::archive::UNDERCROFT) => &[(PropKind::Pillar, &[BLOCK_COLUMN]), (PropKind::Crate, &[DEED_BOXES])],
+        (MapId::Archive, zones::archive::STRONG_ROOM) => &[(PropKind::Safe, &[SAFE]), (PropKind::Crate, &[DEED_BOXES]), (PropKind::Case, &[DISPLAY_CASE])],
+        (MapId::Archive, zones::archive::PUMP_ROOM) => &[(PropKind::Machine, &[PUMP_ENGINE]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Shelf, &[METAL_RACK])],
         // The Refinery's (#574, #510 section 8). Jersey barriers are Sandbags, drums Barrels, jerrycans Crates, racks Shelves, desks Tables; a Machine
         // is whichever of its Zone's units fits it (the sizes tell the welding cart from the compressor, the transformers from the cabinets);
         // the tanks, the column and the sleepers are the plant's own look (`refinery::plant`), not these.
-        Gatehouse => &[(PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Machine, &[UTILITY_BOX]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        TankerDock => &[(PropKind::Vehicle, &[TANKER]), (PropKind::Machine, &[LOADING_ARM]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Crate, &[JERRYCAN])],
-        FittingShop => &[(PropKind::Machine, &[WELDING_CART, COMPRESSOR]), (PropKind::Shelf, &[METAL_RACK]), (PropKind::Table, &[OFFICE_DESK]), (PropKind::Crate, &[JERRYCAN])],
-        TankFarm => &[(PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Ladder, &[CAGE_LADDER]), (PropKind::Machine, &[UTILITY_BOX])],
-        RackRoad => &[(PropKind::Pipe, &[PIPE_MANIFOLD, PIPE_RUN]), (PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Machine, &[UTILITY_BOX])],
-        CompressorHouse => &[(PropKind::Machine, &[PUMP_SET]), (PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Shelf, &[METAL_RACK])],
-        FlareYard => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Pipe, &[PIPE_MANIFOLD])],
-        ColumnYard => &[(PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Machine, &[UTILITY_BOX, COMPRESSOR]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
-        Substation => &[(PropKind::Machine, &[TRANSFORMER, UTILITY_BOX])],
-        ControlHouse => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Machine, &[UTILITY_BOX])],
-        ColumnPlatform => &[(PropKind::Machine, &[UTILITY_BOX])],
+        (MapId::Refinery, zones::refinery::GATEHOUSE) => &[(PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Machine, &[UTILITY_BOX]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
+        (MapId::Refinery, zones::refinery::TANKER_DOCK) => &[(PropKind::Vehicle, &[TANKER]), (PropKind::Machine, &[LOADING_ARM]), (PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Crate, &[JERRYCAN])],
+        (MapId::Refinery, zones::refinery::FITTING_SHOP) => &[(PropKind::Machine, &[WELDING_CART, COMPRESSOR]), (PropKind::Shelf, &[METAL_RACK]), (PropKind::Table, &[OFFICE_DESK]), (PropKind::Crate, &[JERRYCAN])],
+        (MapId::Refinery, zones::refinery::TANK_FARM) => &[(PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Ladder, &[CAGE_LADDER]), (PropKind::Machine, &[UTILITY_BOX])],
+        (MapId::Refinery, zones::refinery::RACK_ROAD) => &[(PropKind::Pipe, &[PIPE_MANIFOLD, PIPE_RUN]), (PropKind::Barrel, &[BARREL_03, BARREL_01]), (PropKind::Machine, &[UTILITY_BOX])],
+        (MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE) => &[(PropKind::Machine, &[PUMP_SET]), (PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Shelf, &[METAL_RACK])],
+        (MapId::Refinery, zones::refinery::FLARE_YARD) => &[(PropKind::Barrel, &[BARREL_01, BARREL_03]), (PropKind::Sandbags, &[JERSEY_BARRIER]), (PropKind::Pipe, &[PIPE_MANIFOLD])],
+        (MapId::Refinery, zones::refinery::COLUMN_YARD) => &[(PropKind::Pipe, &[PIPE_MANIFOLD]), (PropKind::Machine, &[UTILITY_BOX, COMPRESSOR]), (PropKind::Barrel, &[BARREL_03, BARREL_01])],
+        (MapId::Refinery, zones::refinery::SUBSTATION) => &[(PropKind::Machine, &[TRANSFORMER, UTILITY_BOX])],
+        (MapId::Refinery, zones::refinery::CONTROL_HOUSE) => &[(PropKind::Table, &[OFFICE_DESK]), (PropKind::Machine, &[UTILITY_BOX])],
+        (MapId::Refinery, zones::refinery::COLUMN_PLATFORM) => &[(PropKind::Machine, &[UTILITY_BOX])],
         _ => &[],
     }
 }
 
 /// The material set of a Zone, or of the outside for `None`. Neighbouring Zones differ by family
 /// (plaster, tile, brick, tin, stone) more than by colour. Zones without one stay in their palette.
-pub fn materials(zone: Option<ZoneId>) -> Option<MaterialSet> {
+pub fn materials(map: MapId, zone: Option<ZoneId>) -> Option<MaterialSet> {
     use decals::DecalFamily::*;
     use textures::Material::*;
-    use ZoneId::*;
-    let zone = zone?;
+    let zone = (map, zone?);
     let (floor, wall, decals, props): (_, _, _, &'static [(PropKind, &'static [PropVariant])]) = match zone {
         // Ruined: bare dark boards and plaster coming off the lath, streaked with damp.
-        StartRoom => (DarkWoodenPlanks, DamagedPlaster, Some(Leaks), &[]),
+        (MapId::Greybox, zones::greybox::START_ROOM) => (DarkWoodenPlanks, DamagedPlaster, Some(Leaks), &[]),
         // Tiled: chequered tiles under damp, mossy plaster.
-        WestHall => (FloorTiles06, WornMossyPlasterwall, Some(Leaks), &[]),
+        (MapId::Greybox, zones::greybox::WEST_HALL) => (FloorTiles06, WornMossyPlasterwall, Some(Leaks), &[]),
         // Peeling: diagonal parquet, cracked red paint.
-        DiningRoom => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
+        (MapId::Greybox, zones::greybox::DINING_ROOM) => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
         // Brick underfoot and either side.
-        Passage => (WornBrickFloor, BrickWall001, None, &[]),
+        (MapId::Greybox, zones::greybox::PASSAGE) => (WornBrickFloor, BrickWall001, None, &[]),
         // Rusty tin: concrete with oil on it, and corrugated iron.
-        Workshop => (ConcreteFloor02, RustyCorrugatedIron, Some(OilStains), WORKSHOP_PROPS),
+        (MapId::Greybox, zones::greybox::WORKSHOP) => (ConcreteFloor02, RustyCorrugatedIron, Some(OilStains), WORKSHOP_PROPS),
         // Cobbled: mossy cobbles (the sunken garden too), and the house's plastered stone outer faces.
-        Yard => (MossyCobblestone, PlasteredStoneWall, None, &[]),
+        (MapId::Greybox, zones::greybox::YARD) => (MossyCobblestone, PlasteredStoneWall, None, &[]),
         // The Dam, in families that change from Zone to Zone: asphalt and precast slab on the crest,
         // poured concrete in the galleries (ribbed, layered, mossy), painted steel in the Control
         // Room and Switchgear Room, oily slab and tile in the Turbine Hall, rough-cast in the rest.
-        CrestRoad => (AsphaltFloor, ConcreteSlabWall02, None, &[]),
-        TowerHead => (ConcreteFloor02, ConcreteWall006, None, &[]),
-        SpillwayGatehouse => (PaintedConcrete, ConcreteWall007, None, &[]),
-        GateShaft => (DamagedConcreteFloor03, RibbedConcreteWall, Some(Leaks), &[]),
-        IntakeGallery => (SmoothConcreteFloor, ConcreteLayers02, Some(Leaks), &[]),
-        SpillwayGallery => (BrushedConcrete04, ConcreteWall008, Some(Leaks), &[]),
-        ControlRoom => (OldMosaicFloor, BlueMetalPlate, None, &[]),
-        SwitchgearRoom => (MetalPlate02, GreenMetalRust, None, &[]),
-        PenstockTunnel => (GranularConcrete, RockEmbeddedConcreteWall, None, &[]),
-        TurbineHall => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
-        SpillwayStair => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
-        DrainageGallery => (CrackedConcrete, ConcreteMoss, Some(Leaks), &[]),
+        (MapId::Dam, zones::dam::CREST_ROAD) => (AsphaltFloor, ConcreteSlabWall02, None, &[]),
+        (MapId::Dam, zones::dam::TOWER_HEAD) => (ConcreteFloor02, ConcreteWall006, None, &[]),
+        (MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE) => (PaintedConcrete, ConcreteWall007, None, &[]),
+        (MapId::Dam, zones::dam::GATE_SHAFT) => (DamagedConcreteFloor03, RibbedConcreteWall, Some(Leaks), &[]),
+        (MapId::Dam, zones::dam::INTAKE_GALLERY) => (SmoothConcreteFloor, ConcreteLayers02, Some(Leaks), &[]),
+        (MapId::Dam, zones::dam::SPILLWAY_GALLERY) => (BrushedConcrete04, ConcreteWall008, Some(Leaks), &[]),
+        (MapId::Dam, zones::dam::CONTROL_ROOM) => (OldMosaicFloor, BlueMetalPlate, None, &[]),
+        (MapId::Dam, zones::dam::SWITCHGEAR_ROOM) => (MetalPlate02, GreenMetalRust, None, &[]),
+        (MapId::Dam, zones::dam::PENSTOCK_TUNNEL) => (GranularConcrete, RockEmbeddedConcreteWall, None, &[]),
+        (MapId::Dam, zones::dam::TURBINE_HALL) => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
+        (MapId::Dam, zones::dam::SPILLWAY_STAIR) => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
+        (MapId::Dam, zones::dam::DRAINAGE_GALLERY) => (CrackedConcrete, ConcreteMoss, Some(Leaks), &[]),
         // The Greybox's far side. East Hall is a chapel: mosaic under pale sandstone blocks, damp
         // coming through. The Power Room is steel plate over oily hangar concrete, to set it off
         // from the chapel and the Dining Room beside it. The Tunnel is wet, mossy poured concrete.
-        EastHall => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
-        PowerRoom => (HangarConcreteFloor, BlueMetalPlate, Some(OilStains), &[]),
-        Tunnel => (WornConcreteFloor, ConcreteMoss, Some(Leaks), &[]),
+        (MapId::Greybox, zones::greybox::EAST_HALL) => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
+        (MapId::Greybox, zones::greybox::POWER_ROOM) => (HangarConcreteFloor, BlueMetalPlate, Some(OilStains), &[]),
+        (MapId::Greybox, zones::greybox::TUNNEL) => (WornConcreteFloor, ConcreteMoss, Some(Leaks), &[]),
         // The south wing, Workshop (tin) to Storeroom (whitewash on boards) to Generator Room (steel
         // plate under rusted green panels).
-        Storeroom => (WeatheredPlanks, WhitePlasterRough01, None, &[]),
-        GeneratorRoom => (MetalPlate02, GreenMetalRust, None, &[]),
+        (MapId::Greybox, zones::greybox::STOREROOM) => (WeatheredPlanks, WhitePlasterRough01, None, &[]),
+        (MapId::Greybox, zones::greybox::GENERATOR_ROOM) => (MetalPlate02, GreenMetalRust, None, &[]),
         // The Balcony: boards under broken render, open to the night.
-        Balcony => (WeatheredPlanks, BrokenWall, None, &[]),
+        (MapId::Greybox, zones::greybox::BALCONY) => (WeatheredPlanks, BrokenWall, None, &[]),
         // The Village, in families that change from street to street: cobbles in the Market,
         // rutted mud in the Ends (between rendered fronts, the beams being trim), grass and flint
         // in the Back Lane, brick along the Mill Lane, hedges along the Church Lane; dark boards in
         // the Inn, flags in the Church, grass over the Orchard and the Graveyard.
-        Inn => (DarkWoodenPlanks, WeatheredPlanks, None, &[]),
-        Market => (MossyCobblestone, PlasteredStoneWall, None, &[]),
-        WestEnd => (MuddyTracks, DamagedPlaster, None, &[]),
-        EastEnd => (MuddyTracks, PeelingPaintedWall, None, &[]),
-        BackLane => (LeafyGrass, RockWall05, None, &[]),
-        MillLane => (MuddyTracks, BrickWall001, None, &[]),
-        ChurchLane => (MossyCobblestone, LeafyGrass, None, &[]),
-        Mill => (ConcreteFloor02, WornMossyPlasterwall, Some(Leaks), &[]),
-        Smithy => (DamagedConcreteFloor03, RockWall08, None, &[]),
-        Bakery => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        Schoolhouse => (DiagonalParquet, DamagedPlaster, None, &[]),
-        Church => (SlateFloor02, RockWall08, Some(Leaks), &[]),
-        Orchard => (LeafyGrass, RockWall05, None, &[]),
-        Graveyard => (GrassGround, RockWall08, None, &[]),
+        (MapId::Village, zones::village::INN) => (DarkWoodenPlanks, WeatheredPlanks, None, &[]),
+        (MapId::Village, zones::village::MARKET) => (MossyCobblestone, PlasteredStoneWall, None, &[]),
+        (MapId::Village, zones::village::WEST_END) => (MuddyTracks, DamagedPlaster, None, &[]),
+        (MapId::Village, zones::village::EAST_END) => (MuddyTracks, PeelingPaintedWall, None, &[]),
+        (MapId::Village, zones::village::BACK_LANE) => (LeafyGrass, RockWall05, None, &[]),
+        (MapId::Village, zones::village::MILL_LANE) => (MuddyTracks, BrickWall001, None, &[]),
+        (MapId::Village, zones::village::CHURCH_LANE) => (MossyCobblestone, LeafyGrass, None, &[]),
+        (MapId::Village, zones::village::MILL) => (ConcreteFloor02, WornMossyPlasterwall, Some(Leaks), &[]),
+        (MapId::Village, zones::village::SMITHY) => (DamagedConcreteFloor03, RockWall08, None, &[]),
+        (MapId::Village, zones::village::BAKERY) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
+        (MapId::Village, zones::village::SCHOOLHOUSE) => (DiagonalParquet, DamagedPlaster, None, &[]),
+        (MapId::Village, zones::village::CHURCH) => (SlateFloor02, RockWall08, Some(Leaks), &[]),
+        (MapId::Village, zones::village::ORCHARD) => (LeafyGrass, RockWall05, None, &[]),
+        (MapId::Village, zones::village::GRAVEYARD) => (GrassGround, RockWall08, None, &[]),
         // The Cove, a Mediterranean fishing town, in families that change from Zone to Zone: sand,
         // shingle and cave rock on the Shore; weathered timber in the Boathouse; whitewash and ochre
         // render over cobbles and terracotta in the town; whitewashed towers and grey headland stone.
-        Strand => (CoastSand04, PlasteredStoneWall, None, &[]),
-        SeaCave => (RockWall08, RockWall08, Some(Leaks), &[]),
-        Shingle => (SandyGravel02, WornMossyPlasterwall, None, &[]),
-        Boathouse => (WeatheredPlanks, WeatheredPlanks, None, &[]),
-        Washhouse => (MossyCobblestone, WhiteStucco, Some(Leaks), &[]),
-        LowerLane => (CobblestoneFloor02, WhiteStucco, None, &[]),
-        FishMarket => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        Taverna => (TerracottaFloorTiles, YellowStoneWall, None, &[]),
-        Chapel => (FloorTiles06, RockWall08, Some(Leaks), &[]),
-        Piazza => (MossyCobblestone, YellowStoneWall, None, &[]),
-        UpperLane => (CobblestoneFloor02, PlasteredStoneWall, None, &[]),
-        Pensione => (DiagonalParquet, YellowStoneWall, None, &[]),
-        Lighthouse => (OldMosaicFloor, WhiteStucco, Some(Leaks), &[]),
-        LighthouseYard => (SandyGravel02, RockWall08, None, &[]),
-        KeepersCottage => (DarkWoodenPlanks, WhiteStucco, None, &[]),
-        Battery => (CobblestoneFloor02, RockWall08, None, &[]),
+        (MapId::Cove, zones::cove::STRAND) => (CoastSand04, PlasteredStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::SEA_CAVE) => (RockWall08, RockWall08, Some(Leaks), &[]),
+        (MapId::Cove, zones::cove::SHINGLE) => (SandyGravel02, WornMossyPlasterwall, None, &[]),
+        (MapId::Cove, zones::cove::BOATHOUSE) => (WeatheredPlanks, WeatheredPlanks, None, &[]),
+        (MapId::Cove, zones::cove::WASHHOUSE) => (MossyCobblestone, WhiteStucco, Some(Leaks), &[]),
+        (MapId::Cove, zones::cove::LOWER_LANE) => (CobblestoneFloor02, WhiteStucco, None, &[]),
+        (MapId::Cove, zones::cove::FISH_MARKET) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::TAVERNA) => (TerracottaFloorTiles, YellowStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::CHAPEL) => (FloorTiles06, RockWall08, Some(Leaks), &[]),
+        (MapId::Cove, zones::cove::PIAZZA) => (MossyCobblestone, YellowStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::UPPER_LANE) => (CobblestoneFloor02, PlasteredStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::PENSIONE) => (DiagonalParquet, YellowStoneWall, None, &[]),
+        (MapId::Cove, zones::cove::LIGHTHOUSE) => (OldMosaicFloor, WhiteStucco, Some(Leaks), &[]),
+        (MapId::Cove, zones::cove::LIGHTHOUSE_YARD) => (SandyGravel02, RockWall08, None, &[]),
+        (MapId::Cove, zones::cove::KEEPERS_COTTAGE) => (DarkWoodenPlanks, WhiteStucco, None, &[]),
+        (MapId::Cove, zones::cove::BATTERY) => (CobblestoneFloor02, RockWall08, None, &[]),
         // The Quarry, pit to headframe: raw rock over pale grit, ballast under soot-black timber,
         // corrugated iron and brass tile in the sheds, the offices' parquet, clay-grey rock cutting.
-        PumpHouse => (CrackedConcrete, BrickWall001, Some(Leaks), &[]),
-        QuarryFloor => (GravelGround01, DarkRock, None, &[]),
-        RailYard => (GrayRocks, BlackPaintedPlanks, None, &[]),
-        CrusherShed => (HangarConcreteFloor, RustyCorrugatedIron, Some(OilStains), &[]),
-        WindingHouse => (CheckeredPavementTiles, ConcreteTileFacade, None, &[]),
-        Offices => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
-        Headframe => (MetalPlate02, BlueMetalPlate, None, &[]),
-        Incline => (WeatheredPlanks, RockWall08, None, &[]),
-        LoadingDock => (WornConcreteFloor, GreenMetalRust, Some(OilStains), &[]),
+        (MapId::Quarry, zones::quarry::PUMP_HOUSE) => (CrackedConcrete, BrickWall001, Some(Leaks), &[]),
+        (MapId::Quarry, zones::quarry::QUARRY_FLOOR) => (GravelGround01, DarkRock, None, &[]),
+        (MapId::Quarry, zones::quarry::RAIL_YARD) => (GrayRocks, BlackPaintedPlanks, None, &[]),
+        (MapId::Quarry, zones::quarry::CRUSHER_SHED) => (HangarConcreteFloor, RustyCorrugatedIron, Some(OilStains), &[]),
+        (MapId::Quarry, zones::quarry::WINDING_HOUSE) => (CheckeredPavementTiles, ConcreteTileFacade, None, &[]),
+        (MapId::Quarry, zones::quarry::OFFICES) => (DiagonalParquet, PeelingPaintedWall, Some(Leaks), &[]),
+        (MapId::Quarry, zones::quarry::HEADFRAME) => (MetalPlate02, BlueMetalPlate, None, &[]),
+        (MapId::Quarry, zones::quarry::INCLINE) => (WeatheredPlanks, RockWall08, None, &[]),
+        (MapId::Quarry, zones::quarry::LOADING_DOCK) => (WornConcreteFloor, GreenMetalRust, Some(OilStains), &[]),
         // The Polder: stone setts, grey and red brick, tarred timber and whitewash, each Zone
         // differing from its neighbours by family.
-        TownSquare => (CobblestoneFloor06, DarkBrickWall, None, &[]),
-        WeighHouse => (DarkWoodenPlanks, BeigeWall001, None, &[]),
-        Brewery => (WornBrickFloor, CastleBrick02Red, None, &[]),
-        CheeseMarket => (MossyCobblestone, BeigeWall001, None, &[]),
-        AlmshouseCourt => (MossyCobblestone, BrickWall001, None, &[]),
-        Windmill => (WornBrickFloor, PlasteredStoneWall, None, &[]),
-        Warehouse => (WeatheredPlanks, BlackPaintedPlanks, Some(Leaks), &[]),
-        LockYard => (WornConcreteFloor, BlackPaintedPlanks, None, &[]),
-        SluiceHouse => (MetalPlate02, FloorTiles06, None, &[]),
-        TollQuay => (DarkWoodenPlanks, BlackPaintedPlanks, None, &[]),
-        Shipyard => (WeatheredPlanks, CastleBrick02Red, None, &[]),
-        CoalYard => (AsphaltFloor, DarkBrickWall, None, &[]),
-        HerringQuay => (BlackPaintedPlanks, WeatheredPlanks, None, &[]),
-        CustomsHouse => (DiagonalParquet, BrickWall001, None, &[]),
-        DykeRoad => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
-        PumpingStation => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
+        (MapId::Polder, zones::polder::TOWN_SQUARE) => (CobblestoneFloor06, DarkBrickWall, None, &[]),
+        (MapId::Polder, zones::polder::WEIGH_HOUSE) => (DarkWoodenPlanks, BeigeWall001, None, &[]),
+        (MapId::Polder, zones::polder::BREWERY) => (WornBrickFloor, CastleBrick02Red, None, &[]),
+        (MapId::Polder, zones::polder::CHEESE_MARKET) => (MossyCobblestone, BeigeWall001, None, &[]),
+        (MapId::Polder, zones::polder::ALMSHOUSE_COURT) => (MossyCobblestone, BrickWall001, None, &[]),
+        (MapId::Polder, zones::polder::WINDMILL) => (WornBrickFloor, PlasteredStoneWall, None, &[]),
+        (MapId::Polder, zones::polder::WAREHOUSE) => (WeatheredPlanks, BlackPaintedPlanks, Some(Leaks), &[]),
+        (MapId::Polder, zones::polder::LOCK_YARD) => (WornConcreteFloor, BlackPaintedPlanks, None, &[]),
+        (MapId::Polder, zones::polder::SLUICE_HOUSE) => (MetalPlate02, FloorTiles06, None, &[]),
+        (MapId::Polder, zones::polder::TOLL_QUAY) => (DarkWoodenPlanks, BlackPaintedPlanks, None, &[]),
+        (MapId::Polder, zones::polder::SHIPYARD) => (WeatheredPlanks, CastleBrick02Red, None, &[]),
+        (MapId::Polder, zones::polder::COAL_YARD) => (AsphaltFloor, DarkBrickWall, None, &[]),
+        (MapId::Polder, zones::polder::HERRING_QUAY) => (BlackPaintedPlanks, WeatheredPlanks, None, &[]),
+        (MapId::Polder, zones::polder::CUSTOMS_HOUSE) => (DiagonalParquet, BrickWall001, None, &[]),
+        (MapId::Polder, zones::polder::DYKE_ROAD) => (WornConcreteFloor, ConcreteBlockWall02, None, &[]),
+        (MapId::Polder, zones::polder::PUMPING_STATION) => (HangarConcreteFloor, ConcreteTileFacade, Some(OilStains), &[]),
         // The Sanatorium: the west half ward green (green gloss paint, linoleum, wood), the east half
         // white tile gone green-grey, each Zone differing from its joined neighbours in the family of
         // its floor or wall.
-        EntranceHall => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
-        Forecourt => (GravelGround01, PlasteredStoneWall, None, &[]),
-        WestCorridor => (OldLinoleumFlooring01, PaintedPlaster003, None, &[]),
-        EastCorridor => (DirtyTiles, LongWhiteTiles, None, &[]),
-        GardenCourt => (LeafyGrass, WornMossyPlasterwall, None, &[]),
-        Refectory => (FloorTiles06, DamagedPlaster, Some(Leaks), &[]),
-        BoilerHouse => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
-        Mortuary => (SmoothConcreteFloor, Tiles133D, Some(Leaks), &[]),
-        LongWard => (SmoothConcreteFloor, WornMossyPlasterwall, Some(Leaks), &[]),
-        DayRoom => (DarkWoodenPlanks, DecrepitWallpaper, Some(Leaks), &[]),
-        BathHall => (WornConcreteFloor, Tiles132D, Some(Leaks), &[]),
-        TreatmentRoom => (WornTileFloor, LongWhiteTiles, None, &[]),
-        UpperLanding => (DiagonalParquet, PeelingPaintedWall, None, &[]),
-        OperatingTheatre => (OldMosaicFloor, Tiles133D, None, &[]),
-        SunRoof => (AsphaltFloor, ConcreteMoss, None, &[]),
-        IsolationWard => (SmoothConcreteFloor, Tiles053, Some(Leaks), &[]),
-        ChildrensWard => (WeatheredPlanks, DecrepitWallpaper, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL) => (OldMosaicFloor, WhiteSandstoneBricks03, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::FORECOURT) => (GravelGround01, PlasteredStoneWall, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR) => (OldLinoleumFlooring01, PaintedPlaster003, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR) => (DirtyTiles, LongWhiteTiles, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::GARDEN_COURT) => (LeafyGrass, WornMossyPlasterwall, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::REFECTORY) => (FloorTiles06, DamagedPlaster, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE) => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
+        (MapId::Sanatorium, zones::sanatorium::MORTUARY) => (SmoothConcreteFloor, Tiles133D, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::LONG_WARD) => (SmoothConcreteFloor, WornMossyPlasterwall, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::DAY_ROOM) => (DarkWoodenPlanks, DecrepitWallpaper, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::BATH_HALL) => (WornConcreteFloor, Tiles132D, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM) => (WornTileFloor, LongWhiteTiles, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::UPPER_LANDING) => (DiagonalParquet, PeelingPaintedWall, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE) => (OldMosaicFloor, Tiles133D, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::SUN_ROOF) => (AsphaltFloor, ConcreteMoss, None, &[]),
+        (MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD) => (SmoothConcreteFloor, Tiles053, Some(Leaks), &[]),
+        (MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD) => (WeatheredPlanks, DecrepitWallpaper, Some(Leaks), &[]),
         // The Archive (#515 §1): old wood, stone and plaster, each Zone differing from its joined neighbours in the family of its
         // floor or wall. Pages (loose sheets of Paper006) lie on the reading halls' and stack halls' floors, ink spills in the Bindery,
         // damp runs down the cellar's walls.
-        CatalogueHall => (MonasteryStoneFloor, DarkPaneledWood, Some(Pages), &[]),
-        ReadingRoom => (HerringboneParquet, DarkPaneledWood, Some(Pages), &[]),
-        MapRoom => (OldWoodenFloor02, WornPlasterWall, Some(Pages), &[]),
-        LectureTheatre => (DarkWoodenPlanks, PlasteredStoneWall, Some(Pages), &[]),
-        OldStacks => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::CATALOGUE_HALL) => (MonasteryStoneFloor, DarkPaneledWood, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::READING_ROOM) => (HerringboneParquet, DarkPaneledWood, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::MAP_ROOM) => (OldWoodenFloor02, WornPlasterWall, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::LECTURE_THEATRE) => (DarkWoodenPlanks, PlasteredStoneWall, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::OLD_STACKS) => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
         // Slate, not the plan's diagonal parquet: the Map Room above has wood over the same plaster, and D3 joins them.
-        FolioStacks => (SlateFloor02, WornPlasterWall, Some(Pages), &[]),
-        PeriodicalStacks => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
-        NewStacks => (SmoothConcreteFloor, WhitePlasterRough01, Some(Pages), &[]),
-        Bindery => (WornBrickFloor, DamagedPlaster, Some(OilStains), &[]),
-        WellStair => (MonasteryStoneFloor, MedievalBlocks05, Some(Leaks), &[]),
-        FloodedCellar => (WornBrickFloor, DarkBrickWall, Some(Leaks), &[]),
-        Undercroft => (SlateFloor02, MedievalBlocks05, Some(Leaks), &[]),
-        StrongRoom => (SmoothConcreteFloor, MetalPlate02, None, &[]),
-        PumpRoom => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
+        (MapId::Archive, zones::archive::FOLIO_STACKS) => (SlateFloor02, WornPlasterWall, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::PERIODICAL_STACKS) => (OldWoodenFloor02, CastleBrick02Red, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::NEW_STACKS) => (SmoothConcreteFloor, WhitePlasterRough01, Some(Pages), &[]),
+        (MapId::Archive, zones::archive::BINDERY) => (WornBrickFloor, DamagedPlaster, Some(OilStains), &[]),
+        (MapId::Archive, zones::archive::WELL_STAIR) => (MonasteryStoneFloor, MedievalBlocks05, Some(Leaks), &[]),
+        (MapId::Archive, zones::archive::FLOODED_CELLAR) => (WornBrickFloor, DarkBrickWall, Some(Leaks), &[]),
+        (MapId::Archive, zones::archive::UNDERCROFT) => (SlateFloor02, MedievalBlocks05, Some(Leaks), &[]),
+        (MapId::Archive, zones::archive::STRONG_ROOM) => (SmoothConcreteFloor, MetalPlate02, None, &[]),
+        (MapId::Archive, zones::archive::PUMP_ROOM) => (HangarConcreteFloor, BrickWall001, Some(OilStains), &[]),
         // The Refinery (#510 §1): the blast wall is one rebar concrete all round, so the nine yards and sheds checkerboard across their Doors
         // by their floors (Concrete over Dirt over Concrete...) and the sheds by their walls (steel). The catwalk web is all steel, so there
         // joined Zones differ by material, not family. Oil on the yards' and Compressor House's floors, damp in the Tank Farm, soot where the
         // flare and the furnace burn.
-        Gatehouse => (AsphaltFloor, RebarReinforcedConcrete, Some(OilStains), &[]),
-        TankerDock => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
-        FittingShop => (ConcreteFloor02, CorrugatedIron03, Some(OilStains), &[]),
-        TankFarm => (CrackedConcrete, RebarReinforcedConcrete, Some(Leaks), &[]),
-        RackRoad => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
-        CompressorHouse => (MetalPlate, RustyCorrugatedIron, Some(OilStains), &[]),
-        FlareYard => (BurnedGround01, RebarReinforcedConcrete, Some(Soot), &[]),
-        ColumnYard => (WornConcreteFloor, RebarReinforcedConcrete, Some(Soot), &[]),
-        Substation => (GravelGround01, RebarReinforcedConcrete, None, &[]),
-        RackWalk => (MetalPlate, RustyMetal04, None, &[]),
-        TankWalk => (MetalGrateRusty, RustyMetal02, None, &[]),
-        PipeBridge => (MetalGrateRusty, GreenMetalRust, None, &[]),
-        ColumnPlatform => (MetalGrateRusty, RustyMetal04, None, &[]),
-        TowerDeck => (MetalPlate, BlueMetalPlate, None, &[]),
-        ControlHouse => (PaintedConcrete, ContainerSide, None, &[]),
+        (MapId::Refinery, zones::refinery::GATEHOUSE) => (AsphaltFloor, RebarReinforcedConcrete, Some(OilStains), &[]),
+        (MapId::Refinery, zones::refinery::TANKER_DOCK) => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
+        (MapId::Refinery, zones::refinery::FITTING_SHOP) => (ConcreteFloor02, CorrugatedIron03, Some(OilStains), &[]),
+        (MapId::Refinery, zones::refinery::TANK_FARM) => (CrackedConcrete, RebarReinforcedConcrete, Some(Leaks), &[]),
+        (MapId::Refinery, zones::refinery::RACK_ROAD) => (TarredGravel, RebarReinforcedConcrete, Some(OilStains), &[]),
+        (MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE) => (MetalPlate, RustyCorrugatedIron, Some(OilStains), &[]),
+        (MapId::Refinery, zones::refinery::FLARE_YARD) => (BurnedGround01, RebarReinforcedConcrete, Some(Soot), &[]),
+        (MapId::Refinery, zones::refinery::COLUMN_YARD) => (WornConcreteFloor, RebarReinforcedConcrete, Some(Soot), &[]),
+        (MapId::Refinery, zones::refinery::SUBSTATION) => (GravelGround01, RebarReinforcedConcrete, None, &[]),
+        (MapId::Refinery, zones::refinery::RACK_WALK) => (MetalPlate, RustyMetal04, None, &[]),
+        (MapId::Refinery, zones::refinery::TANK_WALK) => (MetalGrateRusty, RustyMetal02, None, &[]),
+        (MapId::Refinery, zones::refinery::PIPE_BRIDGE) => (MetalGrateRusty, GreenMetalRust, None, &[]),
+        (MapId::Refinery, zones::refinery::COLUMN_PLATFORM) => (MetalGrateRusty, RustyMetal04, None, &[]),
+        (MapId::Refinery, zones::refinery::TOWER_DECK) => (MetalPlate, BlueMetalPlate, None, &[]),
+        (MapId::Refinery, zones::refinery::CONTROL_HOUSE) => (PaintedConcrete, ContainerSide, None, &[]),
+        (map, zone) => unreachable!("the {} has no Zone {}", map.name(), zone.0),
     };
-    let props = if props.is_empty() { zone_props(zone) } else { props };
+    let props = if props.is_empty() { zone_props(map, zone.1) } else { props };
     Some(MaterialSet { floor, wall, decals, props })
 }
 
@@ -946,256 +967,256 @@ pub fn materials(zone: Option<ZoneId>) -> Option<MaterialSet> {
 /// or of the Map's outside when they're in none. `None` if neither has a material.
 pub fn floor_family(map: MapId, feet: Vec3) -> Option<crate::audio::cues::FloorFamily> {
     let floor = match crate::enemies::nav::zone_at(map, feet + Vec3::Y * 0.1) {
-        Some(zone) => materials(Some(zone))?.floor,
+        Some(zone) => materials(map, Some(zone))?.floor,
         None => map.layout().outside?.floor,
     };
     Some(floor.family())
 }
 
 /// The palette of a Zone, or of the outside for `None`.
-pub fn palette(zone: Option<ZoneId>) -> Palette {
-    use ZoneId::*;
-    match zone {
+pub fn palette(map: MapId, zone: Option<ZoneId>) -> Palette {
+    match zone.map(|zone| (map, zone)) {
         // An entrance hall: dark oak, ochre plaster, oxblood skirting, warm lamps.
-        Some(StartRoom) => paints((0.3, 0.19, 0.12), (0.62, 0.5, 0.3), (0.42, 0.11, 0.09), (1.0, 0.78, 0.5)),
+        Some((MapId::Greybox, zones::greybox::START_ROOM)) => paints((0.3, 0.19, 0.12), (0.62, 0.5, 0.3), (0.42, 0.11, 0.09), (1.0, 0.78, 0.5)),
         // A library: slate floor, sage-green walls, cream trim.
-        Some(WestHall) => paints((0.2, 0.22, 0.26), (0.34, 0.45, 0.34), (0.76, 0.71, 0.56), (1.0, 0.86, 0.62)),
+        Some((MapId::Greybox, zones::greybox::WEST_HALL)) => paints((0.2, 0.22, 0.26), (0.34, 0.45, 0.34), (0.76, 0.71, 0.56), (1.0, 0.86, 0.62)),
         // A timber walkway with iron rails, under the moon.
-        Some(Balcony) => paints((0.42, 0.32, 0.21), (0.27, 0.3, 0.27), (0.12, 0.13, 0.14), (0.75, 0.82, 1.0)),
+        Some((MapId::Greybox, zones::greybox::BALCONY)) => paints((0.42, 0.32, 0.21), (0.27, 0.3, 0.27), (0.12, 0.13, 0.14), (0.75, 0.82, 1.0)),
         // A chapel: blue-grey flags, pale stone, deep blue trim, candlelight.
-        Some(EastHall) => paints((0.29, 0.31, 0.36), (0.63, 0.61, 0.55), (0.15, 0.21, 0.42), (1.0, 0.72, 0.42)),
+        Some((MapId::Greybox, zones::greybox::EAST_HALL)) => paints((0.29, 0.31, 0.36), (0.63, 0.61, 0.55), (0.15, 0.21, 0.42), (1.0, 0.72, 0.42)),
         // Parquet, burgundy walls and gilt.
-        Some(DiningRoom) => paints((0.37, 0.24, 0.14), (0.47, 0.16, 0.18), (0.74, 0.57, 0.22), (1.0, 0.8, 0.52)),
+        Some((MapId::Greybox, zones::greybox::DINING_ROOM)) => paints((0.37, 0.24, 0.14), (0.47, 0.16, 0.18), (0.74, 0.57, 0.22), (1.0, 0.8, 0.52)),
         // Oil-stained concrete, battleship grey, hazard yellow, cold light.
-        Some(PowerRoom) => paints((0.16, 0.16, 0.17), (0.38, 0.42, 0.48), (0.86, 0.68, 0.1), (0.78, 0.9, 1.0)),
+        Some((MapId::Greybox, zones::greybox::POWER_ROOM)) => paints((0.16, 0.16, 0.17), (0.38, 0.42, 0.48), (0.86, 0.68, 0.1), (0.78, 0.9, 1.0)),
         // Grass and dirt between brick walls with stone copings, under the moon.
-        Some(Yard) => paints((0.19, 0.24, 0.13), (0.45, 0.27, 0.19), (0.56, 0.54, 0.48), (0.7, 0.8, 1.0)),
+        Some((MapId::Greybox, zones::greybox::YARD)) => paints((0.19, 0.24, 0.13), (0.45, 0.27, 0.19), (0.56, 0.54, 0.48), (0.7, 0.8, 1.0)),
         // Flagstones and sooty brick.
-        Some(Passage) => paints((0.31, 0.29, 0.26), (0.33, 0.2, 0.15), (0.14, 0.12, 0.11), (1.0, 0.64, 0.34)),
+        Some((MapId::Greybox, zones::greybox::PASSAGE)) => paints((0.31, 0.29, 0.26), (0.33, 0.2, 0.15), (0.14, 0.12, 0.11), (1.0, 0.64, 0.34)),
         // Bare concrete, tan board walls, safety orange.
-        Some(Workshop) => paints((0.33, 0.32, 0.3), (0.55, 0.45, 0.31), (0.82, 0.4, 0.1), (1.0, 0.84, 0.58)),
+        Some((MapId::Greybox, zones::greybox::WORKSHOP)) => paints((0.33, 0.32, 0.3), (0.55, 0.45, 0.31), (0.82, 0.4, 0.1), (1.0, 0.84, 0.58)),
         // Dusty boards, whitewash, olive drab.
-        Some(Storeroom) => paints((0.29, 0.25, 0.19), (0.66, 0.66, 0.6), (0.31, 0.35, 0.19), (0.95, 0.9, 0.76)),
+        Some((MapId::Greybox, zones::greybox::STOREROOM)) => paints((0.29, 0.25, 0.19), (0.66, 0.66, 0.6), (0.31, 0.35, 0.19), (0.95, 0.9, 0.76)),
         // Steel plate, teal walls, red trim, sodium light.
-        Some(GeneratorRoom) => paints((0.24, 0.26, 0.28), (0.17, 0.35, 0.33), (0.62, 0.13, 0.11), (1.0, 0.6, 0.26)),
+        Some((MapId::Greybox, zones::greybox::GENERATOR_ROOM)) => paints((0.24, 0.26, 0.28), (0.17, 0.35, 0.33), (0.62, 0.13, 0.11), (1.0, 0.6, 0.26)),
         // Wet concrete, blue-grey walls, green pipework, a sickly light.
-        Some(Tunnel) => paints((0.17, 0.18, 0.19), (0.29, 0.33, 0.38), (0.25, 0.55, 0.3), (0.82, 0.92, 1.0)),
+        Some((MapId::Greybox, zones::greybox::TUNNEL)) => paints((0.17, 0.18, 0.19), (0.29, 0.33, 0.38), (0.25, 0.55, 0.3), (0.82, 0.92, 1.0)),
         // Red brick, slate flags, pale stone dressings.
-        Some(PumpHouse) => paints((0.25, 0.27, 0.3), (0.55, 0.3, 0.24), (0.82, 0.78, 0.66), (1.0, 0.82, 0.55)),
+        Some((MapId::Quarry, zones::quarry::PUMP_HOUSE)) => paints((0.25, 0.27, 0.3), (0.55, 0.3, 0.24), (0.82, 0.78, 0.66), (1.0, 0.82, 0.55)),
         // Pale grit under raw grey rock faces.
-        Some(QuarryFloor) => paints((0.48, 0.44, 0.36), (0.42, 0.41, 0.4), (0.3, 0.26, 0.22), (0.72, 0.8, 1.0)),
+        Some((MapId::Quarry, zones::quarry::QUARRY_FLOOR)) => paints((0.48, 0.44, 0.36), (0.42, 0.41, 0.4), (0.3, 0.26, 0.22), (0.72, 0.8, 1.0)),
         // Rusty ballast and soot-black timber.
-        Some(RailYard) => paints((0.3, 0.22, 0.16), (0.16, 0.14, 0.13), (0.55, 0.3, 0.14), (0.75, 0.82, 1.0)),
+        Some((MapId::Quarry, zones::quarry::RAIL_YARD)) => paints((0.3, 0.22, 0.16), (0.16, 0.14, 0.13), (0.55, 0.3, 0.14), (0.75, 0.82, 1.0)),
         // Corrugated iron, rust-red, with stone dust on everything.
-        Some(CrusherShed) => paints((0.55, 0.53, 0.5), (0.5, 0.24, 0.16), (0.86, 0.84, 0.78), (1.0, 0.86, 0.6)),
+        Some((MapId::Quarry, zones::quarry::CRUSHER_SHED)) => paints((0.55, 0.53, 0.5), (0.5, 0.24, 0.16), (0.86, 0.84, 0.78), (1.0, 0.86, 0.6)),
         // Polished brass and black-and-cream tiles in an engine house.
-        Some(WindingHouse) => paints((0.16, 0.15, 0.14), (0.76, 0.7, 0.55), (0.62, 0.47, 0.16), (1.0, 0.75, 0.45)),
+        Some((MapId::Quarry, zones::quarry::WINDING_HOUSE)) => paints((0.16, 0.15, 0.14), (0.76, 0.7, 0.55), (0.62, 0.47, 0.16), (1.0, 0.75, 0.45)),
         // Brown linoleum, duck-egg blue walls, dark varnished wood.
-        Some(Offices) => paints((0.33, 0.24, 0.17), (0.48, 0.64, 0.66), (0.22, 0.13, 0.08), (0.95, 0.92, 0.78)),
+        Some((MapId::Quarry, zones::quarry::OFFICES)) => paints((0.33, 0.24, 0.17), (0.48, 0.64, 0.66), (0.22, 0.13, 0.08), (0.95, 0.92, 0.78)),
         // Black steel deck and red-oxide girders against the sky.
-        Some(Headframe) => paints((0.09, 0.09, 0.1), (0.5, 0.16, 0.12), (0.84, 0.82, 0.76), (0.7, 0.78, 1.0)),
+        Some((MapId::Quarry, zones::quarry::HEADFRAME)) => paints((0.09, 0.09, 0.1), (0.5, 0.16, 0.12), (0.84, 0.82, 0.76), (0.7, 0.78, 1.0)),
         // Trodden clay between ochre rock walls shored with pale timber, by lantern light.
-        Some(Incline) => paints((0.28, 0.2, 0.14), (0.58, 0.42, 0.22), (0.86, 0.74, 0.52), (1.0, 0.68, 0.38)),
+        Some((MapId::Quarry, zones::quarry::INCLINE)) => paints((0.28, 0.2, 0.14), (0.58, 0.42, 0.22), (0.86, 0.74, 0.52), (1.0, 0.68, 0.38)),
         // Oily concrete, green-painted corrugated sheeting, hazard yellow, cold floodlight.
-        Some(LoadingDock) => paints((0.4, 0.4, 0.38), (0.2, 0.36, 0.26), (0.9, 0.76, 0.12), (0.82, 0.92, 1.0)),
+        Some((MapId::Quarry, zones::quarry::LOADING_DOCK)) => paints((0.4, 0.4, 0.38), (0.2, 0.36, 0.26), (0.9, 0.76, 0.12), (0.82, 0.92, 1.0)),
         // Wide dark boards, plaster gone the colour of pipe smoke, oak beams, a fire's glow.
-        Some(Inn) => paints((0.24, 0.16, 0.1), (0.7, 0.56, 0.4), (0.2, 0.12, 0.07), (1.0, 0.7, 0.4)),
+        Some((MapId::Village, zones::village::INN)) => paints((0.24, 0.16, 0.1), (0.7, 0.56, 0.4), (0.2, 0.12, 0.07), (1.0, 0.7, 0.4)),
         // Cobbles between cream-rendered, black-beamed house fronts, under gas lamps.
-        Some(Market) => paints((0.36, 0.34, 0.32), (0.82, 0.74, 0.56), (0.14, 0.11, 0.09), (1.0, 0.78, 0.5)),
+        Some((MapId::Village, zones::village::MARKET)) => paints((0.36, 0.34, 0.32), (0.82, 0.74, 0.56), (0.14, 0.11, 0.09), (1.0, 0.78, 0.5)),
         // A rutted road between ochre house fronts with brick dressings.
-        Some(WestEnd) => paints((0.27, 0.22, 0.16), (0.72, 0.58, 0.26), (0.5, 0.2, 0.14), (1.0, 0.9, 0.74)),
+        Some((MapId::Village, zones::village::WEST_END)) => paints((0.27, 0.22, 0.16), (0.72, 0.58, 0.26), (0.5, 0.2, 0.14), (1.0, 0.9, 0.74)),
         // A rutted road between dusty pink house fronts with white dressings.
-        Some(EastEnd) => paints((0.3, 0.27, 0.22), (0.72, 0.5, 0.5), (0.92, 0.9, 0.84), (1.0, 0.9, 0.76)),
+        Some((MapId::Village, zones::village::EAST_END)) => paints((0.3, 0.27, 0.22), (0.72, 0.5, 0.5), (0.92, 0.9, 0.84), (1.0, 0.9, 0.76)),
         // A grassy track between flint walls with pale copings, under the moon.
-        Some(BackLane) => paints((0.24, 0.3, 0.14), (0.3, 0.31, 0.36), (0.62, 0.6, 0.52), (1.0, 0.78, 0.5)),
+        Some((MapId::Village, zones::village::BACK_LANE)) => paints((0.24, 0.3, 0.14), (0.3, 0.31, 0.36), (0.62, 0.6, 0.52), (1.0, 0.78, 0.5)),
         // A cart track between old brick walls.
-        Some(MillLane) => paints((0.32, 0.26, 0.18), (0.42, 0.3, 0.22), (0.7, 0.68, 0.6), (1.0, 0.88, 0.7)),
+        Some((MapId::Village, zones::village::MILL_LANE)) => paints((0.32, 0.26, 0.18), (0.42, 0.3, 0.22), (0.7, 0.68, 0.6), (1.0, 0.88, 0.7)),
         // Gravel between clipped yew hedges.
-        Some(ChurchLane) => paints((0.42, 0.4, 0.36), (0.14, 0.24, 0.15), (0.6, 0.58, 0.5), (1.0, 0.78, 0.5)),
+        Some((MapId::Village, zones::village::CHURCH_LANE)) => paints((0.42, 0.4, 0.36), (0.14, 0.24, 0.15), (0.6, 0.58, 0.5), (1.0, 0.78, 0.5)),
         // Worn flags, limewashed boards, tarred timber, by lantern.
-        Some(Mill) => paints((0.4, 0.38, 0.33), (0.6, 0.55, 0.44), (0.36, 0.24, 0.13), (1.0, 0.8, 0.55)),
+        Some((MapId::Village, zones::village::MILL)) => paints((0.4, 0.38, 0.33), (0.6, 0.55, 0.44), (0.36, 0.24, 0.13), (1.0, 0.8, 0.55)),
         // Beaten earth and soot-black stone, lit orange by the forge.
-        Some(Smithy) => paints((0.1, 0.09, 0.09), (0.24, 0.24, 0.27), (0.85, 0.38, 0.08), (1.0, 0.55, 0.25)),
+        Some((MapId::Village, zones::village::SMITHY)) => paints((0.1, 0.09, 0.09), (0.24, 0.24, 0.27), (0.85, 0.38, 0.08), (1.0, 0.55, 0.25)),
         // Terracotta tiles, flour-white walls, blue-grey woodwork.
-        Some(Bakery) => paints((0.5, 0.28, 0.18), (0.85, 0.82, 0.74), (0.3, 0.36, 0.46), (1.0, 0.85, 0.6)),
+        Some((MapId::Village, zones::village::BAKERY)) => paints((0.5, 0.28, 0.18), (0.85, 0.82, 0.74), (0.3, 0.36, 0.46), (1.0, 0.85, 0.6)),
         // Pine boards, pale green walls, a blackboard-dark dado.
-        Some(Schoolhouse) => paints((0.52, 0.4, 0.26), (0.6, 0.7, 0.58), (0.12, 0.18, 0.14), (0.95, 0.95, 0.85)),
+        Some((MapId::Village, zones::village::SCHOOLHOUSE)) => paints((0.52, 0.4, 0.26), (0.6, 0.7, 0.58), (0.12, 0.18, 0.14), (0.95, 0.95, 0.85)),
         // Stone flags, pale limestone, altar-cloth red, candlelight.
-        Some(Church) => paints((0.45, 0.45, 0.48), (0.78, 0.76, 0.7), (0.5, 0.08, 0.1), (0.96, 0.88, 0.78)),
+        Some((MapId::Village, zones::village::CHURCH)) => paints((0.45, 0.45, 0.48), (0.78, 0.76, 0.7), (0.5, 0.08, 0.1), (0.96, 0.88, 0.78)),
         // Long grass inside dry-stone walls, under the moon.
-        Some(Orchard) => paints((0.16, 0.22, 0.1), (0.5, 0.47, 0.4), (0.3, 0.22, 0.14), (1.0, 0.78, 0.5)),
+        Some((MapId::Village, zones::village::ORCHARD)) => paints((0.16, 0.22, 0.1), (0.5, 0.47, 0.4), (0.3, 0.22, 0.14), (1.0, 0.78, 0.5)),
         // Dark churchyard grass inside lichened grey walls, under a cold moon.
-        Some(Graveyard) => paints((0.12, 0.17, 0.11), (0.52, 0.5, 0.56), (0.2, 0.2, 0.24), (1.0, 0.78, 0.5)),
+        Some((MapId::Village, zones::village::GRAVEYARD)) => paints((0.12, 0.17, 0.11), (0.52, 0.5, 0.56), (0.2, 0.2, 0.24), (1.0, 0.78, 0.5)),
         // Asphalt between pale concrete parapets with hazard-yellow kerbs, under the moon.
-        Some(CrestRoad) => paints((0.08, 0.08, 0.1), (0.66, 0.64, 0.58), (0.85, 0.75, 0.1), (0.75, 0.82, 1.0)),
+        Some((MapId::Dam, zones::dam::CREST_ROAD)) => paints((0.08, 0.08, 0.1), (0.66, 0.64, 0.58), (0.85, 0.75, 0.1), (0.75, 0.82, 1.0)),
         // Chequer plate and steel-blue panelling, white trim.
-        Some(TowerHead) => paints((0.35, 0.33, 0.3), (0.45, 0.52, 0.6), (0.9, 0.9, 0.88), (1.0, 0.85, 0.6)),
+        Some((MapId::Dam, zones::dam::TOWER_HEAD)) => paints((0.35, 0.33, 0.3), (0.45, 0.52, 0.6), (0.9, 0.9, 0.88), (1.0, 0.85, 0.6)),
         // Grimy concrete steps between green-grey walls, black handrail paint.
-        Some(GateShaft) => paints((0.25, 0.25, 0.22), (0.55, 0.62, 0.45), (0.2, 0.2, 0.2), (0.9, 1.0, 0.8)),
+        Some((MapId::Dam, zones::dam::GATE_SHAFT)) => paints((0.25, 0.25, 0.22), (0.55, 0.62, 0.45), (0.2, 0.2, 0.2), (0.9, 1.0, 0.8)),
         // Wet concrete and teal-blue walls, a pale stripe at waist height.
-        Some(IntakeGallery) => paints((0.2, 0.24, 0.26), (0.3, 0.42, 0.48), (0.75, 0.7, 0.6), (0.7, 0.9, 1.0)),
+        Some((MapId::Dam, zones::dam::INTAKE_GALLERY)) => paints((0.2, 0.24, 0.26), (0.3, 0.42, 0.48), (0.75, 0.7, 0.6), (0.7, 0.9, 1.0)),
         // Worn boards and terracotta render, dark timber.
-        Some(SpillwayGatehouse) => paints((0.38, 0.3, 0.24), (0.68, 0.45, 0.37), (0.2, 0.15, 0.1), (1.0, 0.8, 0.55)),
+        Some((MapId::Dam, zones::dam::SPILLWAY_GATEHOUSE)) => paints((0.38, 0.3, 0.24), (0.68, 0.45, 0.37), (0.2, 0.15, 0.1), (1.0, 0.8, 0.55)),
         // Stained concrete and faded mauve walls, cream trim.
-        Some(SpillwayGallery) => paints((0.26, 0.22, 0.2), (0.5, 0.38, 0.5), (0.85, 0.85, 0.8), (1.0, 0.85, 0.75)),
+        Some((MapId::Dam, zones::dam::SPILLWAY_GALLERY)) => paints((0.26, 0.22, 0.2), (0.5, 0.38, 0.5), (0.85, 0.85, 0.8), (1.0, 0.85, 0.75)),
         // Ochre safety paint over bare concrete, black edging.
-        Some(SpillwayStair) => paints((0.4, 0.38, 0.34), (0.7, 0.68, 0.45), (0.15, 0.15, 0.18), (1.0, 0.95, 0.8)),
+        Some((MapId::Dam, zones::dam::SPILLWAY_STAIR)) => paints((0.4, 0.38, 0.34), (0.7, 0.68, 0.45), (0.15, 0.15, 0.18), (1.0, 0.95, 0.8)),
         // Green linoleum and off-white walls, a dark green dado.
-        Some(ControlRoom) => paints((0.15, 0.25, 0.2), (0.8, 0.82, 0.78), (0.1, 0.3, 0.25), (0.9, 0.95, 1.0)),
+        Some((MapId::Dam, zones::dam::CONTROL_ROOM)) => paints((0.15, 0.25, 0.2), (0.8, 0.82, 0.78), (0.1, 0.3, 0.25), (0.9, 0.95, 1.0)),
         // Black mud on the floor and walls stained a rusty maroon.
-        Some(PenstockTunnel) => paints((0.18, 0.15, 0.13), (0.38, 0.21, 0.3), (0.7, 0.55, 0.3), (0.92, 0.9, 0.85)),
+        Some((MapId::Dam, zones::dam::PENSTOCK_TUNNEL)) => paints((0.18, 0.15, 0.13), (0.38, 0.21, 0.3), (0.7, 0.55, 0.3), (0.92, 0.9, 0.85)),
         // Grey floor paint, machine-blue walls, safety orange.
-        Some(TurbineHall) => paints((0.3, 0.32, 0.36), (0.3, 0.36, 0.5), (0.9, 0.45, 0.1), (0.85, 0.9, 1.0)),
+        Some((MapId::Dam, zones::dam::TURBINE_HALL)) => paints((0.3, 0.32, 0.36), (0.3, 0.36, 0.5), (0.9, 0.45, 0.1), (0.85, 0.9, 1.0)),
         // Rubber matting and switchgear green, yellow warning trim.
-        Some(SwitchgearRoom) => paints((0.12, 0.12, 0.14), (0.25, 0.42, 0.28), (0.9, 0.8, 0.2), (0.8, 1.0, 0.85)),
+        Some((MapId::Dam, zones::dam::SWITCHGEAR_ROOM)) => paints((0.12, 0.12, 0.14), (0.25, 0.42, 0.28), (0.9, 0.8, 0.2), (0.8, 1.0, 0.85)),
         // Silt on the floor and damp, pale blue-grey walls, a teal tide line.
-        Some(DrainageGallery) => paints((0.22, 0.2, 0.16), (0.6, 0.72, 0.72), (0.15, 0.4, 0.45), (0.75, 1.0, 0.9)),
+        Some((MapId::Dam, zones::dam::DRAINAGE_GALLERY)) => paints((0.22, 0.2, 0.16), (0.6, 0.72, 0.72), (0.15, 0.4, 0.45), (0.75, 1.0, 0.9)),
         // Sun-bleached sand and shell under the cave's wet grey rock, a green tide line.
-        Some(SeaCave) => paints((0.52, 0.47, 0.38), (0.24, 0.27, 0.3), (0.15, 0.42, 0.4), (0.55, 0.85, 0.95)),
+        Some((MapId::Cove, zones::cove::SEA_CAVE)) => paints((0.52, 0.47, 0.38), (0.24, 0.27, 0.3), (0.15, 0.42, 0.4), (0.55, 0.85, 0.95)),
         // Grey pebbles against the tarred planks of the fishermen's huts.
-        Some(Shingle) => paints((0.4, 0.4, 0.4), (0.3, 0.22, 0.16), (0.8, 0.78, 0.7), (0.7, 0.82, 1.0)),
+        Some((MapId::Cove, zones::cove::SHINGLE)) => paints((0.4, 0.4, 0.4), (0.3, 0.22, 0.16), (0.8, 0.78, 0.7), (0.7, 0.82, 1.0)),
         // Pale sand under a whitewashed sea wall, with a blue band.
-        Some(Strand) => paints((0.75, 0.67, 0.5), (0.9, 0.88, 0.82), (0.16, 0.38, 0.62), (0.8, 0.88, 1.0)),
+        Some((MapId::Cove, zones::cove::STRAND)) => paints((0.75, 0.67, 0.5), (0.9, 0.88, 0.82), (0.16, 0.38, 0.62), (0.8, 0.88, 1.0)),
         // Weathered boards, red-ochre planking, rope-pale trim.
-        Some(Boathouse) => paints((0.28, 0.33, 0.4), (0.74, 0.8, 0.82), (0.78, 0.45, 0.2), (1.0, 0.82, 0.55)),
+        Some((MapId::Cove, zones::cove::BOATHOUSE)) => paints((0.28, 0.33, 0.4), (0.74, 0.8, 0.82), (0.78, 0.45, 0.2), (1.0, 0.82, 0.55)),
         // Wet flags, sea-green plaster and white limewash.
-        Some(Washhouse) => paints((0.34, 0.4, 0.4), (0.5, 0.66, 0.55), (0.88, 0.9, 0.86), (0.9, 1.0, 0.9)),
+        Some((MapId::Cove, zones::cove::WASHHOUSE)) => paints((0.34, 0.4, 0.4), (0.5, 0.66, 0.55), (0.88, 0.9, 0.86), (0.9, 1.0, 0.9)),
         // Worn cobbles between rose-pink house fronts.
-        Some(LowerLane) => paints((0.43, 0.38, 0.34), (0.82, 0.55, 0.5), (0.35, 0.2, 0.18), (1.0, 0.78, 0.55)),
+        Some((MapId::Cove, zones::cove::LOWER_LANE)) => paints((0.43, 0.38, 0.34), (0.82, 0.55, 0.5), (0.35, 0.2, 0.18), (1.0, 0.78, 0.55)),
         // Marble slabs and ice-wet stone under a slate-blue loggia.
-        Some(FishMarket) => paints((0.6, 0.62, 0.64), (0.4, 0.5, 0.64), (0.85, 0.85, 0.8), (0.85, 0.92, 1.0)),
+        Some((MapId::Cove, zones::cove::FISH_MARKET)) => paints((0.6, 0.62, 0.64), (0.4, 0.5, 0.64), (0.85, 0.85, 0.8), (0.85, 0.92, 1.0)),
         // Terracotta tiles, mustard walls, dark vine-green trim.
-        Some(Taverna) => paints((0.6, 0.35, 0.22), (0.86, 0.68, 0.28), (0.2, 0.3, 0.16), (1.0, 0.72, 0.4)),
+        Some((MapId::Cove, zones::cove::TAVERNA)) => paints((0.6, 0.35, 0.22), (0.86, 0.68, 0.28), (0.2, 0.3, 0.16), (1.0, 0.72, 0.4)),
         // Cold stone flags, honey limestone, oxblood trim, candles.
-        Some(Chapel) => paints((0.4, 0.4, 0.42), (0.62, 0.6, 0.7), (0.4, 0.1, 0.12), (1.0, 0.75, 0.45)),
+        Some((MapId::Cove, zones::cove::CHAPEL)) => paints((0.4, 0.4, 0.42), (0.62, 0.6, 0.7), (0.4, 0.1, 0.12), (1.0, 0.75, 0.45)),
         // Pale paving round the fountain, sun-baked ochre frontages.
-        Some(Piazza) => paints((0.7, 0.66, 0.58), (0.84, 0.64, 0.38), (0.5, 0.25, 0.15), (1.0, 0.82, 0.55)),
+        Some((MapId::Cove, zones::cove::PIAZZA)) => paints((0.7, 0.66, 0.58), (0.84, 0.64, 0.38), (0.5, 0.25, 0.15), (1.0, 0.82, 0.55)),
         // Packed earth between lilac-grey house fronts.
-        Some(UpperLane) => paints((0.5, 0.42, 0.34), (0.62, 0.58, 0.7), (0.9, 0.88, 0.8), (1.0, 0.8, 0.55)),
+        Some((MapId::Cove, zones::cove::UPPER_LANE)) => paints((0.5, 0.42, 0.34), (0.62, 0.58, 0.7), (0.9, 0.88, 0.8), (1.0, 0.8, 0.55)),
         // Polished boards, apricot plaster, teal shutters.
-        Some(Pensione) => paints((0.46, 0.32, 0.2), (0.92, 0.72, 0.55), (0.14, 0.46, 0.46), (1.0, 0.85, 0.6)),
+        Some((MapId::Cove, zones::cove::PENSIONE)) => paints((0.46, 0.32, 0.2), (0.92, 0.72, 0.55), (0.14, 0.46, 0.46), (1.0, 0.85, 0.6)),
         // White-painted concrete tower with a red band, a cold lamp.
-        Some(Lighthouse) => paints((0.38, 0.38, 0.4), (0.94, 0.94, 0.92), (0.8, 0.12, 0.1), (0.9, 0.95, 1.0)),
+        Some((MapId::Cove, zones::cove::LIGHTHOUSE)) => paints((0.38, 0.38, 0.4), (0.94, 0.94, 0.92), (0.8, 0.12, 0.1), (0.9, 0.95, 1.0)),
         // Short wind-flattened grass and grey flags between pale stone walls.
-        Some(LighthouseYard) => paints((0.26, 0.32, 0.2), (0.7, 0.72, 0.7), (0.35, 0.35, 0.38), (0.75, 0.85, 1.0)),
+        Some((MapId::Cove, zones::cove::LIGHTHOUSE_YARD)) => paints((0.26, 0.32, 0.2), (0.7, 0.72, 0.7), (0.35, 0.35, 0.38), (0.75, 0.85, 1.0)),
         // Scrubbed boards and slate-green walls, brass trim.
-        Some(KeepersCottage) => paints((0.4, 0.3, 0.2), (0.34, 0.5, 0.48), (0.7, 0.55, 0.2), (1.0, 0.78, 0.5)),
+        Some((MapId::Cove, zones::cove::KEEPERS_COTTAGE)) => paints((0.4, 0.3, 0.2), (0.34, 0.5, 0.48), (0.7, 0.55, 0.2), (1.0, 0.78, 0.5)),
         // Dark flags, pale sandstone ramparts and black iron.
-        Some(Battery) => paints((0.3, 0.3, 0.33), (0.28, 0.26, 0.42), (0.86, 0.82, 0.7), (0.8, 0.88, 1.0)),
+        Some((MapId::Cove, zones::cove::BATTERY)) => paints((0.3, 0.3, 0.33), (0.28, 0.26, 0.42), (0.86, 0.82, 0.7), (0.8, 0.88, 1.0)),
         // Wet setts round the pump, between grey-brick frontages with white-painted sills.
-        Some(TownSquare) => paints((0.34, 0.34, 0.36), (0.42, 0.4, 0.42), (0.85, 0.84, 0.78), (1.0, 0.8, 0.52)),
+        Some((MapId::Polder, zones::polder::TOWN_SQUARE)) => paints((0.34, 0.34, 0.36), (0.42, 0.4, 0.42), (0.85, 0.84, 0.78), (1.0, 0.8, 0.52)),
         // Scrubbed boards, whitewash, black beams, lamp-yellow light.
-        Some(WeighHouse) => paints((0.38, 0.3, 0.22), (0.78, 0.76, 0.68), (0.12, 0.1, 0.09), (1.0, 0.82, 0.55)),
+        Some((MapId::Polder, zones::polder::WEIGH_HOUSE)) => paints((0.38, 0.3, 0.22), (0.78, 0.76, 0.68), (0.12, 0.1, 0.09), (1.0, 0.82, 0.55)),
         // Tarred floorboards, dark red brick, copper-green trim.
-        Some(Brewery) => paints((0.1, 0.08, 0.14), (0.52, 0.14, 0.3), (0.3, 0.5, 0.42), (1.0, 0.72, 0.4)),
+        Some((MapId::Polder, zones::polder::BREWERY)) => paints((0.1, 0.08, 0.14), (0.52, 0.14, 0.3), (0.3, 0.5, 0.42), (1.0, 0.72, 0.4)),
         // Flags under pale-blue shutters on cream render.
-        Some(CheeseMarket) => paints((0.45, 0.43, 0.4), (0.78, 0.74, 0.58), (0.3, 0.45, 0.6), (1.0, 0.82, 0.55)),
+        Some((MapId::Polder, zones::polder::CHEESE_MARKET)) => paints((0.45, 0.43, 0.4), (0.78, 0.74, 0.58), (0.3, 0.45, 0.6), (1.0, 0.82, 0.55)),
         // Moss between the setts, almshouse brick the colour of weak tea.
-        Some(AlmshouseCourt) => paints((0.3, 0.34, 0.26), (0.5, 0.7, 0.34), (0.82, 0.8, 0.72), (1.0, 0.8, 0.5)),
+        Some((MapId::Polder, zones::polder::ALMSHOUSE_COURT)) => paints((0.3, 0.34, 0.26), (0.5, 0.7, 0.34), (0.82, 0.8, 0.72), (1.0, 0.8, 0.5)),
         // Trodden clay round a limewashed mill, tarred timber sails.
-        Some(Windmill) => paints((0.3, 0.2, 0.3), (0.72, 0.5, 0.78), (0.16, 0.12, 0.09), (1.0, 0.78, 0.5)),
+        Some((MapId::Polder, zones::polder::WINDMILL)) => paints((0.3, 0.2, 0.3), (0.72, 0.5, 0.78), (0.16, 0.12, 0.09), (1.0, 0.78, 0.5)),
         // Plank floor, sooty tiles and grey brick, hoist beams.
-        Some(Warehouse) => paints((0.3, 0.24, 0.18), (0.4, 0.38, 0.38), (0.2, 0.15, 0.1), (1.0, 0.78, 0.5)),
+        Some((MapId::Polder, zones::polder::WAREHOUSE)) => paints((0.3, 0.24, 0.18), (0.4, 0.38, 0.38), (0.2, 0.15, 0.1), (1.0, 0.78, 0.5)),
         // Wet quay stone and the keeper's tarred hut.
-        Some(LockYard) => paints((0.22, 0.27, 0.32), (0.3, 0.36, 0.22), (0.7, 0.68, 0.6), (0.85, 0.9, 1.0)),
+        Some((MapId::Polder, zones::polder::LOCK_YARD)) => paints((0.22, 0.27, 0.32), (0.3, 0.36, 0.22), (0.7, 0.68, 0.6), (0.85, 0.9, 1.0)),
         // Black iron plate and green-painted sluice brick.
-        Some(SluiceHouse) => paints((0.1, 0.13, 0.13), (0.16, 0.44, 0.4), (0.8, 0.7, 0.3), (0.8, 0.95, 1.0)),
+        Some((MapId::Polder, zones::polder::SLUICE_HOUSE)) => paints((0.1, 0.13, 0.13), (0.16, 0.44, 0.4), (0.8, 0.7, 0.3), (0.8, 0.95, 1.0)),
         // Wet cobbles and tarred planking, a blue-grey tollhouse.
-        Some(TollQuay) => paints((0.42, 0.3, 0.22), (0.7, 0.3, 0.5), (0.85, 0.82, 0.7), (1.0, 0.82, 0.58)),
+        Some((MapId::Polder, zones::polder::TOLL_QUAY)) => paints((0.42, 0.3, 0.22), (0.7, 0.3, 0.5), (0.85, 0.82, 0.7), (1.0, 0.82, 0.58)),
         // Tarred timber stocks, rough brick sheds, wood shavings.
-        Some(Shipyard) => paints((0.2, 0.2, 0.17), (0.58, 0.32, 0.12), (0.12, 0.1, 0.09), (1.0, 0.75, 0.45)),
+        Some((MapId::Polder, zones::polder::SHIPYARD)) => paints((0.2, 0.2, 0.17), (0.58, 0.32, 0.12), (0.12, 0.1, 0.09), (1.0, 0.75, 0.45)),
         // Black coal dust and soot-dark brick.
-        Some(CoalYard) => paints((0.17, 0.16, 0.12), (0.22, 0.42, 0.62), (0.62, 0.3, 0.14), (1.0, 0.68, 0.38)),
+        Some((MapId::Polder, zones::polder::COAL_YARD)) => paints((0.17, 0.16, 0.12), (0.22, 0.42, 0.62), (0.62, 0.3, 0.14), (1.0, 0.68, 0.38)),
         // Fish-scaled quay stones against tarred smokehouse boards.
-        Some(HerringQuay) => paints((0.28, 0.33, 0.4), (0.27, 0.2, 0.14), (0.75, 0.74, 0.7), (1.0, 0.8, 0.52)),
+        Some((MapId::Polder, zones::polder::HERRING_QUAY)) => paints((0.28, 0.33, 0.4), (0.27, 0.2, 0.14), (0.75, 0.74, 0.7), (1.0, 0.8, 0.52)),
         // Polished boards, bonded-store brick, brass.
-        Some(CustomsHouse) => paints((0.4, 0.3, 0.2), (0.6, 0.32, 0.26), (0.78, 0.6, 0.22), (1.0, 0.85, 0.6)),
+        Some((MapId::Polder, zones::polder::CUSTOMS_HOUSE)) => paints((0.4, 0.3, 0.2), (0.6, 0.32, 0.26), (0.78, 0.6, 0.22), (1.0, 0.85, 0.6)),
         // Dyke-top gravel between sandbag-grey parapets.
-        Some(DykeRoad) => paints((0.4, 0.36, 0.3), (0.72, 0.64, 0.76), (0.2, 0.2, 0.2), (0.85, 0.9, 1.0)),
+        Some((MapId::Polder, zones::polder::DYKE_ROAD)) => paints((0.4, 0.36, 0.3), (0.72, 0.64, 0.76), (0.2, 0.2, 0.2), (0.85, 0.9, 1.0)),
         // Engine-room plate, white-glazed brick, brass and red.
-        Some(PumpingStation) => paints((0.2, 0.2, 0.25), (0.62, 0.84, 0.9), (0.62, 0.16, 0.12), (1.0, 0.88, 0.7)),
+        Some((MapId::Polder, zones::polder::PUMPING_STATION)) => paints((0.2, 0.2, 0.25), (0.62, 0.84, 0.9), (0.62, 0.16, 0.12), (1.0, 0.88, 0.7)),
         // The Sanatorium: ward green in the west half, tile gone green-grey in the east, strip-lit.
         // Buff mosaic, plaster, dark wood trim, a warm-white lamp.
-        Some(EntranceHall) => paints((0.46, 0.4, 0.3), (0.9, 0.86, 0.74), (0.3, 0.2, 0.12), (0.95, 0.93, 0.85)),
+        Some((MapId::Sanatorium, zones::sanatorium::ENTRANCE_HALL)) => paints((0.46, 0.4, 0.3), (0.9, 0.86, 0.74), (0.3, 0.2, 0.12), (0.95, 0.93, 0.85)),
         // Gravel and weathered render under the fog.
-        Some(Forecourt) => paints((0.5, 0.46, 0.36), (0.5, 0.6, 0.8), (0.2, 0.22, 0.2), (0.75, 0.85, 0.8)),
+        Some((MapId::Sanatorium, zones::sanatorium::FORECOURT)) => paints((0.5, 0.46, 0.36), (0.5, 0.6, 0.8), (0.2, 0.22, 0.2), (0.75, 0.85, 0.8)),
         // Green linoleum and hospital-green gloss paint.
-        Some(WestCorridor) => paints((0.4, 0.5, 0.34), (0.4, 0.66, 0.5), (0.9, 0.92, 0.85), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::WEST_CORRIDOR)) => paints((0.4, 0.5, 0.34), (0.4, 0.66, 0.5), (0.9, 0.92, 0.85), (0.82, 0.95, 0.88)),
         // Dirty tile and stained white wall tile.
-        Some(EastCorridor) => paints((0.55, 0.58, 0.54), (0.78, 0.84, 0.8), (0.2, 0.35, 0.3), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::EAST_CORRIDOR)) => paints((0.55, 0.58, 0.54), (0.78, 0.84, 0.8), (0.2, 0.35, 0.3), (0.82, 0.95, 0.88)),
         // Lawn, and the pale mossy render of the wards round it.
-        Some(GardenCourt) => paints((0.2, 0.32, 0.1), (0.45, 0.62, 0.45), (0.85, 0.85, 0.8), (0.8, 0.9, 0.8)),
+        Some((MapId::Sanatorium, zones::sanatorium::GARDEN_COURT)) => paints((0.2, 0.32, 0.1), (0.45, 0.62, 0.45), (0.85, 0.85, 0.8), (0.8, 0.9, 0.8)),
         // Dining tiles under tan plaster.
-        Some(Refectory) => paints((0.5, 0.52, 0.45), (0.6, 0.52, 0.4), (0.25, 0.3, 0.22), (0.88, 0.95, 0.85)),
+        Some((MapId::Sanatorium, zones::sanatorium::REFECTORY)) => paints((0.5, 0.52, 0.45), (0.6, 0.52, 0.4), (0.25, 0.3, 0.22), (0.88, 0.95, 0.85)),
         // Black iron floor, sooty red brick, caged amber light.
-        Some(BoilerHouse) => paints((0.1, 0.08, 0.12), (0.62, 0.22, 0.12), (0.8, 0.45, 0.1), (1.0, 0.66, 0.34)),
+        Some((MapId::Sanatorium, zones::sanatorium::BOILER_HOUSE)) => paints((0.1, 0.08, 0.12), (0.62, 0.22, 0.12), (0.8, 0.45, 0.1), (1.0, 0.66, 0.34)),
         // Cold slab and broken white tile.
-        Some(Mortuary) => paints((0.45, 0.5, 0.52), (0.86, 0.9, 0.92), (0.15, 0.25, 0.3), (0.75, 0.9, 1.0)),
+        Some((MapId::Sanatorium, zones::sanatorium::MORTUARY)) => paints((0.45, 0.5, 0.52), (0.86, 0.9, 0.92), (0.15, 0.25, 0.3), (0.75, 0.9, 1.0)),
         // Parquet and mossy green plaster.
-        Some(LongWard) => paints((0.42, 0.3, 0.18), (0.3, 0.64, 0.34), (0.85, 0.85, 0.78), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::LONG_WARD)) => paints((0.42, 0.3, 0.18), (0.3, 0.64, 0.34), (0.85, 0.85, 0.78), (0.82, 0.95, 0.88)),
         // Dark boards and faded wallpaper.
-        Some(DayRoom) => paints((0.25, 0.18, 0.34), (0.6, 0.46, 0.64), (0.88, 0.82, 0.6), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::DAY_ROOM)) => paints((0.25, 0.18, 0.34), (0.6, 0.46, 0.64), (0.88, 0.82, 0.6), (0.82, 0.95, 0.88)),
         // Blue mosaic and blue broken tile.
-        Some(BathHall) => paints((0.2, 0.4, 0.5), (0.46, 0.62, 0.78), (0.9, 0.92, 0.95), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::BATH_HALL)) => paints((0.2, 0.4, 0.5), (0.46, 0.62, 0.78), (0.9, 0.92, 0.95), (0.82, 0.95, 0.88)),
         // Pale worn tile under long white wall tiles.
-        Some(TreatmentRoom) => paints((0.62, 0.66, 0.6), (0.9, 0.92, 0.88), (0.45, 0.15, 0.12), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::TREATMENT_ROOM)) => paints((0.62, 0.66, 0.6), (0.9, 0.92, 0.88), (0.45, 0.15, 0.12), (0.82, 0.95, 0.88)),
         // Linoleum and peeling cream paint.
-        Some(UpperLanding) => paints((0.3, 0.46, 0.4), (0.76, 0.82, 0.62), (0.2, 0.25, 0.22), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::UPPER_LANDING)) => paints((0.3, 0.46, 0.4), (0.76, 0.82, 0.62), (0.2, 0.25, 0.22), (0.82, 0.95, 0.88)),
         // Slate floor, white tile, blood-red trim, a cold lamp.
-        Some(OperatingTheatre) => paints((0.25, 0.3, 0.34), (0.92, 0.94, 0.96), (0.6, 0.1, 0.1), (0.9, 0.97, 1.0)),
+        Some((MapId::Sanatorium, zones::sanatorium::OPERATING_THEATRE)) => paints((0.25, 0.3, 0.34), (0.92, 0.94, 0.96), (0.6, 0.1, 0.1), (0.9, 0.97, 1.0)),
         // Asphalt and moss-streaked concrete.
-        Some(SunRoof) => paints((0.12, 0.13, 0.16), (0.36, 0.54, 0.4), (0.9, 0.9, 0.86), (0.8, 0.9, 0.8)),
+        Some((MapId::Sanatorium, zones::sanatorium::SUN_ROOF)) => paints((0.12, 0.13, 0.16), (0.36, 0.54, 0.4), (0.9, 0.9, 0.86), (0.8, 0.9, 0.8)),
         // Grey concrete and small green tile.
-        Some(IsolationWard) => paints((0.5, 0.5, 0.52), (0.3, 0.55, 0.5), (0.85, 0.88, 0.85), (0.82, 0.95, 0.88)),
+        Some((MapId::Sanatorium, zones::sanatorium::ISOLATION_WARD)) => paints((0.5, 0.5, 0.52), (0.3, 0.55, 0.5), (0.85, 0.88, 0.85), (0.82, 0.95, 0.88)),
         // Pine boards and warm nursery wallpaper.
-        Some(ChildrensWard) => paints((0.6, 0.45, 0.28), (0.9, 0.72, 0.5), (0.3, 0.4, 0.6), (0.95, 0.9, 0.75)),
+        Some((MapId::Sanatorium, zones::sanatorium::CHILDRENS_WARD)) => paints((0.6, 0.45, 0.28), (0.9, 0.72, 0.5), (0.3, 0.4, 0.6), (0.95, 0.9, 0.75)),
         // The Archive: a warm, dusty library going down to a flooded cellar.
         // Worn flagstone, oak card-catalogue drawers and brass pulls, a warm lamp.
-        Some(CatalogueHall) => paints((0.35, 0.38, 0.23), (0.62, 0.43, 0.11), (0.82, 0.66, 0.30), (1.00, 0.80, 0.55)),
+        Some((MapId::Archive, zones::archive::CATALOGUE_HALL)) => paints((0.35, 0.38, 0.23), (0.62, 0.43, 0.11), (0.82, 0.66, 0.30), (1.00, 0.80, 0.55)),
         // Herringbone parquet under sage-green panelling, brass and green-shaded lamps.
-        Some(ReadingRoom) => paints((0.41, 0.20, 0.09), (0.23, 0.33, 0.22), (0.80, 0.72, 0.40), (1.00, 0.84, 0.60)),
+        Some((MapId::Archive, zones::archive::READING_ROOM)) => paints((0.41, 0.20, 0.09), (0.23, 0.33, 0.22), (0.80, 0.72, 0.40), (1.00, 0.84, 0.60)),
         // Boards, parchment plaster and dark oak plan chests.
-        Some(MapRoom) => paints((0.54, 0.35, 0.27), (0.70, 0.64, 0.37), (0.30, 0.16, 0.10), (1.00, 0.82, 0.55)),
+        Some((MapId::Archive, zones::archive::MAP_ROOM)) => paints((0.54, 0.35, 0.27), (0.70, 0.64, 0.37), (0.30, 0.16, 0.10), (1.00, 0.82, 0.55)),
         // Dark raked boards, oak panelling and brass rails.
-        Some(LectureTheatre) => paints((0.37, 0.11, 0.24), (0.39, 0.20, 0.11), (0.72, 0.62, 0.45), (1.00, 0.78, 0.50)),
+        Some((MapId::Archive, zones::archive::LECTURE_THEATRE)) => paints((0.37, 0.11, 0.24), (0.39, 0.20, 0.11), (0.72, 0.62, 0.45), (1.00, 0.78, 0.50)),
         // Oak boards, oxblood brick and a lamp at the end of each lane.
-        Some(OldStacks) => paints((0.44, 0.20, 0.13), (0.34, 0.11, 0.07), (0.78, 0.70, 0.50), (1.00, 0.76, 0.50)),
+        Some((MapId::Archive, zones::archive::OLD_STACKS)) => paints((0.44, 0.20, 0.13), (0.34, 0.11, 0.07), (0.78, 0.70, 0.50), (1.00, 0.76, 0.50)),
         // Dark boards under pale plaster, cooled by the book-lift core.
-        Some(FolioStacks) => paints((0.34, 0.18, 0.10), (0.55, 0.58, 0.46), (0.28, 0.20, 0.16), (1.00, 0.76, 0.50)),
+        Some((MapId::Archive, zones::archive::FOLIO_STACKS)) => paints((0.34, 0.18, 0.10), (0.55, 0.58, 0.46), (0.28, 0.20, 0.16), (1.00, 0.76, 0.50)),
         // Olive linoleum under claret brick.
-        Some(PeriodicalStacks) => paints((0.32, 0.40, 0.14), (0.47, 0.12, 0.21), (0.80, 0.72, 0.50), (1.00, 0.76, 0.50)),
+        Some((MapId::Archive, zones::archive::PERIODICAL_STACKS)) => paints((0.32, 0.40, 0.14), (0.47, 0.12, 0.21), (0.80, 0.72, 0.50), (1.00, 0.76, 0.50)),
         // The 1930s wing: pale concrete under cream plaster, a whiter lamp.
-        Some(NewStacks) => paints((0.51, 0.50, 0.51), (0.91, 0.87, 0.69), (0.28, 0.30, 0.32), (0.95, 0.88, 0.72)),
+        Some((MapId::Archive, zones::archive::NEW_STACKS)) => paints((0.51, 0.50, 0.51), (0.91, 0.87, 0.69), (0.28, 0.30, 0.32), (0.95, 0.88, 0.72)),
         // Brown boards, glue-stained plaster, black iron presses.
-        Some(Bindery) => paints((0.47, 0.25, 0.12), (0.61, 0.52, 0.32), (0.10, 0.10, 0.12), (1.00, 0.78, 0.50)),
+        Some((MapId::Archive, zones::archive::BINDERY)) => paints((0.47, 0.25, 0.12), (0.61, 0.52, 0.32), (0.10, 0.10, 0.12), (1.00, 0.78, 0.50)),
         // Cold stone and damp stone, lit from below.
-        Some(WellStair) => paints((0.37, 0.42, 0.41), (0.36, 0.30, 0.29), (0.68, 0.64, 0.56), (1.00, 0.66, 0.38)),
+        Some((MapId::Archive, zones::archive::WELL_STAIR)) => paints((0.37, 0.42, 0.41), (0.36, 0.30, 0.29), (0.68, 0.64, 0.56), (1.00, 0.66, 0.38)),
         // Black water over a teal bed, dark brick, a low amber bulb.
-        Some(FloodedCellar) => paints((0.09, 0.21, 0.22), (0.15, 0.22, 0.34), (0.55, 0.52, 0.40), (1.00, 0.66, 0.38)),
+        Some((MapId::Archive, zones::archive::FLOODED_CELLAR)) => paints((0.09, 0.21, 0.22), (0.15, 0.22, 0.34), (0.55, 0.52, 0.40), (1.00, 0.66, 0.38)),
         // Olive flags under sooty vault stone.
-        Some(Undercroft) => paints((0.30, 0.28, 0.14), (0.45, 0.51, 0.29), (0.15, 0.12, 0.10), (1.00, 0.66, 0.38)),
+        Some((MapId::Archive, zones::archive::UNDERCROFT)) => paints((0.30, 0.28, 0.14), (0.45, 0.51, 0.29), (0.15, 0.12, 0.10), (1.00, 0.66, 0.38)),
         // Steel-green floor, violet-grey vault steel and brass.
-        Some(StrongRoom) => paints((0.37, 0.37, 0.21), (0.32, 0.20, 0.40), (0.78, 0.62, 0.30), (1.00, 0.72, 0.45)),
+        Some((MapId::Archive, zones::archive::STRONG_ROOM)) => paints((0.37, 0.37, 0.21), (0.32, 0.20, 0.40), (0.78, 0.62, 0.30), (1.00, 0.72, 0.45)),
         // Greasy plate under bottle-green brick and brass.
-        Some(PumpRoom) => paints((0.25, 0.26, 0.11), (0.27, 0.38, 0.21), (0.72, 0.50, 0.20), (1.00, 0.62, 0.32)),
+        Some((MapId::Archive, zones::archive::PUMP_ROOM)) => paints((0.25, 0.26, 0.11), (0.27, 0.38, 0.21), (0.72, 0.50, 0.20), (1.00, 0.62, 0.32)),
         // The Refinery, at night under sodium and flare light: dark ground, assorted steel and paint, hazard trim, a cold control house.
-        Some(Gatehouse) => paints((0.11, 0.08, 0.17), (0.13, 0.31, 0.25), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(TankerDock) => paints((0.17, 0.12, 0.15), (0.13, 0.12, 0.18), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(FittingShop) => paints((0.08, 0.14, 0.06), (0.37, 0.41, 0.33), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
-        Some(TankFarm) => paints((0.12, 0.22, 0.23), (0.16, 0.17, 0.19), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(RackRoad) => paints((0.15, 0.06, 0.15), (0.49, 0.45, 0.38), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(CompressorHouse) => paints((0.1, 0.12, 0.08), (0.41, 0.31, 0.41), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
-        Some(FlareYard) => paints((0.16, 0.22, 0.13), (0.47, 0.3, 0.31), (0.85, 0.5, 0.1), (1.0, 0.58, 0.25)),
-        Some(ColumnYard) => paints((0.19, 0.05, 0.16), (0.28, 0.11, 0.23), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(Substation) => paints((0.06, 0.1, 0.18), (0.38, 0.37, 0.22), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
-        Some(RackWalk) => paints((0.24, 0.1, 0.17), (0.22, 0.32, 0.26), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some(TankWalk) => paints((0.18, 0.23, 0.09), (0.11, 0.24, 0.27), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some(PipeBridge) => paints((0.23, 0.11, 0.21), (0.19, 0.19, 0.4), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some(ControlHouse) => paints((0.23, 0.09, 0.12), (0.43, 0.43, 0.27), (0.85, 0.5, 0.1), (0.85, 0.95, 1.0)),
-        Some(ColumnPlatform) => paints((0.11, 0.1, 0.23), (0.35, 0.2, 0.39), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
-        Some(TowerDeck) => paints((0.22, 0.1, 0.09), (0.22, 0.38, 0.44), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
+        Some((MapId::Refinery, zones::refinery::GATEHOUSE)) => paints((0.11, 0.08, 0.17), (0.13, 0.31, 0.25), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::TANKER_DOCK)) => paints((0.17, 0.12, 0.15), (0.13, 0.12, 0.18), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::FITTING_SHOP)) => paints((0.08, 0.14, 0.06), (0.37, 0.41, 0.33), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
+        Some((MapId::Refinery, zones::refinery::TANK_FARM)) => paints((0.12, 0.22, 0.23), (0.16, 0.17, 0.19), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::RACK_ROAD)) => paints((0.15, 0.06, 0.15), (0.49, 0.45, 0.38), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::COMPRESSOR_HOUSE)) => paints((0.1, 0.12, 0.08), (0.41, 0.31, 0.41), (0.85, 0.5, 0.1), (1.0, 0.8, 0.55)),
+        Some((MapId::Refinery, zones::refinery::FLARE_YARD)) => paints((0.16, 0.22, 0.13), (0.47, 0.3, 0.31), (0.85, 0.5, 0.1), (1.0, 0.58, 0.25)),
+        Some((MapId::Refinery, zones::refinery::COLUMN_YARD)) => paints((0.19, 0.05, 0.16), (0.28, 0.11, 0.23), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::SUBSTATION)) => paints((0.06, 0.1, 0.18), (0.38, 0.37, 0.22), (0.85, 0.5, 0.1), (1.0, 0.62, 0.28)),
+        Some((MapId::Refinery, zones::refinery::RACK_WALK)) => paints((0.24, 0.1, 0.17), (0.22, 0.32, 0.26), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
+        Some((MapId::Refinery, zones::refinery::TANK_WALK)) => paints((0.18, 0.23, 0.09), (0.11, 0.24, 0.27), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
+        Some((MapId::Refinery, zones::refinery::PIPE_BRIDGE)) => paints((0.23, 0.11, 0.21), (0.19, 0.19, 0.4), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
+        Some((MapId::Refinery, zones::refinery::CONTROL_HOUSE)) => paints((0.23, 0.09, 0.12), (0.43, 0.43, 0.27), (0.85, 0.5, 0.1), (0.85, 0.95, 1.0)),
+        Some((MapId::Refinery, zones::refinery::COLUMN_PLATFORM)) => paints((0.11, 0.1, 0.23), (0.35, 0.2, 0.39), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
+        Some((MapId::Refinery, zones::refinery::TOWER_DECK)) => paints((0.22, 0.1, 0.09), (0.22, 0.38, 0.44), (0.85, 0.5, 0.1), (1.0, 0.72, 0.4)),
         // Bare ground round weathered brick.
         None => paints((0.15, 0.17, 0.12), (0.3, 0.21, 0.17), (0.42, 0.4, 0.36), (1.0, 0.75, 0.45)),
+        Some((map, zone)) => unreachable!("the {} has no Zone {}", map.name(), zone.0),
     }
 }
 
@@ -1214,7 +1235,7 @@ pub struct RaisedFloor {
 /// An Infill: a solid block of the building inside `zone`, covering `min`..`max` (x, z) from the
 /// Zone's floor to the top of its walls. It stands against the Zone's walls or in a corner, out to
 /// a wall's middle line where it meets one, and wears the Zone's walls, skirting and cornice, so
-/// it reads as part of the room and not as a Prop. The Zone itself stays a box (`ZoneId::volume`):
+/// it reads as part of the room and not as a Prop. The Zone itself stays a box (`Layout::volume`):
 /// an Infill only makes part of it solid.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Infill {
@@ -1226,11 +1247,12 @@ pub struct Infill {
 impl Infill {
     /// Its foot, on its Zone's floor, and its top, at the top of the Zone's walls (where an
     /// indoor Zone's ceiling is).
-    pub fn span(&self) -> (f32, f32) {
-        let (_, hi) = self.zone.volume();
+    pub fn span(&self, map: MapId) -> (f32, f32) {
+        let layout = map.layout();
+        let ((_, hi), floor) = (layout.volume(self.zone), layout.floor(self.zone));
         // The Refinery's sheds' walls and roofs are 3.6 m, not a storey.
-        let top = if self.zone.map() == MapId::Refinery && self.zone.floor() == 0.0 { refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
-        (self.zone.floor(), top)
+        let top = if map == MapId::Refinery && floor == 0.0 { refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
+        (floor, top)
     }
 }
 
@@ -1404,8 +1426,8 @@ fn door(a: ZoneId, b: ZoneId, price: u64) -> Gap {
 }
 
 /// How far under the ceiling a pendant's globe hangs: 2.5 m in the Archive's 6 m Reading Room, else just 0.15.
-fn pendant_drop(zone: ZoneId) -> f32 {
-    if zone == ZoneId::ReadingRoom { 2.5 } else { 0.15 }
+fn pendant_drop(map: MapId, zone: ZoneId) -> f32 {
+    if map == MapId::Archive && zone == zones::archive::READING_ROOM { 2.5 } else { 0.15 }
 }
 
 /// A light probe: a box from `lo` to `hi`, lit `colour` at `brightness`.
@@ -1424,18 +1446,17 @@ pub(crate) struct ProbeSpec {
 pub(crate) fn probes(map: MapId) -> Vec<ProbeSpec> {
     let layout = map.layout();
     let mut out: Vec<ProbeSpec> = layout
-        .zones
-        .iter()
-        .filter(|&&zone| layout.indoor(zone))
-        .map(|&zone| {
-            let (lo, hi) = zone.volume();
+        .zone_ids()
+        .filter(|&zone| layout.indoor(zone))
+        .map(|zone| {
+            let (lo, hi) = layout.volume(zone);
             let top = (hi.y / STOREY).ceil() * STOREY;
             ProbeSpec {
                 zone: Some(zone),
                 // The Archive's stairwells run below their Zone's floor (the Map Room's, the Theatre's), so its probes reach the volume's foot.
-                lo: Vec3::new(lo.x, if map == MapId::Archive { (zone.floor() - 0.25).min(lo.y - 0.05) } else { zone.floor() - 0.25 }, lo.z),
+                lo: Vec3::new(lo.x, if map == MapId::Archive { (layout.floor(zone) - 0.25).min(lo.y - 0.05) } else { layout.floor(zone) - 0.25 }, lo.z),
                 hi: Vec3::new(hi.x, top + 0.3, hi.z),
-                colour: layout.look.probe_colour(palette(Some(zone)).light),
+                colour: layout.look.probe_colour(palette(map, Some(zone)).light),
                 brightness: INDOOR_PROBE_BRIGHTNESS,
             }
         })
@@ -1448,8 +1469,8 @@ pub(crate) fn probes(map: MapId) -> Vec<ProbeSpec> {
 }
 
 /// The horizontal vector, 1 m long, from a sodium post out to its lamp at `at` in `zone`: away from the Zone's middle.
-fn sodium_arm(zone: ZoneId, at: Vec3) -> Vec3 {
-    let (lo, hi) = zone.volume();
+fn sodium_arm(map: MapId, zone: ZoneId, at: Vec3) -> Vec3 {
+    let (lo, hi) = map.layout().volume(zone);
     let away = Vec3::new(at.x - (lo.x + hi.x) / 2.0, 0.0, at.z - (lo.z + hi.z) / 2.0);
     away.try_normalize().unwrap_or(Vec3::X)
 }
@@ -1471,7 +1492,7 @@ pub fn spawn_map(
     b.outside_wall = layout.outside.map(|outside| outside.wall);
 
     // Floors: one per Zone, round any sunken floor in it.
-    for &zone in layout.zones {
+    for zone in layout.zone_ids() {
         let holes: Vec<Sunken> = layout.sunken.iter().copied().filter(|sunken| sunken.zone == zone).collect();
         b.floor(zone, &holes);
     }
@@ -1513,7 +1534,7 @@ pub fn spawn_map(
     // Ceilings over the indoor Zones.
     // (A Map with Darkness builds its own, solid ones.)
     if layout.roofed && !layout.darkness {
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
+        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
             b.ceiling(zone, layout.sunken);
         }
     }
@@ -1565,14 +1586,14 @@ pub fn spawn_map(
     // Spawn Points: one outside each window, the Yard's Risers, the Hellhound and Special Spawn
     // Points, and under each Vent, with the Vent itself: a dark duct opening up near the top of the room.
     for barrier in map.barriers() {
-        let zone = &WINDOWS[barrier.0 as usize].0;
+        let zone = &layout.windows[usize::from(barrier.0)].0;
         commands.spawn((
             InRun,
             SpawnPoint {
                 zone: *zone,
                 kind: SpawnKind::Window(barrier),
             },
-            Transform::from_translation(window_spawn(barrier)),
+            Transform::from_translation(window_spawn(*map, barrier)),
         ));
     }
     for &(zone, at) in layout.risers {
@@ -1669,7 +1690,7 @@ pub fn spawn_map(
         let arm_mesh = meshes.add(Cuboid::new(0.08, 0.08, 1.0));
         for &(zone, at) in layout.lamps {
             let out_of_doors = !layout.indoor(zone);
-            let colour = palette(Some(zone)).light;
+            let colour = palette(*map, Some(zone)).light;
             let style = layout.lamp_style_in(zone);
             let tube = style == LampStyle::Tube;
             // The Archive's cellar bulbs wear a wire cage and run at half until the Power.
@@ -1697,15 +1718,15 @@ pub fn spawn_map(
                 // A fluorescent tube: a housing in the Zone's trim paint against the ceiling, and
                 // the glowing tube under it. The spot hangs beneath both. The lamp follows its
                 // `LampFlicker`, and the tube's glow follows the lamp.
-                let housing = housings.entry(zone).or_insert_with(|| materials.add(palette(Some(zone)).trim)).clone();
+                let housing = housings.entry(zone).or_insert_with(|| materials.add(palette(*map, Some(zone)).trim)).clone();
                 let full = LinearRgba::from(colour) * 12.0;
                 commands
-                    .spawn((light, if sodium_map { LampFlicker::steady(zone, at, Some((glow.clone(), full))) } else { LampFlicker::new(zone, at, Some((glow.clone(), full))) }))
+                    .spawn((light, if sodium_map { LampFlicker::steady(*map, zone, at, Some((glow.clone(), full))) } else { LampFlicker::new(*map, zone, at, Some((glow.clone(), full))) }))
                     .with_child((Mesh3d(tube_housing.clone()), MeshMaterial3d(housing), Transform::from_xyz(0.0, 0.1, 0.0), NotShadowCaster))
                     .with_child((Mesh3d(tube_glass.clone()), MeshMaterial3d(glow), Transform::from_xyz(0.0, 0.05, 0.0), NotShadowCaster));
             } else if style == LampStyle::Sodium {
                 // A cobra head: a dark housing over the glowing lens, on an arm 1 m out from the post (built below), pointing away from the Zone's middle.
-                let away = sodium_arm(zone, at);
+                let away = sodium_arm(*map, zone, at);
                 commands
                     .spawn(light)
                     .with_child((Mesh3d(cobra_head.clone()), MeshMaterial3d(post_mat.clone()), Transform::from_xyz(0.0, 0.1, 0.0), NotShadowCaster))
@@ -1718,17 +1739,17 @@ pub fn spawn_map(
                     Transform::from_translation(Vec3::new(at.x - away.x / 2.0, at.y + 0.05, at.z - away.z / 2.0)).looking_to(away, Vec3::Y),
                     NotShadowCaster,
                 ));
-                let height = at.y - zone.floor();
+                let height = at.y - layout.floor(zone);
                 commands.spawn((
                     InRun,
                     Mesh3d(post_mesh.clone()),
                     MeshMaterial3d(post_mat.clone()),
-                    Transform::from_translation(Vec3::new(post.x, zone.floor() + height / 2.0, post.z)).with_scale(Vec3::new(1.5, height, 1.5)),
+                    Transform::from_translation(Vec3::new(post.x, layout.floor(zone) + height / 2.0, post.z)).with_scale(Vec3::new(1.5, height, 1.5)),
                     NotShadowCaster,
                 ));
             } else if style == LampStyle::Pendant {
                 // A brass rod from the ceiling to an opal-glass globe, which is the lamp's own glow.
-                let drop = pendant_drop(zone);
+                let drop = pendant_drop(*map, zone);
                 commands.spawn(light);
                 commands.spawn((InRun, Mesh3d(globe.clone()), MeshMaterial3d(glow), Transform::from_translation(at), NotShadowCaster));
                 commands.spawn((
@@ -1743,7 +1764,7 @@ pub fn spawn_map(
                 let mut lamp = commands.spawn(light);
                 // The Archive's cellar bulbs keep their bursts; the Refinery's caged bulbs are steady (no idle flicker anywhere on that Map).
                 if !sodium_map {
-                    lamp.insert(LampFlicker::cellar(zone, at, Some((glow.clone(), full))));
+                    lamp.insert(LampFlicker::cellar(*map, zone, at, Some((glow.clone(), full))));
                 }
                 lamp.with_child((Mesh3d(bulb.clone()), MeshMaterial3d(glow), NotShadowCaster));
                 // Four thin boxes round the bulb.
@@ -1760,12 +1781,12 @@ pub fn spawn_map(
                 commands.spawn(light).with_child((Mesh3d(bulb.clone()), MeshMaterial3d(glow), NotShadowCaster));
             }
             if out_of_doors && !layout.darkness && style != LampStyle::Sodium {
-                let height = at.y - zone.floor() - 0.15;
+                let height = at.y - layout.floor(zone) - 0.15;
                 commands.spawn((
                     InRun,
                     Mesh3d(post_mesh.clone()),
                     MeshMaterial3d(post_mat.clone()),
-                    Transform::from_translation(Vec3::new(at.x, zone.floor() + height / 2.0, at.z)).with_scale(Vec3::new(1.0, height, 1.0)),
+                    Transform::from_translation(Vec3::new(at.x, layout.floor(zone) + height / 2.0, at.z)).with_scale(Vec3::new(1.0, height, 1.0)),
                     NotShadowCaster,
                 ));
             }
@@ -1794,7 +1815,7 @@ pub fn spawn_map(
                 InRun,
                 Lamp::in_zone(zone),
                 PointLight {
-                    color: palette(Some(zone)).light,
+                    color: palette(*map, Some(zone)).light,
                     intensity: LAMP_INTENSITY * look.lamps,
                     range: 25.0,
                     ..default()
@@ -1829,9 +1850,14 @@ pub(crate) mod tests {
         Vec3::new(a.red - b.red, a.green - b.green, a.blue - b.blue).length()
     }
 
-    /// Whether `at` is inside `zone`'s volume.
-    fn inside(zone: ZoneId, at: Vec3) -> bool {
-        let (lo, hi) = zone.volume();
+    /// Every Zone of every Map, with the Map it's on.
+    fn all_zones() -> impl Iterator<Item = (MapId, ZoneId)> {
+        MapId::ALL.into_iter().flat_map(|map| map.layout().zone_ids().map(move |zone| (map, zone)))
+    }
+
+    /// Whether `at` is inside `zone`'s volume on `map`.
+    fn inside(map: MapId, zone: ZoneId, at: Vec3) -> bool {
+        let (lo, hi) = map.layout().volume(zone);
         at.cmpge(lo).all() && at.cmple(hi).all()
     }
 
@@ -1839,13 +1865,13 @@ pub(crate) mod tests {
     fn a_zones_set_names_its_prop_variants_and_nth_picks_between_them() {
         use textures::Material::*;
         // The Workshop's tables are steel; elsewhere in the house they are planks.
-        assert_eq!(prop_variant(ZoneId::Workshop, PropKind::Table, 0, Vec3::ONE).unwrap().material, RustyMetal02);
-        assert_eq!(prop_variant(ZoneId::StartRoom, PropKind::Table, 0, Vec3::ONE).unwrap().material, WeatheredPlanks);
+        assert_eq!(prop_variant(MapId::Greybox, zones::greybox::WORKSHOP, PropKind::Table, 0, Vec3::ONE).unwrap().material, RustyMetal02);
+        assert_eq!(prop_variant(MapId::Greybox, zones::greybox::START_ROOM, PropKind::Table, 0, Vec3::ONE).unwrap().material, WeatheredPlanks);
         // A Pillar wears its Zone's wall.
-        assert_eq!(prop_variant(ZoneId::Passage, PropKind::Pillar, 3, Vec3::ONE).unwrap().material, BrickWall001);
+        assert_eq!(prop_variant(MapId::Greybox, zones::greybox::PASSAGE, PropKind::Pillar, 3, Vec3::ONE).unwrap().material, BrickWall001);
         // Every kind but none still in paint has a look in every Zone, and nth wraps round.
         for kind in [PropKind::Crate, PropKind::Sandbags, PropKind::Headstone, PropKind::Table, PropKind::Bench, PropKind::Counter, PropKind::Altar, PropKind::Pillar, PropKind::Shelf, PropKind::Rubble, PropKind::Barrel, PropKind::Machine, PropKind::Tree, PropKind::Bed, PropKind::Trolley, PropKind::Locker, PropKind::Tub, PropKind::Sign, PropKind::Stack, PropKind::Pipe, PropKind::Vehicle] {
-            assert!(prop_variant(ZoneId::StartRoom, kind, 7, Vec3::ONE).is_some(), "{kind:?}");
+            assert!(prop_variant(MapId::Greybox, zones::greybox::START_ROOM, kind, 7, Vec3::ONE).is_some(), "{kind:?}");
         }
         // With two variants named, nth alternates.
         const TWO: &[PropVariant] = &[boxed(WeatheredPlanks), boxed(RustyMetal02)];
@@ -1859,12 +1885,12 @@ pub(crate) mod tests {
     #[test]
     fn every_named_prop_model_fits_a_prop_of_its_kind_in_its_zone() {
         let mut checked = 0;
-        for zone in ZoneId::ALL {
-            let Some(set) = materials(Some(zone)) else { continue };
+        for (map, zone) in all_zones() {
+            let Some(set) = materials(map, Some(zone)) else { continue };
             for (kind, variants) in set.props {
                 for (path, unit) in variants.iter().filter_map(|variant| variant.model) {
                     assert!((path.starts_with("models/") && path.ends_with("/model.gltf")) || (path.starts_with("props/") && path.ends_with(".gltf")), "{path}");
-                    let mut props = MapId::ALL.iter().flat_map(|map| map.layout().props.iter()).filter(|prop| prop.zone == zone && prop.kind == *kind);
+                    let mut props = map.layout().props.iter().filter(|prop| prop.zone == zone && prop.kind == *kind);
                     let covered = |prop: &Prop| if *kind == PropKind::Counter { Vec3::new(prop.size.x, prop.size.y - 0.05, prop.size.z) } else { prop.size };
                     assert!(props.any(|prop| fitting::fit(unit, covered(prop)).is_some()), "{path} fits no {kind:?} in {zone:?}");
                     checked += 1;
@@ -1884,8 +1910,8 @@ pub(crate) mod tests {
     #[test]
     fn every_poly_haven_prop_model_belongs_to_a_zone() {
         let mut named = Vec::new();
-        for zone in ZoneId::ALL {
-            if let Some(set) = materials(Some(zone)) {
+        for (map, zone) in all_zones() {
+            if let Some(set) = materials(map, Some(zone)) {
                 for (_, variants) in set.props {
                     named.extend(variants.iter().filter_map(|variant| variant.model.map(|(path, _)| path)));
                 }
@@ -1905,31 +1931,30 @@ pub(crate) mod tests {
         // whichever `nth` asks.
         let size = Vec3::new(1.0, 2.3, 0.65);
         for nth in 0..4 {
-            assert_eq!(prop_variant(ZoneId::WestHall, PropKind::Shelf, nth, size).unwrap(), CABINET, "{nth}");
+            assert_eq!(prop_variant(MapId::Greybox, zones::greybox::WEST_HALL, PropKind::Shelf, nth, size).unwrap(), CABINET, "{nth}");
         }
         // Nothing fits a tiny Shelf, so `nth` picks as before and the box stays.
-        assert_eq!(prop_variant(ZoneId::WestHall, PropKind::Shelf, 1, Vec3::splat(0.3)).unwrap(), CABINET);
+        assert_eq!(prop_variant(MapId::Greybox, zones::greybox::WEST_HALL, PropKind::Shelf, 1, Vec3::splat(0.3)).unwrap(), CABINET);
     }
 
     /// The Sanatorium's 68 Props (#505 §7's table): so many in each Zone, and every one either fits a variant
     /// its Zone's set names, scaled within 15% on every axis, or has none and stays a textured box.
     #[test]
     fn the_sanatorium_has_68_props_each_fitting_a_variant_within_15_percent_or_staying_a_textured_box() {
-        use ZoneId::*;
         let layout = MapId::Sanatorium.layout();
         assert_eq!(layout.props.len(), 68);
         let table = [
-            (Forecourt, 6), (EntranceHall, 4), (WestCorridor, 3), (EastCorridor, 3), (GardenCourt, 7), (Refectory, 5), (BoilerHouse, 6), (Mortuary, 4), (LongWard, 7),
-            (DayRoom, 3), (BathHall, 4), (TreatmentRoom, 2), (IsolationWard, 4), (ChildrensWard, 4), (UpperLanding, 2), (OperatingTheatre, 1), (SunRoof, 3),
+            (zones::sanatorium::FORECOURT, 6), (zones::sanatorium::ENTRANCE_HALL, 4), (zones::sanatorium::WEST_CORRIDOR, 3), (zones::sanatorium::EAST_CORRIDOR, 3), (zones::sanatorium::GARDEN_COURT, 7), (zones::sanatorium::REFECTORY, 5), (zones::sanatorium::BOILER_HOUSE, 6), (zones::sanatorium::MORTUARY, 4), (zones::sanatorium::LONG_WARD, 7),
+            (zones::sanatorium::DAY_ROOM, 3), (zones::sanatorium::BATH_HALL, 4), (zones::sanatorium::TREATMENT_ROOM, 2), (zones::sanatorium::ISOLATION_WARD, 4), (zones::sanatorium::CHILDRENS_WARD, 4), (zones::sanatorium::UPPER_LANDING, 2), (zones::sanatorium::OPERATING_THEATRE, 1), (zones::sanatorium::SUN_ROOF, 3),
         ];
         for (zone, count) in table {
-            assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone).count(), count, "{}", zone.name());
+            assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone).count(), count, "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
         }
         let (mut fitted, mut boxes) = (0, 0);
         for (nth, prop) in layout.props.iter().enumerate() {
             let covered = if prop.kind == PropKind::Counter { Vec3::new(prop.size.x, prop.size.y - 0.05, prop.size.z) } else { prop.size };
-            let variant = prop_variant(prop.zone, prop.kind, nth, covered).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
-            let named = materials(Some(prop.zone)).unwrap().props.iter().find(|(kind, _)| *kind == prop.kind).is_some_and(|(_, variants)| variants.iter().any(|v| v.model.is_some()));
+            let variant = prop_variant(crate::maps::map::MapId::Sanatorium, prop.zone, prop.kind, nth, covered).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
+            let named = materials(crate::maps::map::MapId::Sanatorium, Some(prop.zone)).unwrap().props.iter().find(|(kind, _)| *kind == prop.kind).is_some_and(|(_, variants)| variants.iter().any(|v| v.model.is_some()));
             match variant.model.and_then(|(_, unit)| fitting::fit(unit, covered)) {
                 Some(fit) => {
                     assert!(fit.scale.to_array().into_iter().all(|s| (1.0 - fitting::MAX_STRETCH..=1.0 + fitting::MAX_STRETCH).contains(&s)), "{:?} at {}: {fit:?}", prop.kind, prop.at);
@@ -1937,7 +1962,7 @@ pub(crate) mod tests {
                 }
                 None => {
                     // A Prop with no model to fit stays its textured box: only the ones its set gave no model, on purpose.
-                    assert!(!named, "the {:?} at {} in the {} names a model that doesn't fit it", prop.kind, prop.at, prop.zone.name());
+                    assert!(!named, "the {:?} at {} in the {} names a model that doesn't fit it", prop.kind, prop.at, crate::maps::map::MapId::Sanatorium.layout().zone_name(prop.zone));
                     boxes += 1;
                 }
             }
@@ -1953,26 +1978,26 @@ pub(crate) mod tests {
         let wearing = |zone: ZoneId, kind: PropKind| -> Vec<&'static str> {
             layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == kind).map(|(nth, prop)| {
                 let covered = if prop.kind == PropKind::Counter { Vec3::new(prop.size.x, prop.size.y - 0.05, prop.size.z) } else { prop.size };
-                prop_variant(zone, kind, nth, covered).unwrap().model.map_or("box", |(path, _)| path)
+                prop_variant(crate::maps::map::MapId::Sanatorium, zone, kind, nth, covered).unwrap().model.map_or("box", |(path, _)| path)
             }).collect()
         };
-        assert_eq!(wearing(ZoneId::LongWard, PropKind::Bed), ["models/old_bed_frame/model.gltf"; 6]);
-        assert_eq!(wearing(ZoneId::ChildrensWard, PropKind::Bed), ["props/cot/cot.gltf"; 3]);
-        assert_eq!(wearing(ZoneId::BathHall, PropKind::Tub), ["props/bath_tub/bath_tub.gltf"; 4]);
-        assert_eq!(wearing(ZoneId::Mortuary, PropKind::Bed), ["props/mortuary_slab/mortuary_slab.gltf"; 3]);
-        assert_eq!(wearing(ZoneId::Mortuary, PropKind::Locker), ["models/drawer_cabinet/model.gltf"]);
-        assert_eq!(wearing(ZoneId::Forecourt, PropKind::Machine), ["props/ambulance/ambulance.gltf"]);
-        assert_eq!(wearing(ZoneId::ChildrensWard, PropKind::Bench), ["props/rocking_horse/rocking_horse.gltf"]);
-        assert_eq!(wearing(ZoneId::TreatmentRoom, PropKind::Bed), ["props/gurney/gurney.gltf"]);
-        assert_eq!(wearing(ZoneId::BoilerHouse, PropKind::Trolley), ["models/tool_cart/model.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::LONG_WARD, PropKind::Bed), ["models/old_bed_frame/model.gltf"; 6]);
+        assert_eq!(wearing(zones::sanatorium::CHILDRENS_WARD, PropKind::Bed), ["props/cot/cot.gltf"; 3]);
+        assert_eq!(wearing(zones::sanatorium::BATH_HALL, PropKind::Tub), ["props/bath_tub/bath_tub.gltf"; 4]);
+        assert_eq!(wearing(zones::sanatorium::MORTUARY, PropKind::Bed), ["props/mortuary_slab/mortuary_slab.gltf"; 3]);
+        assert_eq!(wearing(zones::sanatorium::MORTUARY, PropKind::Locker), ["models/drawer_cabinet/model.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::FORECOURT, PropKind::Machine), ["props/ambulance/ambulance.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::CHILDRENS_WARD, PropKind::Bench), ["props/rocking_horse/rocking_horse.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::TREATMENT_ROOM, PropKind::Bed), ["props/gurney/gurney.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::BOILER_HOUSE, PropKind::Trolley), ["models/tool_cart/model.gltf"]);
         // The drawer bank is three cabinets laid along its long axis.
         let bank = layout.props.iter().find(|prop| prop.kind == PropKind::Locker).unwrap();
         assert_eq!(fitting::fit(Vec3::new(1.076, 1.8, 0.5), bank.size).unwrap().copies, 3);
         // The corridors' wheelchair and dressing trolley each get the model that fits them.
-        for zone in [ZoneId::WestCorridor, ZoneId::EastCorridor] {
+        for zone in [zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::EAST_CORRIDOR] {
             let mut seen = wearing(zone, PropKind::Trolley);
             seen.sort_unstable();
-            assert_eq!(seen, ["models/wheelchair_01/model.gltf", "props/dressing_trolley/dressing_trolley.gltf"], "{}", zone.name());
+            assert_eq!(seen, ["models/wheelchair_01/model.gltf", "props/dressing_trolley/dressing_trolley.gltf"], "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
             assert_eq!(wearing(zone, PropKind::Sign), ["models/WetFloorSign_01/model.gltf"]);
         }
     }
@@ -1983,31 +2008,30 @@ pub(crate) mod tests {
     #[test]
     fn the_archives_reading_level_props_each_fit_a_variant_within_15_percent_or_stay_a_textured_box() {
         use PropKind::*;
-        use ZoneId::*;
         let layout = MapId::Archive.layout();
         let table: [(ZoneId, &[(PropKind, usize)]); 4] = [
-            (CatalogueHall, &[(Catalogue, 2), (Shelf, 1), (Trolley, 2), (Pillar, 1)]),
-            (ReadingRoom, &[(Table, 7), (Shelf, 1), (Pillar, 2), (Case, 2), (Ladder, 2)]),
-            (MapRoom, &[(Counter, 4), (Globe, 1), (Table, 1), (Shelf, 3)]),
-            (LectureTheatre, &[(Bench, 1), (Table, 2), (Sign, 1)]),
+            (zones::archive::CATALOGUE_HALL, &[(Catalogue, 2), (Shelf, 1), (Trolley, 2), (Pillar, 1)]),
+            (zones::archive::READING_ROOM, &[(Table, 7), (Shelf, 1), (Pillar, 2), (Case, 2), (Ladder, 2)]),
+            (zones::archive::MAP_ROOM, &[(Counter, 4), (Globe, 1), (Table, 1), (Shelf, 3)]),
+            (zones::archive::LECTURE_THEATRE, &[(Bench, 1), (Table, 2), (Sign, 1)]),
         ];
         for (zone, kinds) in table {
             for &(kind, count) in kinds {
-                assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone && prop.kind == kind).count(), count, "{kind:?} in the {}", zone.name());
+                assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone && prop.kind == kind).count(), count, "{kind:?} in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             }
-            assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone).count(), kinds.iter().map(|(_, n)| n).sum::<usize>(), "the {}'s Props", zone.name());
+            assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone).count(), kinds.iter().map(|(_, n)| n).sum::<usize>(), "the {}'s Props", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
         let (mut fitted, mut boxes) = (0, 0);
         for (nth, prop) in layout.props.iter().enumerate().filter(|(_, prop)| table.iter().any(|(zone, _)| *zone == prop.zone)) {
             let covered = if prop.kind == PropKind::Counter { Vec3::new(prop.size.x, prop.size.y - 0.05, prop.size.z) } else { prop.size };
-            let variant = prop_variant(prop.zone, prop.kind, nth, covered).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
+            let variant = prop_variant(crate::maps::map::MapId::Archive, prop.zone, prop.kind, nth, covered).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
             match variant.model.and_then(|(_, unit)| fitting::fit(unit, covered)) {
                 Some(fit) => {
                     assert!(fit.scale.to_array().into_iter().all(|s| (1.0 - fitting::MAX_STRETCH..=1.0 + fitting::MAX_STRETCH).contains(&s)), "{:?} at {}: {fit:?}", prop.kind, prop.at);
                     fitted += 1;
                 }
                 None => {
-                    assert!(prop.kind == PropKind::Pillar, "the {:?} at {} in the {} stays a box, and it is no plinth", prop.kind, prop.at, prop.zone.name());
+                    assert!(prop.kind == PropKind::Pillar, "the {:?} at {} in the {} stays a box, and it is no plinth", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
                     boxes += 1;
                 }
             }
@@ -2019,37 +2043,36 @@ pub(crate) mod tests {
     /// the rest.
     #[test]
     fn the_archives_reading_level_props_wear_the_variants_the_look_decision_names() {
-        use ZoneId::*;
         let layout = MapId::Archive.layout();
         let wearing = |zone: ZoneId, kind: PropKind| -> Vec<&'static str> {
             layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == kind).map(|(nth, prop)| {
                 let covered = if prop.kind == PropKind::Counter { Vec3::new(prop.size.x, prop.size.y - 0.05, prop.size.z) } else { prop.size };
-                prop_variant(zone, kind, nth, covered).unwrap().model.map_or("box", |(path, _)| path)
+                prop_variant(crate::maps::map::MapId::Archive, zone, kind, nth, covered).unwrap().model.map_or("box", |(path, _)| path)
             }).collect()
         };
-        assert_eq!(wearing(CatalogueHall, PropKind::Catalogue), ["props/card_catalogue/card_catalogue.gltf"; 2]);
-        assert_eq!(wearing(CatalogueHall, PropKind::Shelf), ["models/vintage_grandfather_clock_01/model.gltf"]);
-        assert_eq!(wearing(CatalogueHall, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
-        let mut tables = wearing(ReadingRoom, PropKind::Table);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Catalogue), ["props/card_catalogue/card_catalogue.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Shelf), ["models/vintage_grandfather_clock_01/model.gltf"]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
+        let mut tables = wearing(zones::archive::READING_ROOM, PropKind::Table);
         tables.sort_unstable();
         assert_eq!(tables, ["models/dining_table/model.gltf"; 6].into_iter().chain(["props/issue_desk/issue_desk.gltf"]).collect::<Vec<_>>());
-        assert_eq!(wearing(ReadingRoom, PropKind::Case), ["props/display_case/display_case.gltf"; 2]);
-        assert_eq!(wearing(ReadingRoom, PropKind::Ladder), ["models/wooden_ladder/model.gltf"; 2]);
-        assert_eq!(wearing(MapRoom, PropKind::Counter), ["models/vintage_wooden_drawer_01/model.gltf"; 4]);
-        assert_eq!(wearing(MapRoom, PropKind::Globe), ["props/globe/globe.gltf"]);
-        assert_eq!(wearing(MapRoom, PropKind::Table), ["props/lectern/lectern.gltf"]);
-        let mut shelves = wearing(MapRoom, PropKind::Shelf);
+        assert_eq!(wearing(zones::archive::READING_ROOM, PropKind::Case), ["props/display_case/display_case.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::READING_ROOM, PropKind::Ladder), ["models/wooden_ladder/model.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Counter), ["models/vintage_wooden_drawer_01/model.gltf"; 4]);
+        assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Globe), ["props/globe/globe.gltf"]);
+        assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Table), ["props/lectern/lectern.gltf"]);
+        let mut shelves = wearing(zones::archive::MAP_ROOM, PropKind::Shelf);
         shelves.sort_unstable();
         assert_eq!(shelves, ["models/GothicCabinet_01/model.gltf", "models/wooden_bookshelf_worn/model.gltf", "models/wooden_bookshelf_worn/model.gltf"]);
-        assert_eq!(wearing(LectureTheatre, PropKind::Bench), ["props/theatre_bench/theatre_bench.gltf"]);
-        let mut theatre_tables = wearing(LectureTheatre, PropKind::Table);
+        assert_eq!(wearing(zones::archive::LECTURE_THEATRE, PropKind::Bench), ["props/theatre_bench/theatre_bench.gltf"]);
+        let mut theatre_tables = wearing(zones::archive::LECTURE_THEATRE, PropKind::Table);
         theatre_tables.sort_unstable();
         assert_eq!(theatre_tables, ["props/lectern/lectern.gltf", "props/projector/projector.gltf"]);
-        assert_eq!(wearing(LectureTheatre, PropKind::Sign), ["models/standing_chalkboard_01/model.gltf"]);
+        assert_eq!(wearing(zones::archive::LECTURE_THEATRE, PropKind::Sign), ["models/standing_chalkboard_01/model.gltf"]);
         // Two copies of the dining table make a 4.5 m reading table; four card drawers' runs make a bank.
         let bank = layout.props.iter().find(|prop| prop.kind == PropKind::Catalogue).unwrap();
         assert_eq!(fitting::fit(CARD_CATALOGUE.model.unwrap().1, bank.size).unwrap().copies, 4);
-        let reading = layout.props.iter().find(|prop| prop.zone == ZoneId::ReadingRoom && prop.kind == PropKind::Table && prop.size.x < 5.0).unwrap();
+        let reading = layout.props.iter().find(|prop| prop.zone == zones::archive::READING_ROOM && prop.kind == PropKind::Table && prop.size.x < 5.0).unwrap();
         assert_eq!(fitting::fit(DINING_TABLE.model.unwrap().1, reading.size).unwrap().copies, 2);
     }
 
@@ -2058,34 +2081,33 @@ pub(crate) mod tests {
     #[test]
     fn the_archives_stacks_and_cellar_props_each_fit_a_variant_within_15_percent() {
         use PropKind::*;
-        use ZoneId::*;
         let layout = MapId::Archive.layout();
         let ring: &[(PropKind, usize)] = &[(Ladder, 1), (Trolley, 1), (Crate, 1)];
         let table: [(ZoneId, &[(PropKind, usize)]); 10] = [
-            (OldStacks, ring),
-            (FolioStacks, ring),
-            (PeriodicalStacks, ring),
-            (NewStacks, ring),
-            (Bindery, &[(Machine, 3), (Bench, 2), (Shelf, 1)]),
-            (WellStair, &[(Crate, 1)]),
-            (FloodedCellar, &[(Crate, 3), (Barrel, 1)]),
-            (Undercroft, &[(Crate, 2)]),
-            (StrongRoom, &[(Safe, 4), (Case, 1), (Crate, 3)]),
-            (PumpRoom, &[(Machine, 2), (Barrel, 3), (Shelf, 1)]),
+            (zones::archive::OLD_STACKS, ring),
+            (zones::archive::FOLIO_STACKS, ring),
+            (zones::archive::PERIODICAL_STACKS, ring),
+            (zones::archive::NEW_STACKS, ring),
+            (zones::archive::BINDERY, &[(Machine, 3), (Bench, 2), (Shelf, 1)]),
+            (zones::archive::WELL_STAIR, &[(Crate, 1)]),
+            (zones::archive::FLOODED_CELLAR, &[(Crate, 3), (Barrel, 1)]),
+            (zones::archive::UNDERCROFT, &[(Crate, 2)]),
+            (zones::archive::STRONG_ROOM, &[(Safe, 4), (Case, 1), (Crate, 3)]),
+            (zones::archive::PUMP_ROOM, &[(Machine, 2), (Barrel, 3), (Shelf, 1)]),
         ];
         let mut fitted = 0;
         for (zone, kinds) in table {
             let mine = |kind: PropKind| layout.props.iter().filter(move |prop| prop.zone == zone && prop.kind == kind && !prop_is_loop_or_stack(prop)).count();
             for &(kind, count) in kinds {
-                assert_eq!(mine(kind), count, "{kind:?} in the {}", zone.name());
+                assert_eq!(mine(kind), count, "{kind:?} in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             }
             let (all, listed) = (layout.props.iter().filter(|prop| prop.zone == zone && !prop_is_loop_or_stack(prop)).count(), kinds.iter().map(|(_, n)| n).sum::<usize>());
-            assert_eq!(all, listed, "the {}'s Props", zone.name());
+            assert_eq!(all, listed, "the {}'s Props", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
         for (nth, prop) in layout.props.iter().enumerate().filter(|(_, prop)| table.iter().any(|(zone, _)| *zone == prop.zone) && !prop_is_loop_or_stack(prop)) {
-            let variant = prop_variant(prop.zone, prop.kind, nth, prop.size).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
+            let variant = prop_variant(crate::maps::map::MapId::Archive, prop.zone, prop.kind, nth, prop.size).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
             let Some(fit) = variant.model.and_then(|(_, unit)| fitting::fit(unit, prop.size)) else {
-                panic!("the {:?} at {} in the {} fits none of its Zone's variants and would stay a box", prop.kind, prop.at, prop.zone.name());
+                panic!("the {:?} at {} in the {} fits none of its Zone's variants and would stay a box", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             };
             assert!(fit.scale.to_array().into_iter().all(|s| (1.0 - fitting::MAX_STRETCH..=1.0 + fitting::MAX_STRETCH).contains(&s)), "{:?} at {}: {fit:?}", prop.kind, prop.at);
             fitted += 1;
@@ -2094,53 +2116,52 @@ pub(crate) mod tests {
         // The cellar's 8 piers are castle brick and the Undercroft's 9 columns medieval blocks, even though the Pillar's own look names none.
         let wall = |zone: ZoneId, material: textures::Material| {
             let piers: Vec<_> = layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == Pillar).collect();
-            assert!(piers.iter().all(|(nth, prop)| prop_variant(zone, Pillar, *nth, prop.size).unwrap().material == material), "{}", zone.name());
+            assert!(piers.iter().all(|(nth, prop)| prop_variant(crate::maps::map::MapId::Archive, zone, Pillar, *nth, prop.size).unwrap().material == material), "{}", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             piers.len()
         };
-        assert_eq!((wall(FloodedCellar, textures::Material::CastleBrick02Red), wall(Undercroft, textures::Material::MedievalBlocks05)), (8, 9));
+        assert_eq!((wall(zones::archive::FLOODED_CELLAR, textures::Material::CastleBrick02Red), wall(zones::archive::UNDERCROFT, textures::Material::MedievalBlocks05)), (8, 9));
     }
 
     /// The Archive's loop centres (the piers and columns) and fixed stacks, which have their own tests and looks.
     fn prop_is_loop_or_stack(prop: &Prop) -> bool {
-        prop.kind == PropKind::Stack || (prop.kind == PropKind::Pillar && matches!(prop.zone, ZoneId::FloodedCellar | ZoneId::Undercroft))
+        prop.kind == PropKind::Stack || (prop.kind == PropKind::Pillar && matches!(prop.zone, zones::archive::FLOODED_CELLAR | zones::archive::UNDERCROFT))
     }
 
     /// What the stacks level's and cellar's Props wear: the ring halls' ladders, trolleys and book piles, the Bindery's presses and guillotine, the
     /// deed boxes (a rack laid twice, a stack laid once), the safes and the pump engines.
     #[test]
     fn the_archives_stacks_and_cellar_props_wear_the_variants_the_look_decision_names() {
-        use ZoneId::*;
         let layout = MapId::Archive.layout();
         let wearing = |zone: ZoneId, kind: PropKind| -> Vec<&'static str> {
-            let mut out: Vec<_> = layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == kind).map(|(nth, prop)| prop_variant(zone, kind, nth, prop.size).unwrap().model.map_or("box", |(path, _)| path)).collect();
+            let mut out: Vec<_> = layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == kind).map(|(nth, prop)| prop_variant(crate::maps::map::MapId::Archive, zone, kind, nth, prop.size).unwrap().model.map_or("box", |(path, _)| path)).collect();
             out.sort_unstable();
             out
         };
-        for zone in [OldStacks, FolioStacks, PeriodicalStacks, NewStacks] {
+        for zone in [zones::archive::OLD_STACKS, zones::archive::FOLIO_STACKS, zones::archive::PERIODICAL_STACKS, zones::archive::NEW_STACKS] {
             assert_eq!(wearing(zone, PropKind::Ladder), ["models/wooden_ladder/model.gltf"]);
             assert_eq!(wearing(zone, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"]);
             assert_eq!(wearing(zone, PropKind::Crate), ["props/book_pile/book_pile.gltf"]);
         }
-        assert_eq!(wearing(CatalogueHall, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
-        assert_eq!(wearing(Bindery, PropKind::Machine), ["props/book_press/book_press.gltf"; 2].into_iter().chain(["props/guillotine/guillotine.gltf"]).collect::<Vec<_>>());
-        assert_eq!(wearing(Bindery, PropKind::Bench), ["models/wooden_table_02/model.gltf"; 2]);
-        assert_eq!(wearing(Bindery, PropKind::Shelf), ["models/worn_metal_rack/model.gltf"]);
-        assert_eq!(wearing(WellStair, PropKind::Crate), ["props/book_pile/book_pile.gltf"]);
-        assert_eq!(wearing(FloodedCellar, PropKind::Barrel), ["props/bucket/bucket.gltf"]);
-        assert_eq!(wearing(Undercroft, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 2]);
-        assert_eq!(wearing(StrongRoom, PropKind::Safe), ["props/safe/safe.gltf"; 4]);
-        assert_eq!(wearing(StrongRoom, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 3]);
-        assert_eq!(wearing(StrongRoom, PropKind::Case), ["props/display_case/display_case.gltf"]);
-        assert_eq!(wearing(PumpRoom, PropKind::Machine), ["props/pump_engine/pump_engine.gltf"; 2]);
-        assert_eq!(wearing(PumpRoom, PropKind::Barrel).len(), 3);
-        assert_eq!(wearing(PumpRoom, PropKind::Shelf), ["models/worn_metal_rack/model.gltf"]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::BINDERY, PropKind::Machine), ["props/book_press/book_press.gltf"; 2].into_iter().chain(["props/guillotine/guillotine.gltf"]).collect::<Vec<_>>());
+        assert_eq!(wearing(zones::archive::BINDERY, PropKind::Bench), ["models/wooden_table_02/model.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::BINDERY, PropKind::Shelf), ["models/worn_metal_rack/model.gltf"]);
+        assert_eq!(wearing(zones::archive::WELL_STAIR, PropKind::Crate), ["props/book_pile/book_pile.gltf"]);
+        assert_eq!(wearing(zones::archive::FLOODED_CELLAR, PropKind::Barrel), ["props/bucket/bucket.gltf"]);
+        assert_eq!(wearing(zones::archive::UNDERCROFT, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Safe), ["props/safe/safe.gltf"; 4]);
+        assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 3]);
+        assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Case), ["props/display_case/display_case.gltf"]);
+        assert_eq!(wearing(zones::archive::PUMP_ROOM, PropKind::Machine), ["props/pump_engine/pump_engine.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::PUMP_ROOM, PropKind::Barrel).len(), 3);
+        assert_eq!(wearing(zones::archive::PUMP_ROOM, PropKind::Shelf), ["models/worn_metal_rack/model.gltf"]);
         // The Undercroft's racks are the deed-box stack laid twice (2.02 m); the pump engines, the Pump Room's two, are exposed for the sound ticket.
-        let rack = layout.props.iter().find(|prop| prop.zone == Undercroft && prop.kind == PropKind::Crate).unwrap();
+        let rack = layout.props.iter().find(|prop| prop.zone == zones::archive::UNDERCROFT && prop.kind == PropKind::Crate).unwrap();
         assert_eq!(fitting::fit(DEED_BOXES.model.unwrap().1, rack.size).unwrap().copies, 2);
-        let engines: Vec<Vec3> = layout.pump_engines().collect();
+        let engines: Vec<Vec3> = MapId::Archive.pump_engines().collect();
         assert_eq!(engines.len(), 2);
-        assert!(engines.iter().all(|at| PumpRoom.volume().0.cmple(*at).all() && at.cmple(PumpRoom.volume().1).all()));
-        assert_eq!(MapId::Sanatorium.layout().pump_engines().count(), 0);
+        assert!(engines.iter().all(|at| crate::maps::map::MapId::Archive.layout().volume(zones::archive::PUMP_ROOM).0.cmple(*at).all() && at.cmple(crate::maps::map::MapId::Archive.layout().volume(zones::archive::PUMP_ROOM).1).all()));
+        assert_eq!(MapId::Sanatorium.pump_engines().count(), 0);
     }
 
     /// A Prop's `turn` swings its model's front (the unit's +z) half a turn, so a model against a north or east wall can face the room: a Prop long
@@ -2164,19 +2185,19 @@ pub(crate) mod tests {
     #[test]
     fn footsteps_follow_the_floor_family_of_the_zone_under_the_feet() {
         use crate::audio::cues::FloorFamily::*;
-        let underfoot = |zone: ZoneId| {
-            let (lo, hi) = zone.volume();
+        let underfoot = |map: MapId, zone: ZoneId| {
+            let (lo, hi) = map.layout().volume(zone);
             let centre = (lo + hi) / 2.0;
-            floor_family(zone.map(), Vec3::new(centre.x, zone.floor(), centre.z))
+            floor_family(map, Vec3::new(centre.x, map.layout().floor(zone), centre.z))
         };
-        assert_eq!(underfoot(ZoneId::StartRoom), Some(Wood));
-        assert_eq!(underfoot(ZoneId::WestHall), Some(Tile));
-        assert_eq!(underfoot(ZoneId::Passage), Some(Brick));
-        assert_eq!(underfoot(ZoneId::Workshop), Some(Concrete));
-        assert_eq!(underfoot(ZoneId::Yard), Some(Cobble));
-        assert_eq!(underfoot(ZoneId::GeneratorRoom), Some(Metal));
-        assert_eq!(underfoot(ZoneId::Market), Some(Cobble));
-        assert_eq!(underfoot(ZoneId::WestEnd), Some(Dirt));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::START_ROOM), Some(Wood));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::WEST_HALL), Some(Tile));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::PASSAGE), Some(Brick));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::WORKSHOP), Some(Concrete));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::YARD), Some(Cobble));
+        assert_eq!(underfoot(MapId::Greybox, zones::greybox::GENERATOR_ROOM), Some(Metal));
+        assert_eq!(underfoot(MapId::Village, zones::village::MARKET), Some(Cobble));
+        assert_eq!(underfoot(MapId::Village, zones::village::WEST_END), Some(Dirt));
         // Off the Map's Zones, the ground it calls its outside, if it has one.
         let away = Vec3::new(500.0, 0.0, 500.0);
         assert_eq!(floor_family(MapId::Greybox, away), MapId::Greybox.layout().outside.map(|outside| outside.floor.family()));
@@ -2185,8 +2206,8 @@ pub(crate) mod tests {
     #[test]
     fn every_zone_on_every_map_has_a_floor_family_underfoot() {
         for map in MapId::ALL {
-            for &zone in map.layout().zones {
-                assert!(materials(Some(zone)).is_some(), "{zone:?} has no material set");
+            for &zone in map.layout().ids() {
+                assert!(materials(map, Some(zone)).is_some(), "{zone:?} has no material set");
             }
         }
     }
@@ -2203,7 +2224,7 @@ pub(crate) mod tests {
                 let pool = default_variants(prop.kind);
                 let fitting = pool.iter().filter(|v| v.model.is_some_and(|(_, unit)| fitting::fit(unit, prop.size).is_some())).count();
                 for nth in 0..3 {
-                    let variant = prop_variant(prop.zone, prop.kind, nth, prop.size).unwrap();
+                    let variant = prop_variant(map, prop.zone, prop.kind, nth, prop.size).unwrap();
                     let (_, unit) = variant.model.expect("a kitbash");
                     if fitting > 0 {
                         assert!(fitting::fit(unit, prop.size).is_some(), "{map:?} {:?} {:?}", prop.kind, prop.size);
@@ -2221,7 +2242,7 @@ pub(crate) mod tests {
         assert!(crates >= 10, "{crates} crates are fitted");
         assert!(bags >= 3, "{bags} sandbag walls are fitted");
         // A Headstone's look is its stone box, with its scan's glTF named for when it is baked.
-        let stone = prop_variant(ZoneId::StartRoom, PropKind::Headstone, 0, Vec3::ONE).unwrap();
+        let stone = prop_variant(MapId::Greybox, zones::greybox::START_ROOM, PropKind::Headstone, 0, Vec3::ONE).unwrap();
         assert_eq!(stone.material, textures::Material::RockWall08);
     }
 
@@ -2252,10 +2273,9 @@ pub(crate) mod tests {
         // The Crates, Sandbags and Headstone, the Sanatorium's eight and the Archive's reading level's (named by their Zones' sets), and the
         // reading lamp, which dresses the reading tables.
         let kitbashes_of = |map: MapId| -> Vec<PropVariant> {
-            ZoneId::ALL
-                .into_iter()
-                .filter(|zone| zone.map() == map)
-                .filter_map(|zone| materials(Some(zone)))
+            map.layout()
+                .zone_ids()
+                .filter_map(|zone| materials(map, Some(zone)))
                 .flat_map(|set| set.props.iter().flat_map(|(_, variants)| variants.iter().copied()).collect::<Vec<_>>())
                 .filter(|variant| variant.model.is_some_and(|(path, _)| path.starts_with("props/")))
                 .collect()
@@ -2292,11 +2312,11 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             let layout = map.layout();
             for zone in layout.outdoor {
-                assert!(layout.zones.contains(zone), "{map:?}'s outdoor {zone:?} isn't one of its Zones");
+                assert!(layout.ids().contains(zone), "{map:?}'s outdoor {zone:?} isn't one of its Zones");
             }
-            assert!(layout.outdoor.len() < layout.zones.len(), "{map:?} has an indoor Zone");
+            assert!(layout.outdoor.len() < layout.ids().len(), "{map:?} has an indoor Zone");
         }
-        assert_eq!(MapId::Greybox.layout().outdoor, &[ZoneId::Yard, ZoneId::Balcony]);
+        assert_eq!(MapId::Greybox.layout().outdoor, &[zones::greybox::YARD, zones::greybox::BALCONY]);
         assert!(MapId::Greybox.layout().roofed);
     }
 
@@ -2304,8 +2324,8 @@ pub(crate) mod tests {
     fn every_point_of_every_village_zone_is_within_reach_of_a_lamp_in_its_zone() {
         // The streets, lanes and fields too: the Village is lit by gas lamps all over.
         let layout = MapId::Village.layout();
-        for &zone in layout.zones {
-            let (lo, hi) = zone.volume();
+        for &zone in layout.ids() {
+            let (lo, hi) = crate::maps::map::MapId::Village.layout().volume(zone);
             let (lo, hi) = (Vec2::new(lo.x + 1.0, lo.z + 1.0), Vec2::new(hi.x - 1.0, hi.z - 1.0));
             let lamps: Vec<Vec2> = layout.lamps.iter().filter(|(lamp, _)| *lamp == zone).map(|(_, at)| Vec2::new(at.x, at.z)).collect();
             assert!(!lamps.is_empty(), "{zone:?} has no lamps");
@@ -2325,8 +2345,8 @@ pub(crate) mod tests {
         for map in [MapId::Greybox, MapId::Quarry, MapId::Archive, MapId::Refinery] {
         let layout = map.layout();
         assert!(layout.roofed, "{map:?}");
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
-            let (lo, hi) = zone.volume();
+        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
+            let (lo, hi) = map.layout().volume(zone);
             // Clear of the walls, where a Player can't stand.
             let (lo, hi) = (Vec2::new(lo.x + 1.0, lo.z + 1.0), Vec2::new(hi.x - 1.0, hi.z - 1.0));
             let lamps: Vec<Vec2> = layout.lamps.iter().filter(|(lamp, _)| *lamp == zone).map(|(_, at)| Vec2::new(at.x, at.z)).collect();
@@ -2345,26 +2365,26 @@ pub(crate) mod tests {
 
     #[test]
     fn every_zone_has_a_palette_of_its_own() {
-        let zones: Vec<Option<ZoneId>> = ZoneId::ALL.into_iter().map(Some).chain([None]).collect();
+        let zones: Vec<(MapId, Option<ZoneId>)> = all_zones().map(|(map, zone)| (map, Some(zone))).chain([(MapId::Greybox, None)]).collect();
         for (i, &a) in zones.iter().enumerate() {
             for &b in &zones[i + 1..] {
-                let (pa, pb) = (palette(a), palette(b));
+                let (pa, pb) = (palette(a.0, a.1), palette(b.0, b.1));
                 let unlike = apart(pa.wall, pb.wall).max(apart(pa.floor, pb.floor));
                 assert!(unlike >= 0.12, "{a:?} and {b:?} look alike ({unlike:.2} apart)");
             }
             // The trim stands out against its own walls.
-            let own = palette(a);
+            let own = palette(a.0, a.1);
             assert!(apart(own.trim, own.wall) >= 0.2, "{a:?}'s trim is lost against its walls");
         }
     }
 
     #[test]
-    fn every_map_lists_its_own_zones_and_no_one_elses() {
+    fn every_map_numbers_its_zones_from_its_own_list() {
         for map in MapId::ALL {
             let layout = map.layout();
-            for zone in ZoneId::ALL {
-                assert_eq!(layout.zones.contains(&zone), zone.map() == map, "{} on the {}", zone.name(), map.name());
-            }
+            assert!(layout.zones.len() <= 255, "the {} has more Zones than a ZoneId can number", map.name());
+            let names: std::collections::HashSet<_> = layout.zones.iter().map(|zone| zone.name).collect();
+            assert_eq!(names.len(), layout.zones.len(), "two of the {}'s Zones share a name", map.name());
         }
     }
 
@@ -2393,9 +2413,12 @@ pub(crate) mod tests {
     /// 227, leaving 29).
     #[test]
     fn barrier_ids_fit_a_u8() {
-        assert!(WINDOWS.len() <= 256, "{} windows is more than a BarrierId's 256", WINDOWS.len());
-        // The Refinery's 29 take it to 227 of 256: 144 + 26 + 28 + 29.
-        assert_eq!(WINDOWS.len(), 227);
+        for map in MapId::ALL {
+            let windows = map.layout().windows.len();
+            assert!(windows <= BarrierId::COUNT, "the {}'s {windows} windows are more than a BarrierId can number", map.name());
+        }
+        // The nine Maps' 227.
+        assert_eq!(MapId::ALL.iter().map(|map| map.layout().windows.len()).sum::<usize>(), 227);
         assert_eq!(MapId::Refinery.barriers().count(), 29);
     }
 
@@ -2408,12 +2431,12 @@ pub(crate) mod tests {
             let mut spots: Vec<(String, Vec3)> = Vec::new();
             spots.extend(layout.nav_nodes.iter().map(|&(name, x, y, z)| (format!("path node {name}"), Vec3::new(x, y, z))));
             spots.extend(layout.seats.iter().map(|&at| ("a Seat".to_string(), at)));
-            spots.extend(layout.risers.iter().map(|&(zone, at)| (format!("a Riser in {}", zone.name()), at)));
-            spots.extend(layout.wading.iter().map(|&(zone, at)| (format!("a Wading Point in {}", zone.name()), at)));
-            spots.extend(layout.hellhound_spawns.iter().map(|&(zone, at)| (format!("a Hellhound Spawn Point in {}", zone.name()), at)));
-            spots.extend(layout.special_spawns.iter().map(|&(zone, at)| (format!("a Special Spawn Point in {}", zone.name()), at)));
-            spots.extend(layout.vents.iter().flat_map(|&(zone, at)| [(format!("a Vent in {}", zone.name()), at), (format!("a Vent's opening in {}", zone.name()), at + Vec3::Y * NOVA_VENT_HEIGHT)]));
-            spots.extend(map.barriers().flat_map(|barrier| [("a window".to_string(), window_centre(barrier)), ("a window's Spawn Point".to_string(), window_spawn(barrier))]));
+            spots.extend(layout.risers.iter().map(|&(zone, at)| (format!("a Riser in {}", map.layout().zone_name(zone)), at)));
+            spots.extend(layout.wading.iter().map(|&(zone, at)| (format!("a Wading Point in {}", map.layout().zone_name(zone)), at)));
+            spots.extend(layout.hellhound_spawns.iter().map(|&(zone, at)| (format!("a Hellhound Spawn Point in {}", map.layout().zone_name(zone)), at)));
+            spots.extend(layout.special_spawns.iter().map(|&(zone, at)| (format!("a Special Spawn Point in {}", map.layout().zone_name(zone)), at)));
+            spots.extend(layout.vents.iter().flat_map(|&(zone, at)| [(format!("a Vent in {}", map.layout().zone_name(zone)), at), (format!("a Vent's opening in {}", map.layout().zone_name(zone)), at + Vec3::Y * NOVA_VENT_HEIGHT)]));
+            spots.extend(map.barriers().flat_map(|barrier| [("a window".to_string(), window_centre(map, barrier)), ("a window's Spawn Point".to_string(), window_spawn(map, barrier))]));
             spots.extend(map.box_locations().map(|i| ("a Box Location".to_string(), BOX_LOCATIONS[i].1)));
             spots.extend(layout.jump_pads.iter().flat_map(|pad| [("a Jump Pad".to_string(), pad.at), ("a Jump Pad's landing".to_string(), pad.to)]));
             spots.extend(layout.ziplines.iter().flat_map(|line| [("a Zipline's top".to_string(), line.from), ("a Zipline's landing".to_string(), line.to)]));
@@ -2427,12 +2450,12 @@ pub(crate) mod tests {
     /// or the Zone's own.
     fn built_floor(layout: &Layout, zone: ZoneId, at: Vec2) -> f32 {
         if let Some(sunken) = layout.sunken.iter().find(|sunken| sunken.zone == zone && at.cmpgt(sunken.min).all() && at.cmplt(sunken.max).all()) {
-            return zone.floor() - sunken.depth;
+            return layout.floor(zone) - sunken.depth;
         }
         if let Some(raised) = layout.raised_floors.iter().find(|raised| raised.zone == zone && at.cmpgt(raised.min).all() && at.cmplt(raised.max).all()) {
             return raised.height;
         }
-        zone.floor()
+        layout.floor(zone)
     }
 
     /// Each pool's bed lies on the floor that's built there (a sunken floor, where the pool is
@@ -2442,12 +2465,12 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             let layout = map.layout();
             for pool in layout.water {
-                assert_eq!(pool.zone.map(), map, "a pool of {} on the {}", pool.zone.name(), map.name());
+                assert!(usize::from(pool.zone.0) < layout.zones.len(), "a pool in a Zone the {} hasn't", map.name());
                 for fx in [0.02, 0.25, 0.5, 0.75, 0.98] {
                     for fz in [0.02, 0.25, 0.5, 0.75, 0.98] {
                         let at = pool.min + (pool.max - pool.min) * Vec2::new(fx, fz);
                         let floor = built_floor(layout, pool.zone, at);
-                        assert!((floor - pool.bed).abs() < 1e-4, "{}'s pool at {at} has its bed at {} over a floor at {floor}", pool.zone.name(), pool.bed);
+                        assert!((floor - pool.bed).abs() < 1e-4, "{}'s pool at {at} has its bed at {} over a floor at {floor}", map.layout().zone_name(pool.zone), pool.bed);
                     }
                 }
                 for slope in layout.slopes.iter().filter(|slope| slope.zone == pool.zone) {
@@ -2456,7 +2479,7 @@ pub(crate) mod tests {
                     let (a, b) = (foot - side, foot + slope.up * slope.run + side);
                     let (lo, hi) = (a.min(b), a.max(b));
                     let apart = lo.x >= pool.max.x || hi.x <= pool.min.x || lo.y >= pool.max.y || hi.y <= pool.min.y;
-                    assert!(apart, "a flight in {} runs through a pool", pool.zone.name());
+                    assert!(apart, "a flight in {} runs through a pool", map.layout().zone_name(pool.zone));
                 }
             }
         }
@@ -2471,9 +2494,9 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             let layout = map.layout();
             for pool in layout.water.iter().filter(|pool| matches!(pool.level, Level::Still(_))) {
-                let (lo, hi) = pool.zone.volume();
+                let (lo, hi) = map.layout().volume(pool.zone);
                 let surface = pool.surface(layout.canals, TideLevel::Low);
-                assert!(surface <= pool.zone.floor(), "{}'s pool at {} stands {surface} over a floor at {}", pool.zone.name(), pool.min, pool.zone.floor());
+                assert!(surface <= map.layout().floor(pool.zone), "{}'s pool at {} stands {surface} over a floor at {}", map.layout().zone_name(pool.zone), pool.min, map.layout().floor(pool.zone));
                 let (mid, half) = ((pool.min + pool.max) / 2.0, (pool.max - pool.min) / 2.0);
                 for i in 0..=8 {
                     let t = i as f32 / 8.0 * 2.0 - 1.0;
@@ -2487,7 +2510,7 @@ pub(crate) mod tests {
                         let in_a_pool = layout.water.iter().any(|other| other.zone == pool.zone && out.cmpgt(other.min).all() && out.cmplt(other.max).all());
                         if inside_zone && !in_a_pool {
                             let floor = built_floor(layout, pool.zone, out);
-                            assert!(surface <= floor, "{}'s pool at {} stands {surface} over the floor at {floor} beside it, at {out}", pool.zone.name(), pool.min);
+                            assert!(surface <= floor, "{}'s pool at {} stands {surface} over the floor at {floor} beside it, at {out}", map.layout().zone_name(pool.zone), pool.min);
                         }
                     }
                 }
@@ -2520,8 +2543,8 @@ pub(crate) mod tests {
                 let at = perk.machine_spot(map).0;
                 let spot = Vec2::new(at.x, at.z);
                 // In its own Zone (a pool on another storey is nowhere near it).
-                for zone in layout.zones.iter().copied().filter(|&zone| crate::enemies::nav::zone_at(map, at + Vec3::Y * 0.1) == Some(zone)) {
-                    assert!(!in_a_pool(zone, spot - Vec2::splat(0.7), spot + Vec2::splat(0.7)), "{perk:?} stands in a pool in {} on the {}", zone.name(), map.name());
+                for zone in layout.ids().iter().copied().filter(|&zone| crate::enemies::nav::zone_at(map, at + Vec3::Y * 0.1) == Some(zone)) {
+                    assert!(!in_a_pool(zone, spot - Vec2::splat(0.7), spot + Vec2::splat(0.7)), "{perk:?} stands in a pool in {} on the {}", map.layout().zone_name(zone), map.name());
                 }
             }
             for i in map.box_locations() {
@@ -2544,7 +2567,7 @@ pub(crate) mod tests {
                 for b in &layout.water[i + 1..] {
                     let touch = a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y;
                     if touch && a.bed == b.bed {
-                        assert_eq!(a.surface(layout.canals, TideLevel::Low), b.surface(layout.canals, TideLevel::Low), "{} and {} touch", a.zone.name(), b.zone.name());
+                        assert_eq!(a.surface(layout.canals, TideLevel::Low), b.surface(layout.canals, TideLevel::Low), "{} and {} touch", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
                     }
                 }
             }
@@ -2556,13 +2579,13 @@ pub(crate) mod tests {
             match pool.kind(cove.canals, TideLevel::Low) {
                 Some(Wading::Shallow) => {
                     shallow += 1;
-                    assert!((depth - cove::FILM).abs() < 1e-4, "a pool in {} is {depth} m deep", pool.zone.name());
+                    assert!((depth - cove::FILM).abs() < 1e-4, "a pool in {} is {depth} m deep", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone));
                 }
                 Some(Wading::Deep) => {
                     sea += 1;
-                    assert!((depth - 3.0).abs() < 1e-4, "the sea in {} is {depth} m deep", pool.zone.name());
+                    assert!((depth - 3.0).abs() < 1e-4, "the sea in {} is {depth} m deep", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone));
                 }
-                None => panic!("a pool in {} has no depth", pool.zone.name()),
+                None => panic!("a pool in {} has no depth", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone)),
             }
         }
         assert!(sea > 0 && shallow > 0);
@@ -2604,7 +2627,7 @@ pub(crate) mod tests {
                 assert!(!deep(seat), "a Seat on the {} is in Deep Water", map.name());
             }
             for &(zone, at) in layout.wading.iter().chain(layout.risers).chain(layout.hellhound_spawns).chain(layout.special_spawns) {
-                assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water", zone.name(), map.name());
+                assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water", crate::maps::map::MapId::Polder.layout().zone_name(zone), map.name());
             }
         }
     }
@@ -2622,7 +2645,7 @@ pub(crate) mod tests {
             }
             let nodes: Vec<_> = layout.nav_nodes.iter().map(|&(name, x, y, z)| (name, Vec3::new(x, y, z))).collect();
             for &(zone, at) in layout.wading {
-                let what = format!("the Wading Point at {at} in {}", zone.name());
+                let what = format!("the Wading Point at {at} in {}", crate::maps::map::MapId::Cove.layout().zone_name(zone));
                 let Some(tide) = TideLevel::ALL.into_iter().find(|&level| water_at(layout, level, at) == Some(Wading::Shallow)) else {
                     panic!("{what} is never in Shallow Water");
                 };
@@ -2655,7 +2678,7 @@ pub(crate) mod tests {
                     }
                 }
                 for node in &own {
-                    assert!(reached.contains(node), "{what}: path node {node} of {} is not joined to {}", zone.name(), near.0);
+                    assert!(reached.contains(node), "{what}: path node {node} of {} is not joined to {}", crate::maps::map::MapId::Cove.layout().zone_name(zone), near.0);
                 }
             }
         }
@@ -2686,9 +2709,9 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             let (min, max) = map.layout().plan;
             assert!(((min.x + max.x) / 2.0).abs() <= 1.0, "the {}'s plan is centred on x = {}", map.name(), (min.x + max.x) / 2.0);
-            for zone in map.layout().zones {
-                let (lo, hi) = zone.volume();
-                assert!(lo.x >= min.x && lo.z >= min.y && hi.x <= max.x && hi.z <= max.y, "{} sticks out of the {}'s plan", zone.name(), map.name());
+            for &zone in map.layout().ids() {
+                let (lo, hi) = map.layout().volume(zone);
+                assert!(lo.x >= min.x && lo.z >= min.y && hi.x <= max.x && hi.z <= max.y, "{} sticks out of the {}'s plan", map.layout().zone_name(zone), map.name());
             }
         }
     }
@@ -2697,20 +2720,20 @@ pub(crate) mod tests {
     #[test]
     fn two_maps_zones_overlap_in_space_and_each_resolves_to_its_own() {
         let mut overlaps = 0;
-        for a in ZoneId::ALL {
-            for b in ZoneId::ALL.into_iter().filter(|b| b.map() != a.map()) {
-                let ((alo, ahi), (blo, bhi)) = (a.volume(), b.volume());
+        for (map, a) in all_zones() {
+            for (other, b) in all_zones().filter(|&(other, _)| other != map) {
+                let ((alo, ahi), (blo, bhi)) = (map.layout().volume(a), other.layout().volume(b));
                 if !(alo.cmplt(bhi).all() && blo.cmplt(ahi).all()) {
                     continue;
                 }
                 overlaps += 1;
                 let at = (alo.max(blo) + ahi.min(bhi)) / 2.0;
                 // (Unless the point is in one of the Zone's notches, where the Refinery's stair bays and catwalk gaps are no one's.)
-                if a.has(at) {
-                    assert_eq!(zone_at(a.map(), at).map(ZoneId::map), Some(a.map()));
+                if map.layout().has(a, at) {
+                    assert_eq!(zone_at(map, at), Some(a));
                 }
-                if b.has(at) {
-                    assert_eq!(zone_at(b.map(), at).map(ZoneId::map), Some(b.map()));
+                if other.layout().has(b, at) {
+                    assert_eq!(zone_at(other, at), Some(b));
                 }
             }
         }
@@ -2721,8 +2744,7 @@ pub(crate) mod tests {
     fn every_chalk_outline_sits_in_its_zone() {
         for map in MapId::ALL {
             for &(weapon, zone, at, _) in map.layout().wall_weapons {
-                assert!(inside(zone, at), "{weapon:?} is outside {}", zone.name());
-                assert_eq!(zone.map(), map);
+                assert!(inside(map, zone, at), "{weapon:?} is outside {}", map.layout().zone_name(zone));
                 assert!(wall_price(weapon).is_some(), "{weapon:?} is not a Wall Weapon");
             }
         }
@@ -2774,8 +2796,8 @@ pub(crate) mod tests {
 
         use crate::layers::GameLayer;
 
-        let spawn = window_spawn(barrier);
-        let (_, _, out) = WINDOWS[barrier.0 as usize];
+        let spawn = window_spawn(map, barrier);
+        let (_, _, out) = map.layout().windows[barrier.0 as usize];
         let inward = -Vec3::new(out.x, 0.0, out.y);
         let mut sim = Sim::on(map, 60.0, |_| {});
         sim.world_mut()
@@ -2811,10 +2833,10 @@ pub(crate) mod tests {
         }
         for i in map.box_locations() {
             let (zone, at, _) = BOX_LOCATIONS[i];
-            fixtures.push((format!("Box Location {i} ({})", zone.name()), at, 1.0));
+            fixtures.push((format!("Box Location {i} ({})", map.layout().zone_name(zone)), at, 1.0));
         }
         for barrier in map.barriers() {
-            let at = window_centre(barrier) + Vec3::Y * 1.1;
+            let at = window_centre(map, barrier) + Vec3::Y * 1.1;
             fixtures.push((format!("window {}", barrier.0), at, WINDOW_WIDTH / 2.0));
         }
         for perk in Perk::ALL {
@@ -2849,7 +2871,7 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             for (name, at, _) in fixtures(map) {
                 let zone = zone_at(map, at.with_y(at.y.min(at.y.floor() + 0.5)) + Vec3::Y * 0.1);
-                assert_eq!(zone.map(|zone| zone.map()), Some(map), "{name} on the {} stands at {at}", map.name());
+                assert!(zone.is_some(), "{name} on the {} stands at {at}", map.name());
             }
         }
     }
@@ -2859,7 +2881,6 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             for pad in map.layout().jump_pads {
                 assert_eq!(zone_at(map, pad.at + Vec3::Y * 0.1), Some(pad.zone), "the Jump Pad at {}", pad.at);
-                assert_eq!(pad.zone.map(), map);
                 assert!(pad.to.y >= pad.at.y + STOREY - 0.01, "the Jump Pad at {} doesn't throw a storey up", pad.at);
             }
         }
@@ -2995,7 +3016,8 @@ pub(crate) mod tests {
     /// Everything that takes up floor on `layout`: a name, its Zone, its footprint, its bottom and
     /// top, and what may stand within it all the same: things up on or over a Raised Floor, or
     /// down on a sunken one's floor.
-    fn footprints(layout: &'static Layout) -> Vec<Footprint> {
+    fn footprints(map: MapId) -> Vec<Footprint> {
+        let layout = map.layout();
         let mut all: Vec<Footprint> = Vec::new();
         for prop in layout.props {
             let name = format!("the {:?} at {}", prop.kind, prop.at);
@@ -3003,8 +3025,8 @@ pub(crate) mod tests {
         }
         for raised in layout.raised_floors {
             let top = raised.height;
-            let name = format!("the Raised Floor in {}", raised.zone.name());
-            all.push((name, raised.zone, (raised.min, raised.max), (raised.zone.floor(), top), Box::new(move |at: Vec3| at.y >= top - 0.05)));
+            let name = format!("the Raised Floor in {}", layout.zone_name(raised.zone));
+            all.push((name, raised.zone, (raised.min, raised.max), (layout.floor(raised.zone), top), Box::new(move |at: Vec3| at.y >= top - 0.05)));
         }
         for slope in layout.slopes {
             let end = Vec2::new(slope.foot.x, slope.foot.z) + slope.up * slope.run;
@@ -3014,17 +3036,17 @@ pub(crate) mod tests {
             all.push((name, slope.zone, (a.min(b) - across, a.max(b) + across), (slope.foot.y, slope.foot.y + slope.rise), Box::new(|_| false)));
         }
         for infill in layout.infills {
-            let name = format!("the Infill at {}..{} in {}", infill.min, infill.max, infill.zone.name());
-            all.push((name, infill.zone, (infill.min, infill.max), infill.span(), Box::new(|_| false)));
+            let name = format!("the Infill at {}..{} in {}", infill.min, infill.max, layout.zone_name(infill.zone));
+            all.push((name, infill.zone, (infill.min, infill.max), infill.span(map), Box::new(|_| false)));
         }
         for sunken in layout.sunken {
             // A sea bed lies beyond its Zone, under the sea, not in the way of anything in it.
-            if sunken.max.y <= sunken.zone.volume().0.z || sunken.min.y >= sunken.zone.volume().1.z {
+            if sunken.max.y <= layout.volume(sunken.zone).0.z || sunken.min.y >= layout.volume(sunken.zone).1.z {
                 continue;
             }
-            let floor = sunken.zone.floor() - sunken.depth;
-            let name = format!("the sunken floor in {}", sunken.zone.name());
-            all.push((name, sunken.zone, (sunken.min, sunken.max), (floor, sunken.zone.floor()), Box::new(move |at: Vec3| at.y >= floor - 0.05 && at.y <= floor + 2.0)));
+            let floor = layout.floor(sunken.zone) - sunken.depth;
+            let name = format!("the sunken floor in {}", layout.zone_name(sunken.zone));
+            all.push((name, sunken.zone, (sunken.min, sunken.max), (floor, layout.floor(sunken.zone)), Box::new(move |at: Vec3| at.y >= floor - 0.05 && at.y <= floor + 2.0)));
         }
         all
     }
@@ -3049,11 +3071,11 @@ pub(crate) mod tests {
             .map(|(name, at, clear)| (name, zone_at(map, at.with_y(at.y.min(at.y.floor() + 0.5))), at, clear + 0.6))
             .collect();
         for barrier in map.barriers() {
-            let (zone, ..) = WINDOWS[barrier.0 as usize];
-            keep.push((format!("window {}'s landing", barrier.0), Some(zone), window_centre(barrier), 2.6));
+            let (zone, ..) = map.layout().windows[barrier.0 as usize];
+            keep.push((format!("window {}'s landing", barrier.0), Some(zone), window_centre(map, barrier), 2.6));
         }
         for &(zone, at) in layout.vents {
-            keep.push((format!("{}'s Vent drop", zone.name()), Some(zone), at, 1.0));
+            keep.push((format!("{}'s Vent drop", map.layout().zone_name(zone)), Some(zone), at, 1.0));
         }
         for at in crate::maps::trap::switch_spots(map) {
             keep.push(("a Trap switch".into(), zone_at(map, at), at, 1.0));
@@ -3080,10 +3102,10 @@ pub(crate) mod tests {
             keep.push((format!("the Wading Point at {at}"), Some(zone), at, 1.0));
         }
         for (zone, at) in layout.hellhound_spawns.iter().chain(layout.special_spawns) {
-            keep.push((format!("the {} Spawn Point at {at}", zone.name()), Some(*zone), *at, 0.9));
+            keep.push((format!("the {} Spawn Point at {at}", map.layout().zone_name(*zone)), Some(*zone), *at, 0.9));
         }
         let mut crowded = Vec::new();
-        for (what, its_zone, (min, max), (bottom, top), may_stand) in footprints(layout) {
+        for (what, its_zone, (min, max), (bottom, top), may_stand) in footprints(map) {
             for (name, zone, at, clear) in &keep {
                 let gap = off(min, max, *at);
                 let same_storey = at.y > bottom - 2.5 && at.y < top + 2.5;
@@ -3104,8 +3126,8 @@ pub(crate) mod tests {
             .find(|raised| raised.zone == prop.zone && min.cmpge(raised.min).all() && max.cmple(raised.max).all())
             .map(|raised| raised.height);
         // Or the bed of a sunken floor it stands in (the Archive's piers in its pool).
-        let bed = layout.sunken.iter().find(|sunken| sunken.zone == prop.zone && min.cmpge(sunken.min).all() && max.cmple(sunken.max).all()).map(|sunken| sunken.zone.floor() - sunken.depth);
-        [raised, bed, Some(prop.zone.floor())].into_iter().flatten().find(|&floor| (floor - prop.at.y).abs() < 1e-3)
+        let bed = layout.sunken.iter().find(|sunken| sunken.zone == prop.zone && min.cmpge(sunken.min).all() && max.cmple(sunken.max).all()).map(|sunken| layout.floor(sunken.zone) - sunken.depth);
+        [raised, bed, Some(layout.floor(prop.zone))].into_iter().flatten().find(|&floor| (floor - prop.at.y).abs() < 1e-3)
     }
 
     #[test]
@@ -3120,10 +3142,10 @@ pub(crate) mod tests {
                 .unwrap();
             assert!(!doors.is_empty());
             for prop in layout.props {
-                let (lo, hi) = prop.zone.volume();
+                let (lo, hi) = map.layout().volume(prop.zone);
                 let half = Vec3::new(prop.size.x, 0.0, prop.size.z) / 2.0;
                 let (min, max) = (prop.at - half, prop.at + half);
-                assert!(min.x >= lo.x && max.x <= hi.x && min.z >= lo.z && max.z <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, prop.zone.name());
+                assert!(min.x >= lo.x && max.x <= hi.x && min.z >= lo.z && max.z <= hi.z, "the {:?} at {} sticks out of {}", prop.kind, prop.at, map.layout().zone_name(prop.zone));
                 assert!(floor_under(layout, prop).is_some(), "the {:?} at {} stands on no floor", prop.kind, prop.at);
                 for door in &doors {
                     let gap = off_prop(prop, *door);
@@ -3156,13 +3178,13 @@ pub(crate) mod tests {
             };
             let mut bad = Vec::new();
             for infill in layout.infills {
-                let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, infill.zone.name());
-                let (lo, hi) = infill.zone.volume();
+                let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, map.layout().zone_name(infill.zone));
+                let (lo, hi) = map.layout().volume(infill.zone);
                 let (min, max) = (infill.min, infill.max);
-                if infill.zone.map() != map || !min.cmplt(max).all() || min.x < lo.x || min.y < lo.z || max.x > hi.x || max.y > hi.z {
+                if !min.cmplt(max).all() || min.x < lo.x || min.y < lo.z || max.x > hi.x || max.y > hi.z {
                     bad.push(format!("{what} isn't inside its Zone"));
                 }
-                let (bottom, top) = infill.span();
+                let (bottom, top) = infill.span(map);
                 let level = |y: f32| y > bottom - 0.5 && y < top;
                 for door in doors.iter().filter(|door| level(door.y)) {
                     let gap = off(min, max, *door);
@@ -3220,8 +3242,8 @@ pub(crate) mod tests {
             let centre = door_centre(piece);
             let landings = ["o", "d", "i"].map(|end| node(&format!("q{}_{end}", i + 1)));
             for infill in layout.infills {
-                let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, infill.zone.name());
-                let (bottom, top) = infill.span();
+                let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, crate::maps::map::MapId::Sanatorium.layout().zone_name(infill.zone));
+                let (bottom, top) = infill.span(crate::maps::map::MapId::Sanatorium);
                 if centre.y <= bottom - 0.5 || centre.y >= top {
                     continue;
                 }
@@ -3262,7 +3284,7 @@ pub(crate) mod tests {
     fn every_indoor_zone_has_one_to_three_infills_and_no_two_share_a_shape(map: MapId) {
         let layout = map.layout();
         let mut shapes: Vec<(ZoneId, Vec<(i32, i32)>)> = Vec::new();
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
+        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
             let mut sizes: Vec<(i32, i32)> = layout
                 .infills
                 .iter()
@@ -3272,14 +3294,14 @@ pub(crate) mod tests {
                     (size.x as i32, size.y as i32)
                 })
                 .collect();
-            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", zone.name(), sizes.len());
+            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", map.layout().zone_name(zone), sizes.len());
             sizes.sort();
             // The Archive and the Refinery also keep each Zone's own Infills apart: no two of a Zone's share a size.
             if matches!(map, MapId::Archive | MapId::Refinery) {
-                assert!(sizes.windows(2).all(|pair| pair[0] != pair[1]), "{} has two Infills of one size", zone.name());
+                assert!(sizes.windows(2).all(|pair| pair[0] != pair[1]), "{} has two Infills of one size", map.layout().zone_name(zone));
             }
             if let Some((other, _)) = shapes.iter().find(|(_, other)| *other == sizes) {
-                panic!("{} and {} share a shape", zone.name(), other.name());
+                panic!("{} and {} share a shape", map.layout().zone_name(zone), map.layout().zone_name(*other));
             }
             shapes.push((zone, sizes));
         }
@@ -3290,7 +3312,7 @@ pub(crate) mod tests {
     fn every_indoor_village_zone_has_one_to_three_infills_and_no_two_share_a_shape() {
         let layout = MapId::Village.layout();
         let mut shapes: Vec<(ZoneId, Vec<(i32, i32)>)> = Vec::new();
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
+        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
             let mut sizes: Vec<(i32, i32)> = layout
                 .infills
                 .iter()
@@ -3300,10 +3322,10 @@ pub(crate) mod tests {
                     (size.x as i32, size.y as i32)
                 })
                 .collect();
-            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", zone.name(), sizes.len());
+            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", crate::maps::map::MapId::Village.layout().zone_name(zone), sizes.len());
             sizes.sort();
             if let Some((other, _)) = shapes.iter().find(|(_, other)| *other == sizes) {
-                panic!("{} and {} share a shape", zone.name(), other.name());
+                panic!("{} and {} share a shape", crate::maps::map::MapId::Village.layout().zone_name(zone), crate::maps::map::MapId::Village.layout().zone_name(*other));
             }
             shapes.push((zone, sizes));
         }
@@ -3315,7 +3337,7 @@ pub(crate) mod tests {
     fn every_indoor_dam_zone_has_one_to_three_infills_and_no_two_share_a_shape() {
         let layout = MapId::Dam.layout();
         let mut shapes: Vec<(ZoneId, Vec<(i32, i32)>)> = Vec::new();
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
+        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
             let mut sizes: Vec<(i32, i32)> = layout
                 .infills
                 .iter()
@@ -3325,10 +3347,10 @@ pub(crate) mod tests {
                     (size.x as i32, size.y as i32)
                 })
                 .collect();
-            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", zone.name(), sizes.len());
+            assert!((1..=3).contains(&sizes.len()), "{} has {} Infills", crate::maps::map::MapId::Dam.layout().zone_name(zone), sizes.len());
             sizes.sort();
             if let Some((other, _)) = shapes.iter().find(|(_, other)| *other == sizes) {
-                panic!("{} and {} share a shape", zone.name(), other.name());
+                panic!("{} and {} share a shape", crate::maps::map::MapId::Dam.layout().zone_name(zone), crate::maps::map::MapId::Dam.layout().zone_name(*other));
             }
             shapes.push((zone, sizes));
         }
@@ -3390,10 +3412,11 @@ pub(crate) mod tests {
 
         use crate::layers::GameLayer;
         for map in MapId::ALL {
+            let here = map.layout();
             let mut sim = Sim::on(map, 60.0, |_| {});
             let blocked: Vec<String> = sim
                 .world_mut()
-                .run_system_once(|spatial: SpatialQuery, spawns: Query<(&SpawnPoint, &Transform)>| {
+                .run_system_once(move |spatial: SpatialQuery, spawns: Query<(&SpawnPoint, &Transform)>| {
                     let map = SpatialQueryFilter::from_mask(GameLayer::World);
                     let body = Collider::capsule(ZOMBIE_RADIUS, ZOMBIE_CAPSULE_LENGTH);
                     let half = ZOMBIE_RADIUS + ZOMBIE_CAPSULE_LENGTH / 2.0;
@@ -3405,7 +3428,7 @@ pub(crate) mod tests {
                             let floor = spatial.cast_ray(feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.6, true, &map);
                             let on_floor = floor.is_some_and(|hit| (hit.distance - 0.3).abs() < 0.05);
                             let room = spatial.shape_intersections(&body, feet + Vec3::Y * (half + 0.05), Quat::IDENTITY, &map).is_empty();
-                            (!on_floor || !room).then(|| format!("{:?} in {} at {feet}", spawn.kind, spawn.zone.name()))
+                            (!on_floor || !room).then(|| format!("{:?} in {} at {feet}", spawn.kind, here.zone_name(spawn.zone)))
                         })
                         .collect::<Vec<String>>()
                 })
@@ -3422,7 +3445,7 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             let layout = map.layout();
             let graph = NavGraph::new(map);
-            let all_open: Vec<_> = layout.zones.iter().flat_map(|&a| layout.zones.iter().map(move |&b| (a, b))).collect();
+            let all_open: Vec<_> = layout.ids().iter().flat_map(|&a| layout.ids().iter().map(move |&b| (a, b))).collect();
             // Somewhere past the start's Doors.
             // (Not a Range's Aisle at a Rest it doesn't stand at: that is shut in its Bookcases.)
             let out = graph.nodes.iter().enumerate().find(|(i, node)| node.zone.is_some_and(|zone| zone != layout.start_zone()) && !graph.only_by_rests(*i)).unwrap().1.at;
@@ -3430,9 +3453,9 @@ pub(crate) mod tests {
             // Each Piece stands at its start Rest.
             let rests: Vec<Option<u8>> = layout.shifting.iter().map(|piece| Some(piece.start)).collect();
             for (i, &seat) in layout.seats.iter().enumerate() {
-                let (lo, hi) = start.volume();
+                let (lo, hi) = map.layout().volume(start);
                 assert!((lo.x + 2.0..=hi.x - 2.0).contains(&seat.x) && (lo.z + 2.0..=hi.z - 2.0).contains(&seat.z), "Seat {i} is by a wall");
-                assert!((seat.y - start.floor()).abs() < 1e-3, "Seat {i} isn't on the floor");
+                assert!((seat.y - map.layout().floor(start)).abs() < 1e-3, "Seat {i} isn't on the floor");
                 for (name, at, clear) in fixtures(map) {
                     let gap = Vec2::new(at.x - seat.x, at.z - seat.z).length();
                     assert!((at.y - seat.y).abs() > 2.5 || gap >= clear + PLAYER_RADIUS + 0.5, "Seat {i} is only {gap:.2} m from {name}");
@@ -3450,18 +3473,17 @@ pub(crate) mod tests {
         for map in MapId::ALL {
             for i in map.box_locations() {
                 let (zone, at, _) = BOX_LOCATIONS[i];
-                assert!(inside(zone, at + Vec3::Y * 0.1), "a Box Location is outside {}", zone.name());
-                assert_eq!(zone.map(), map);
+                assert!(inside(map, zone, at + Vec3::Y * 0.1), "a Box Location is outside {}", map.layout().zone_name(zone));
             }
             // Never in the first Zone: every Run starts the Box two or three Doors out of it, so
             // the first Points go on opening the way to it.
             let start = map.layout().start_zone();
             for i in map.box_locations() {
-                assert_ne!(BOX_LOCATIONS[i].0, start, "Box Location {i} is in {}", start.name());
+                assert_ne!(BOX_LOCATIONS[i].0, start, "Box Location {i} is in {}", map.layout().zone_name(start));
             }
             let (first, ..) = BOX_LOCATIONS[map.box_locations().start];
             let doors = doors_between(map, start, first);
-            assert!((2..=3).contains(&doors), "the {}'s Box starts {doors} Doors out of {}", map.name(), start.name());
+            assert!((2..=3).contains(&doors), "the {}'s Box starts {doors} Doors out of {}", map.name(), map.layout().zone_name(start));
         }
     }
 
@@ -3476,7 +3498,7 @@ pub(crate) mod tests {
         }));
         let mut best = vec![(from, 0)];
         // Few enough Zones that relaxing every join once per Zone settles it.
-        for _ in layout.zones {
+        for _ in layout.ids() {
             for &(a, b, cost) in &joins {
                 for (here, there) in [(a, b), (b, a)] {
                     let Some(&(_, d)) = best.iter().find(|(zone, _)| *zone == here) else { continue };
@@ -3497,10 +3519,10 @@ pub(crate) mod tests {
             let layout = map.layout();
             for &(zone, at) in layout.hellhound_spawns.iter().chain(layout.special_spawns).chain(layout.risers).chain(layout.wading) {
                 // Just above the floor, which sits a little inside the Zone.
-                assert_eq!(zone_at(map, at + Vec3::Y * 0.5), Some(zone), "{at} is outside {}", zone.name());
+                assert_eq!(zone_at(map, at + Vec3::Y * 0.5), Some(zone), "{at} is outside {}", map.layout().zone_name(zone));
             }
-            for &zone in layout.zones {
-                assert!(layout.hellhound_spawns.iter().any(|(z, _)| *z == zone), "{} has no Hellhound Spawn Point", zone.name());
+            for &zone in layout.ids() {
+                assert!(layout.hellhound_spawns.iter().any(|(z, _)| *z == zone), "{} has no Hellhound Spawn Point", map.layout().zone_name(zone));
             }
         }
     }
@@ -3529,8 +3551,8 @@ pub(crate) mod tests {
                 let filter = SpatialQueryFilter::from_mask(GameLayer::World);
                 map.barriers()
                     .map(|barrier| {
-                        let (_, _, out) = WINDOWS[barrier.0 as usize];
-                        let from = window_centre(barrier) + Vec3::Y * height - Vec3::new(out.x, 0.0, out.y);
+                        let (_, _, out) = map.layout().windows[barrier.0 as usize];
+                        let from = window_centre(map, barrier) + Vec3::Y * height - Vec3::new(out.x, 0.0, out.y);
                         let dir = Dir3::new(Vec3::new(out.x, 0.0, out.y)).unwrap();
                         (barrier.0, spatial.cast_ray(from, dir, 2.0, true, &filter).is_some())
                     })
@@ -3555,7 +3577,7 @@ pub(crate) mod tests {
                     let filter = SpatialQueryFilter::from_mask(GameLayer::World);
                     map.barriers()
                         .filter(|&barrier| {
-                            let spawn = window_spawn(barrier);
+                            let spawn = window_spawn(map, barrier);
                             let hit = spatial.cast_ray(spawn + Vec3::Y * 0.5, Dir3::NEG_Y, 0.7, true, &filter);
                             hit.is_none()
                         })
@@ -3566,8 +3588,8 @@ pub(crate) mod tests {
             assert!(floating.is_empty(), "window Spawn Points with no floor under them: {floating:?}");
             for barrier in map.barriers() {
                 // Outside every Zone, or (the Polder's, in a partition's walled strip) in its own.
-                let (own, ..) = WINDOWS[barrier.0 as usize];
-                let there = zone_at(map, window_spawn(barrier) + Vec3::Y * 0.1);
+                let (own, ..) = map.layout().windows[barrier.0 as usize];
+                let there = zone_at(map, window_spawn(map, barrier) + Vec3::Y * 0.1);
                 assert!(there.is_none() || (matches!(map, MapId::Polder | MapId::Archive | MapId::Refinery) && there == Some(own)), "window {}'s Spawn Point is indoors", barrier.0);
             }
         }
@@ -3636,11 +3658,10 @@ pub(crate) mod tests {
             let layout = map.layout();
             for line in layout.ziplines {
                 let Zipline { zone, from, to, lands_in } = *line;
-                assert_eq!((zone.map(), lands_in.map()), (map, map));
                 assert_eq!(zone_at(map, from + Vec3::Y * 0.1), Some(zone), "the top at {from}");
                 assert_eq!(zone_at(map, to + Vec3::Y * 0.1), Some(lands_in), "the landing at {to}");
                 assert_ne!(zone, lands_in);
-                assert!(layout.zones.contains(&zone) && layout.zones.contains(&lands_in));
+                assert!(layout.ids().contains(&zone) && layout.ids().contains(&lands_in));
                 assert!(from.y - to.y >= STOREY - 0.01, "the line from {from} drops only {}", from.y - to.y);
                 for level in TideLevel::ALL {
                     for k in 0..=40 {

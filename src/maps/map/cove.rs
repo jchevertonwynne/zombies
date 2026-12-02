@@ -21,6 +21,8 @@
 //!
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::nav::Gate;
@@ -39,9 +41,6 @@ const SHORE: f32 = 0.0;
 const LOWER: f32 = STOREY;
 const UPPER: f32 = 2.0 * STOREY;
 const HEAD: f32 = 3.0 * STOREY;
-
-/// The first of the Cove's windows in `WINDOWS`, after the other Maps'.
-const W0: u8 = (super::greybox::WINDOWS.len() + super::quarry::WINDOWS.len() + super::village::WINDOWS.len() + super::dam::WINDOWS.len()) as u8;
 
 /// How high a chalk outline's centre sits over its floor.
 const CHALK: f32 = 1.5;
@@ -67,7 +66,7 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 const fn barrier(i: u8) -> Gate {
-    Gate::Barrier(BarrierId(W0 + i))
+    Gate::Barrier(BarrierId(i))
 }
 
 const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32, f32)) -> Prop {
@@ -75,14 +74,12 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const COVE: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [Strand, SeaCave, Shingle, Boathouse, Washhouse, LowerLane, FishMarket, Taverna, Chapel, Piazza, UpperLane, Pensione, Lighthouse, LighthouseYard, KeepersCottage, Battery]
-    },
+    zones: zones::ZONES,
     // Along the Strand, on the dry sand above the surf, in a row facing Quick Revive.
     seats: [at(-5.5, SHORE, -5.0), at(-2.5, SHORE, -5.0), at(0.5, SHORE, -5.0), at(3.5, SHORE, -5.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &[],
     wading: &WADING_POINTS,
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -109,7 +106,7 @@ pub(super) const COVE: Layout = Layout {
     sections: &[],
     generators: &[],
     darkness: false,
-    outdoor: &[ZoneId::Strand, ZoneId::Shingle, ZoneId::LowerLane, ZoneId::FishMarket, ZoneId::Piazza, ZoneId::UpperLane, ZoneId::LighthouseYard, ZoneId::Battery],
+    outdoor: &[zones::STRAND, zones::SHINGLE, zones::LOWER_LANE, zones::FISH_MARKET, zones::PIAZZA, zones::UPPER_LANE, zones::LIGHTHOUSE_YARD, zones::BATTERY],
     roofed: true,
     // The sun low over the sea to the south-west (the sky's lines up with it), lighting the town's faces.
     outside: Some(super::Outside { floor: super::textures::Material::CobblestoneFloor02, wall: super::textures::Material::WhiteStucco }),
@@ -127,35 +124,34 @@ pub(super) const COVE: Layout = Layout {
 /// Points, the Doors, windows, Buyables and Spawn Points, and every path-node edge. (The Seats and
 /// Quick Revive's plinth are on the open Strand, which has none.)
 const INFILLS: [Infill; 16] = {
-    use ZoneId::*;
     [
         // The Sea Cave: a rock buttress in the north-east corner and a nib of rock out of the west
         // wall, over the tidal pool's back strip.
-        infill(SeaCave, (-46.2, 3.6), (-44.0, 6.0)),
-        infill(SeaCave, (-56.0, 0.4), (-55.0, 2.0)),
+        infill(zones::SEA_CAVE, (-46.2, 3.6), (-44.0, 6.0)),
+        infill(zones::SEA_CAVE, (-56.0, 0.4), (-55.0, 2.0)),
         // The Boathouse: a net locker in the north-west corner and a stove flue in the north-east.
-        infill(Boathouse, (20.0, 3.4), (21.6, 6.0)),
-        infill(Boathouse, (32.6, 4.0), (34.0, 6.0)),
+        infill(zones::BOATHOUSE, (20.0, 3.4), (21.6, 6.0)),
+        infill(zones::BOATHOUSE, (32.6, 4.0), (34.0, 6.0)),
         // The Washhouse: a copper boiler in the south-east corner and a linen press in the
         // north-west.
-        infill(Washhouse, (-46.0, 6.0), (-44.0, 8.4)),
-        infill(Washhouse, (-56.0, 21.6), (-54.6, 24.0)),
+        infill(zones::WASHHOUSE, (-46.0, 6.0), (-44.0, 8.4)),
+        infill(zones::WASHHOUSE, (-56.0, 21.6), (-54.6, 24.0)),
         // The Taverna: two nibs out of the south wall, either side of the table.
-        infill(Taverna, (21.0, 6.0), (22.4, 7.4)),
-        infill(Taverna, (13.5, 6.0), (14.8, 7.0)),
+        infill(zones::TAVERNA, (21.0, 6.0), (22.4, 7.4)),
+        infill(zones::TAVERNA, (13.5, 6.0), (14.8, 7.0)),
         // The Chapel: a vestry cupboard on the east wall behind the altar and a buttress on the south wall.
-        infill(Chapel, (-31.6, 41.0), (-30.0, 43.0)),
-        infill(Chapel, (-42.0, 24.0), (-40.6, 25.2)),
+        infill(zones::CHAPEL, (-31.6, 41.0), (-30.0, 43.0)),
+        infill(zones::CHAPEL, (-42.0, 24.0), (-40.6, 25.2)),
         // The Pensione: a chimney in the north-east corner and a linen cupboard on the west wall.
-        infill(Pensione, (33.0, 38.6), (34.0, 40.0)),
-        infill(Pensione, (18.0, 28.2), (19.4, 30.0)),
+        infill(zones::PENSIONE, (33.0, 38.6), (34.0, 40.0)),
+        infill(zones::PENSIONE, (18.0, 28.2), (19.4, 30.0)),
         // The Lighthouse: an oil store in the north-west corner and a buttress on the east wall.
-        infill(Lighthouse, (-56.0, 62.4), (-54.8, 64.0)),
-        infill(Lighthouse, (-41.6, 49.0), (-40.0, 50.8)),
+        infill(zones::LIGHTHOUSE, (-56.0, 62.4), (-54.8, 64.0)),
+        infill(zones::LIGHTHOUSE, (-41.6, 49.0), (-40.0, 50.8)),
         // The Keeper's Cottage: a chimney breast between the windows and a larder in the
         // south-west corner.
-        infill(KeepersCottage, (-3.8, 63.0), (-2.2, 64.0)),
-        infill(KeepersCottage, (-12.0, 44.0), (-10.0, 46.4)),
+        infill(zones::KEEPERS_COTTAGE, (-3.8, 63.0), (-2.2, 64.0)),
+        infill(zones::KEEPERS_COTTAGE, (-12.0, 44.0), (-10.0, 46.4)),
     ]
 };
 
@@ -166,36 +162,36 @@ const INFILLS: [Infill; 16] = {
 /// too steeply for a straight cable to clear three of them, so the first two stay on their own
 /// terrace's side.)
 const ZIPLINES: [Zipline; 3] = [
-    Zipline { zone: ZoneId::Lighthouse, from: at(-40.4, HEAD + 2.0 * STOREY, 60.0), to: at(-31.0, HEAD, 61.5), lands_in: ZoneId::LighthouseYard },
-    Zipline { zone: ZoneId::Chapel, from: at(-40.4, UPPER + 2.0 * STOREY, 40.6), to: at(-17.0, UPPER, 35.0), lands_in: ZoneId::Piazza },
-    Zipline { zone: ZoneId::Pensione, from: at(32.5, UPPER + STOREY, 24.3), to: at(32.5, LOWER, 12.0), lands_in: ZoneId::Taverna },
+    Zipline { zone: zones::LIGHTHOUSE, from: at(-40.4, HEAD + 2.0 * STOREY, 60.0), to: at(-31.0, HEAD, 61.5), lands_in: zones::LIGHTHOUSE_YARD },
+    Zipline { zone: zones::CHAPEL, from: at(-40.4, UPPER + 2.0 * STOREY, 40.6), to: at(-17.0, UPPER, 35.0), lands_in: zones::PIAZZA },
+    Zipline { zone: zones::PENSIONE, from: at(32.5, UPPER + STOREY, 24.3), to: at(32.5, LOWER, 12.0), lands_in: zones::TAVERNA },
 ];
 
 /// The chalk outlines: the cheap guns either side of Quick Revive in the Strand's sea wall, an SMG
 /// in the Lower Lane, a shotgun in the Boathouse and the AK-74u in the Upper Lane.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
-    (WeaponId::M14, ZoneId::Strand, at(-5.0, SHORE + CHALK, -13.8), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::Strand, at(3.0, SHORE + CHALK, -13.8), Vec2::Y),
-    (WeaponId::Mp40, ZoneId::LowerLane, at(-32.0, LOWER + CHALK, 19.8), Vec2::NEG_Y),
-    (WeaponId::TrenchGun, ZoneId::Boathouse, at(33.8, SHORE + CHALK, -6.0), Vec2::NEG_X),
-    (WeaponId::Ak74u, ZoneId::UpperLane, at(17.8, UPPER + CHALK, 40.0), Vec2::NEG_X),
+    (WeaponId::M14, zones::STRAND, at(-5.0, SHORE + CHALK, -13.8), Vec2::Y),
+    (WeaponId::Olympia, zones::STRAND, at(3.0, SHORE + CHALK, -13.8), Vec2::Y),
+    (WeaponId::Mp40, zones::LOWER_LANE, at(-32.0, LOWER + CHALK, 19.8), Vec2::NEG_Y),
+    (WeaponId::TrenchGun, zones::BOATHOUSE, at(33.8, SHORE + CHALK, -6.0), Vec2::NEG_X),
+    (WeaponId::Ak74u, zones::UPPER_LANE, at(17.8, UPPER + CHALK, 40.0), Vec2::NEG_X),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Taverna, two Doors
 /// from the Strand either way round. None is on the Shore, in the Sea Cave or in the Lighthouse.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Taverna's west wall, south of its Door to the Fish Market.
-    (ZoneId::Taverna, at(6.65, LOWER, 9.0), Vec2::X),
+    (zones::TAVERNA, at(6.65, LOWER, 9.0), Vec2::X),
     // Against the Washhouse's east wall.
-    (ZoneId::Washhouse, at(-44.65, LOWER, 19.5), Vec2::NEG_X),
+    (zones::WASHHOUSE, at(-44.65, LOWER, 19.5), Vec2::NEG_X),
     // Against the Piazza's north wall, beside Juggernog.
-    (ZoneId::Piazza, at(-12.0, UPPER, 39.35), Vec2::NEG_Y),
+    (zones::PIAZZA, at(-12.0, UPPER, 39.35), Vec2::NEG_Y),
     // Against the Pensione's west wall, south of its Door.
-    (ZoneId::Pensione, at(18.65, UPPER, 37.5), Vec2::X),
+    (zones::PENSIONE, at(18.65, UPPER, 37.5), Vec2::X),
     // Against the Keeper's Cottage's south wall.
-    (ZoneId::KeepersCottage, at(-3.0, HEAD, 44.65), Vec2::Y),
+    (zones::KEEPERS_COTTAGE, at(-3.0, HEAD, 44.65), Vec2::Y),
     // Against the Battery's west wall, north of its Door.
-    (ZoneId::Battery, at(6.65, HEAD, 59.5), Vec2::X),
+    (zones::BATTERY, at(6.65, HEAD, 59.5), Vec2::X),
 ];
 
 /// The 27 windows, each opening onto a pocket of floor walled in outside it: storm-drain grilles
@@ -203,112 +199,112 @@ pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
 /// the cottage's windows on the Headland.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 27] = [
     // 0-3: the sea wall.
-    (ZoneId::Shingle, at(-34.0, SHORE, -14.0), Vec2::NEG_Y),
-    (ZoneId::Strand, at(-14.0, SHORE, -14.0), Vec2::NEG_Y),
-    (ZoneId::Strand, at(10.0, SHORE, -14.0), Vec2::NEG_Y),
-    (ZoneId::Boathouse, at(27.0, SHORE, -14.0), Vec2::NEG_Y),
+    (zones::SHINGLE, at(-34.0, SHORE, -14.0), Vec2::NEG_Y),
+    (zones::STRAND, at(-14.0, SHORE, -14.0), Vec2::NEG_Y),
+    (zones::STRAND, at(10.0, SHORE, -14.0), Vec2::NEG_Y),
+    (zones::BOATHOUSE, at(27.0, SHORE, -14.0), Vec2::NEG_Y),
     // 4-10: the Lower Town.
-    (ZoneId::Washhouse, at(-56.0, LOWER, 14.0), Vec2::NEG_X),
-    (ZoneId::LowerLane, at(-38.0, LOWER, 20.0), Vec2::Y),
-    (ZoneId::LowerLane, at(-26.0, LOWER, 20.0), Vec2::Y),
-    (ZoneId::FishMarket, at(-1.0, LOWER, 24.0), Vec2::Y),
-    (ZoneId::FishMarket, at(4.0, LOWER, 24.0), Vec2::Y),
-    (ZoneId::Taverna, at(24.0, LOWER, 20.0), Vec2::Y),
-    (ZoneId::Taverna, at(30.0, LOWER, 20.0), Vec2::Y),
+    (zones::WASHHOUSE, at(-56.0, LOWER, 14.0), Vec2::NEG_X),
+    (zones::LOWER_LANE, at(-38.0, LOWER, 20.0), Vec2::Y),
+    (zones::LOWER_LANE, at(-26.0, LOWER, 20.0), Vec2::Y),
+    (zones::FISH_MARKET, at(-1.0, LOWER, 24.0), Vec2::Y),
+    (zones::FISH_MARKET, at(4.0, LOWER, 24.0), Vec2::Y),
+    (zones::TAVERNA, at(24.0, LOWER, 20.0), Vec2::Y),
+    (zones::TAVERNA, at(30.0, LOWER, 20.0), Vec2::Y),
     // 11-19: the Upper Town.
-    (ZoneId::Chapel, at(-56.0, UPPER, 28.0), Vec2::NEG_X),
-    (ZoneId::Chapel, at(-56.0, UPPER, 33.0), Vec2::NEG_X),
-    (ZoneId::Piazza, at(-27.0, UPPER, 40.0), Vec2::Y),
-    (ZoneId::Piazza, at(-22.0, UPPER, 40.0), Vec2::Y),
-    (ZoneId::Piazza, at(-8.0, UPPER, 40.0), Vec2::Y),
-    (ZoneId::UpperLane, at(9.0, UPPER, 24.0), Vec2::NEG_Y),
-    (ZoneId::UpperLane, at(15.0, UPPER, 24.0), Vec2::NEG_Y),
-    (ZoneId::Pensione, at(24.0, UPPER, 40.0), Vec2::Y),
-    (ZoneId::Pensione, at(30.0, UPPER, 40.0), Vec2::Y),
+    (zones::CHAPEL, at(-56.0, UPPER, 28.0), Vec2::NEG_X),
+    (zones::CHAPEL, at(-56.0, UPPER, 33.0), Vec2::NEG_X),
+    (zones::PIAZZA, at(-27.0, UPPER, 40.0), Vec2::Y),
+    (zones::PIAZZA, at(-22.0, UPPER, 40.0), Vec2::Y),
+    (zones::PIAZZA, at(-8.0, UPPER, 40.0), Vec2::Y),
+    (zones::UPPER_LANE, at(9.0, UPPER, 24.0), Vec2::NEG_Y),
+    (zones::UPPER_LANE, at(15.0, UPPER, 24.0), Vec2::NEG_Y),
+    (zones::PENSIONE, at(24.0, UPPER, 40.0), Vec2::Y),
+    (zones::PENSIONE, at(30.0, UPPER, 40.0), Vec2::Y),
     // 20-26: the Headland.
-    (ZoneId::Lighthouse, at(-50.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::LighthouseYard, at(-30.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::LighthouseYard, at(-22.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::KeepersCottage, at(-7.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::KeepersCottage, at(1.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::Battery, at(20.0, HEAD, 64.0), Vec2::Y),
-    (ZoneId::Battery, at(28.0, HEAD, 64.0), Vec2::Y),
+    (zones::LIGHTHOUSE, at(-50.0, HEAD, 64.0), Vec2::Y),
+    (zones::LIGHTHOUSE_YARD, at(-30.0, HEAD, 64.0), Vec2::Y),
+    (zones::LIGHTHOUSE_YARD, at(-22.0, HEAD, 64.0), Vec2::Y),
+    (zones::KEEPERS_COTTAGE, at(-7.0, HEAD, 64.0), Vec2::Y),
+    (zones::KEEPERS_COTTAGE, at(1.0, HEAD, 64.0), Vec2::Y),
+    (zones::BATTERY, at(20.0, HEAD, 64.0), Vec2::Y),
+    (zones::BATTERY, at(28.0, HEAD, 64.0), Vec2::Y),
 ];
 
 /// The Hellhound Spawn Points: one in every Zone, and two each on the Strand, the Piazza and the
 /// Lighthouse Yard.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 19] = [
-    (ZoneId::Strand, at(-8.0, SHORE, 0.0)),
-    (ZoneId::Strand, at(10.0, SHORE, 0.0)),
-    (ZoneId::SeaCave, at(-47.5, SHORE, 1.0)),
-    (ZoneId::Shingle, at(-30.0, SHORE, 2.5)),
-    (ZoneId::Boathouse, at(24.0, SHORE, 0.0)),
-    (ZoneId::Washhouse, at(-50.0, LOWER, 8.0)),
-    (ZoneId::LowerLane, at(-28.0, LOWER, 11.5)),
-    (ZoneId::FishMarket, at(-5.0, LOWER, 10.5)),
-    (ZoneId::Taverna, at(13.0, LOWER, 12.5)),
-    (ZoneId::Chapel, at(-44.0, UPPER, 31.0)),
-    (ZoneId::Piazza, at(-26.5, UPPER, 35.0)),
-    (ZoneId::Piazza, at(-8.0, UPPER, 27.5)),
-    (ZoneId::UpperLane, at(3.0, UPPER, 33.0)),
-    (ZoneId::Pensione, at(21.5, UPPER, 36.0)),
-    (ZoneId::Lighthouse, at(-47.0, HEAD, 53.0)),
-    (ZoneId::LighthouseYard, at(-24.0, HEAD, 52.0)),
-    (ZoneId::LighthouseYard, at(-17.0, HEAD, 57.0)),
-    (ZoneId::KeepersCottage, at(-4.0, HEAD, 58.0)),
-    (ZoneId::Battery, at(17.5, HEAD, 52.0)),
+    (zones::STRAND, at(-8.0, SHORE, 0.0)),
+    (zones::STRAND, at(10.0, SHORE, 0.0)),
+    (zones::SEA_CAVE, at(-47.5, SHORE, 1.0)),
+    (zones::SHINGLE, at(-30.0, SHORE, 2.5)),
+    (zones::BOATHOUSE, at(24.0, SHORE, 0.0)),
+    (zones::WASHHOUSE, at(-50.0, LOWER, 8.0)),
+    (zones::LOWER_LANE, at(-28.0, LOWER, 11.5)),
+    (zones::FISH_MARKET, at(-5.0, LOWER, 10.5)),
+    (zones::TAVERNA, at(13.0, LOWER, 12.5)),
+    (zones::CHAPEL, at(-44.0, UPPER, 31.0)),
+    (zones::PIAZZA, at(-26.5, UPPER, 35.0)),
+    (zones::PIAZZA, at(-8.0, UPPER, 27.5)),
+    (zones::UPPER_LANE, at(3.0, UPPER, 33.0)),
+    (zones::PENSIONE, at(21.5, UPPER, 36.0)),
+    (zones::LIGHTHOUSE, at(-47.0, HEAD, 53.0)),
+    (zones::LIGHTHOUSE_YARD, at(-24.0, HEAD, 52.0)),
+    (zones::LIGHTHOUSE_YARD, at(-17.0, HEAD, 57.0)),
+    (zones::KEEPERS_COTTAGE, at(-4.0, HEAD, 58.0)),
+    (zones::BATTERY, at(17.5, HEAD, 52.0)),
 ];
 
 /// The Special Spawn Points, where a Napalm or a Shrieker rises: the Strand, the Piazza, the
 /// Lighthouse Yard and the Battery.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::Strand, at(0.0, SHORE, 0.0)),
-    (ZoneId::Piazza, at(-26.5, UPPER, 35.0)),
-    (ZoneId::LighthouseYard, at(-24.0, HEAD, 52.0)),
-    (ZoneId::Battery, at(17.5, HEAD, 52.0)),
+    (zones::STRAND, at(0.0, SHORE, 0.0)),
+    (zones::PIAZZA, at(-26.5, UPPER, 35.0)),
+    (zones::LIGHTHOUSE_YARD, at(-24.0, HEAD, 52.0)),
+    (zones::BATTERY, at(17.5, HEAD, 52.0)),
 ];
 
 /// The lamps: pendant bulbs under every roof, enough that no point of an indoor floor is further
 /// than `LAMP_REACH` from one in its Zone (a test checks). The outdoor Zones have the sun.
 const LAMPS: [(ZoneId, Vec3); 37] = [
-    (ZoneId::SeaCave, at(-50.0, 3.4, -10.0)),
-    (ZoneId::SeaCave, at(-50.0, 3.4, -4.0)),
-    (ZoneId::SeaCave, at(-50.0, 3.4, 2.0)),
-    (ZoneId::Boathouse, at(24.0, 3.4, -8.5)),
-    (ZoneId::Boathouse, at(24.0, 3.4, 0.5)),
-    (ZoneId::Boathouse, at(30.0, 3.4, -8.5)),
-    (ZoneId::Boathouse, at(30.0, 3.4, 0.5)),
-    (ZoneId::Washhouse, at(-50.0, 7.4, 9.7)),
-    (ZoneId::Washhouse, at(-50.0, 7.4, 15.0)),
-    (ZoneId::Washhouse, at(-50.0, 7.4, 20.3)),
-    (ZoneId::Taverna, at(11.3, 7.4, 10.0)),
-    (ZoneId::Taverna, at(11.3, 7.4, 16.0)),
-    (ZoneId::Taverna, at(20.0, 7.4, 10.0)),
-    (ZoneId::Taverna, at(20.0, 7.4, 16.0)),
-    (ZoneId::Taverna, at(28.7, 7.4, 10.0)),
-    (ZoneId::Taverna, at(28.7, 7.4, 16.0)),
-    (ZoneId::Chapel, at(-51.0, 11.4, 29.5)),
-    (ZoneId::Chapel, at(-51.0, 11.4, 38.5)),
-    (ZoneId::Chapel, at(-43.0, 11.4, 29.5)),
-    (ZoneId::Chapel, at(-43.0, 11.4, 38.5)),
-    (ZoneId::Chapel, at(-35.0, 11.4, 29.5)),
-    (ZoneId::Chapel, at(-35.0, 11.4, 38.5)),
-    (ZoneId::Pensione, at(22.5, 14.5, 28.5)),
-    (ZoneId::Pensione, at(22.5, 14.5, 35.5)),
-    (ZoneId::Pensione, at(29.5, 14.5, 28.5)),
-    (ZoneId::Pensione, at(29.5, 14.5, 35.5)),
-    (ZoneId::Lighthouse, at(-51.5, 17.5, 49.5)),
-    (ZoneId::Lighthouse, at(-51.5, 17.5, 58.5)),
-    (ZoneId::Lighthouse, at(-44.5, 17.5, 49.5)),
-    (ZoneId::Lighthouse, at(-44.5, 17.5, 58.5)),
-    (ZoneId::KeepersCottage, at(-7.0, 15.4, 49.5)),
-    (ZoneId::KeepersCottage, at(-7.0, 15.4, 58.5)),
-    (ZoneId::KeepersCottage, at(1.0, 15.4, 49.5)),
-    (ZoneId::KeepersCottage, at(1.0, 15.4, 58.5)),
+    (zones::SEA_CAVE, at(-50.0, 3.4, -10.0)),
+    (zones::SEA_CAVE, at(-50.0, 3.4, -4.0)),
+    (zones::SEA_CAVE, at(-50.0, 3.4, 2.0)),
+    (zones::BOATHOUSE, at(24.0, 3.4, -8.5)),
+    (zones::BOATHOUSE, at(24.0, 3.4, 0.5)),
+    (zones::BOATHOUSE, at(30.0, 3.4, -8.5)),
+    (zones::BOATHOUSE, at(30.0, 3.4, 0.5)),
+    (zones::WASHHOUSE, at(-50.0, 7.4, 9.7)),
+    (zones::WASHHOUSE, at(-50.0, 7.4, 15.0)),
+    (zones::WASHHOUSE, at(-50.0, 7.4, 20.3)),
+    (zones::TAVERNA, at(11.3, 7.4, 10.0)),
+    (zones::TAVERNA, at(11.3, 7.4, 16.0)),
+    (zones::TAVERNA, at(20.0, 7.4, 10.0)),
+    (zones::TAVERNA, at(20.0, 7.4, 16.0)),
+    (zones::TAVERNA, at(28.7, 7.4, 10.0)),
+    (zones::TAVERNA, at(28.7, 7.4, 16.0)),
+    (zones::CHAPEL, at(-51.0, 11.4, 29.5)),
+    (zones::CHAPEL, at(-51.0, 11.4, 38.5)),
+    (zones::CHAPEL, at(-43.0, 11.4, 29.5)),
+    (zones::CHAPEL, at(-43.0, 11.4, 38.5)),
+    (zones::CHAPEL, at(-35.0, 11.4, 29.5)),
+    (zones::CHAPEL, at(-35.0, 11.4, 38.5)),
+    (zones::PENSIONE, at(22.5, 14.5, 28.5)),
+    (zones::PENSIONE, at(22.5, 14.5, 35.5)),
+    (zones::PENSIONE, at(29.5, 14.5, 28.5)),
+    (zones::PENSIONE, at(29.5, 14.5, 35.5)),
+    (zones::LIGHTHOUSE, at(-51.5, 17.5, 49.5)),
+    (zones::LIGHTHOUSE, at(-51.5, 17.5, 58.5)),
+    (zones::LIGHTHOUSE, at(-44.5, 17.5, 49.5)),
+    (zones::LIGHTHOUSE, at(-44.5, 17.5, 58.5)),
+    (zones::KEEPERS_COTTAGE, at(-7.0, 15.4, 49.5)),
+    (zones::KEEPERS_COTTAGE, at(-7.0, 15.4, 58.5)),
+    (zones::KEEPERS_COTTAGE, at(1.0, 15.4, 49.5)),
+    (zones::KEEPERS_COTTAGE, at(1.0, 15.4, 58.5)),
     // Over the Chapel's belfry and bell landing, and the Lighthouse's lantern gallery.
-    (ZoneId::Chapel, at(-42.6, UPPER + 2.0 * STOREY - 0.6, 42.0)),
-    (ZoneId::Chapel, at(-54.4, UPPER + STOREY + 3.4, 40.0)),
-    (ZoneId::Lighthouse, at(-42.1, HEAD + 2.0 * STOREY + 3.0, 59.7)),
+    (zones::CHAPEL, at(-42.6, UPPER + 2.0 * STOREY - 0.6, 42.0)),
+    (zones::CHAPEL, at(-54.4, UPPER + STOREY + 3.4, 40.0)),
+    (zones::LIGHTHOUSE, at(-42.1, HEAD + 2.0 * STOREY + 3.0, 59.7)),
 ];
 
 /// Rock, for the Sea Cave's shelf and the stairs; pale stone for the platforms; and flagstone for
@@ -319,19 +315,19 @@ const FLAG: Color = Color::srgb(0.5, 0.48, 0.44);
 const WHITE: Color = Color::srgb(0.92, 0.92, 0.9);
 
 /// The Sea Cave's shelf of rock, the Pack-a-Punch's: steps up at its north end.
-const SHELF: RaisedFloor = RaisedFloor { zone: ZoneId::SeaCave, min: v(-53.5, -11.0), max: v(-47.0, -3.0), height: SHORE + 0.6, colour: ROCK };
+const SHELF: RaisedFloor = RaisedFloor { zone: zones::SEA_CAVE, min: v(-53.5, -11.0), max: v(-47.0, -3.0), height: SHORE + 0.6, colour: ROCK };
 /// The Fish Market's seaward platform, a step up from the loggia floor, with the drop off its front.
-const SEAWARD: RaisedFloor = RaisedFloor { zone: ZoneId::FishMarket, min: v(-2.0, 6.0), max: v(5.8, 11.0), height: LOWER + 0.5, colour: STONE };
+const SEAWARD: RaisedFloor = RaisedFloor { zone: zones::FISH_MARKET, min: v(-2.0, 6.0), max: v(5.8, 11.0), height: LOWER + 0.5, colour: STONE };
 /// The Battery's gun platform, with its ramp.
-const GUNS: RaisedFloor = RaisedFloor { zone: ZoneId::Battery, min: v(22.0, 54.0), max: v(32.0, 61.0), height: HEAD + 1.0, colour: STONE };
+const GUNS: RaisedFloor = RaisedFloor { zone: zones::BATTERY, min: v(22.0, 54.0), max: v(32.0, 61.0), height: HEAD + 1.0, colour: STONE };
 /// The Lighthouse's landing at the top of its first flight, and its lantern gallery.
-const LIGHT_LANDING: RaisedFloor = RaisedFloor { zone: ZoneId::Lighthouse, min: v(-55.8, 46.0), max: v(-52.0, 59.4), height: HEAD + STOREY, colour: WHITE };
-const GALLERY: RaisedFloor = RaisedFloor { zone: ZoneId::Lighthouse, min: v(-44.0, 55.6), max: v(-40.2, 63.8), height: HEAD + 2.0 * STOREY, colour: WHITE };
+const LIGHT_LANDING: RaisedFloor = RaisedFloor { zone: zones::LIGHTHOUSE, min: v(-55.8, 46.0), max: v(-52.0, 59.4), height: HEAD + STOREY, colour: WHITE };
+const GALLERY: RaisedFloor = RaisedFloor { zone: zones::LIGHTHOUSE, min: v(-44.0, 55.6), max: v(-40.2, 63.8), height: HEAD + 2.0 * STOREY, colour: WHITE };
 /// The Chapel's bell tower: the landing at the top of its first flight, and the belfry.
-const BELL_LANDING: RaisedFloor = RaisedFloor { zone: ZoneId::Chapel, min: v(-55.8, 36.4), max: v(-53.0, 43.8), height: UPPER + STOREY, colour: FLAG };
-const BELFRY: RaisedFloor = RaisedFloor { zone: ZoneId::Chapel, min: v(-45.0, 40.2), max: v(-40.2, 43.8), height: UPPER + 2.0 * STOREY, colour: FLAG };
+const BELL_LANDING: RaisedFloor = RaisedFloor { zone: zones::CHAPEL, min: v(-55.8, 36.4), max: v(-53.0, 43.8), height: UPPER + STOREY, colour: FLAG };
+const BELFRY: RaisedFloor = RaisedFloor { zone: zones::CHAPEL, min: v(-45.0, 40.2), max: v(-40.2, 43.8), height: UPPER + 2.0 * STOREY, colour: FLAG };
 /// The Pensione's roof garden, up its flight along the south wall.
-const GARDEN: RaisedFloor = RaisedFloor { zone: ZoneId::Pensione, min: v(28.0, 24.2), max: v(33.8, 37.0), height: UPPER + STOREY, colour: STONE };
+const GARDEN: RaisedFloor = RaisedFloor { zone: zones::PENSIONE, min: v(28.0, 24.2), max: v(33.8, 37.0), height: UPPER + STOREY, colour: STONE };
 
 const RAISED_FLOORS: [RaisedFloor; 8] = [SHELF, SEAWARD, GUNS, LIGHT_LANDING, GALLERY, BELL_LANDING, BELFRY, GARDEN];
 
@@ -352,10 +348,10 @@ const SEA_BED: f32 = SHORE - 3.0;
 /// The sea bed, a rimless Sunken floor in each Shore Zone along the south edge, out past the sea
 /// wall to the plan's edge.
 const SEA_BEDS: [Sunken; 4] = [
-    Sunken { zone: ZoneId::SeaCave, min: v(-56.0, -24.0), max: v(-44.0, -14.0), depth: 3.0, rim: false },
-    Sunken { zone: ZoneId::Shingle, min: v(-44.0, -24.0), max: v(-22.0, -14.0), depth: 3.0, rim: false },
-    Sunken { zone: ZoneId::Strand, min: v(-22.0, -24.0), max: v(20.0, -14.0), depth: 3.0, rim: false },
-    Sunken { zone: ZoneId::Boathouse, min: v(20.0, -24.0), max: v(34.0, -14.0), depth: 3.0, rim: false },
+    Sunken { zone: zones::SEA_CAVE, min: v(-56.0, -24.0), max: v(-44.0, -14.0), depth: 3.0, rim: false },
+    Sunken { zone: zones::SHINGLE, min: v(-44.0, -24.0), max: v(-22.0, -14.0), depth: 3.0, rim: false },
+    Sunken { zone: zones::STRAND, min: v(-22.0, -24.0), max: v(20.0, -14.0), depth: 3.0, rim: false },
+    Sunken { zone: zones::BOATHOUSE, min: v(20.0, -24.0), max: v(34.0, -14.0), depth: 3.0, rim: false },
 ];
 
 /// The recess under each shallow pool, a `FILM` deep: the bed that lets its surface sit level with
@@ -398,41 +394,39 @@ const fn shallow(zone: ZoneId, x0: f32, z0: f32, x1: f32, z1: f32) -> Pool {
 const POOLS: [Pool; 24] = concat(SHALLOW_POOLS, SEA_POOLS);
 
 const SHALLOW_POOLS: [Pool; 12] = {
-    use ZoneId::*;
     [
         // The Strand's surf, round a dry plinth of beach at the sea wall where Quick Revive stands.
-        shallow(Strand, -22.0, -14.0, -2.4, -7.0),
-        shallow(Strand, 0.4, -14.0, 20.0, -7.0),
-        shallow(Strand, -2.4, -12.0, 0.4, -7.0),
-        shallow(Shingle, -44.0, -14.0, -22.0, -9.0),
-        shallow(Shingle, -39.0, -6.0, -34.0, -2.0),
-        shallow(Shingle, -31.0, -3.0, -26.0, 1.0),
+        shallow(zones::STRAND, -22.0, -14.0, -2.4, -7.0),
+        shallow(zones::STRAND, 0.4, -14.0, 20.0, -7.0),
+        shallow(zones::STRAND, -2.4, -12.0, 0.4, -7.0),
+        shallow(zones::SHINGLE, -44.0, -14.0, -22.0, -9.0),
+        shallow(zones::SHINGLE, -39.0, -6.0, -34.0, -2.0),
+        shallow(zones::SHINGLE, -31.0, -3.0, -26.0, 1.0),
         // The tidal pool: a strip each side of the shelf, and one at the foot of its steps.
-        shallow(SeaCave, -56.0, -14.0, -44.0, -11.0),
-        shallow(SeaCave, -56.0, -11.0, -53.5, -1.0),
-        shallow(SeaCave, -47.0, -11.0, -44.0, -1.0),
-        shallow(SeaCave, -53.5, -1.8, -47.0, 0.0),
-        pool(Boathouse, v(22.5, -14.0), v(33.5, -8.0), SHORE, SURF_BED),
-        pool(Washhouse, v(-53.5, 11.0), v(-46.5, 19.0), LOWER, LOWER - FILM),
+        shallow(zones::SEA_CAVE, -56.0, -14.0, -44.0, -11.0),
+        shallow(zones::SEA_CAVE, -56.0, -11.0, -53.5, -1.0),
+        shallow(zones::SEA_CAVE, -47.0, -11.0, -44.0, -1.0),
+        shallow(zones::SEA_CAVE, -53.5, -1.8, -47.0, 0.0),
+        pool(zones::BOATHOUSE, v(22.5, -14.0), v(33.5, -8.0), SHORE, SURF_BED),
+        pool(zones::WASHHOUSE, v(-53.5, 11.0), v(-46.5, 19.0), LOWER, LOWER - FILM),
     ]
 };
 
 const SEA_POOLS: [Pool; 12] = {
-    use ZoneId::*;
     [
         // The sea: the far band, then the gaps between the window pockets.
-        sea(SeaCave, -56.0, -24.0, -44.0, -18.0),
-        sea(Shingle, -44.0, -24.0, -22.0, -18.0),
-        sea(Strand, -22.0, -24.0, 20.0, -18.0),
-        sea(Boathouse, 20.0, -24.0, 34.0, -18.0),
-        sea(SeaCave, -56.0, -18.0, -44.0, -14.0),
-        sea(Shingle, -44.0, -18.0, -36.0, -14.0),
-        sea(Shingle, -32.0, -18.0, -22.0, -14.0),
-        sea(Strand, -22.0, -18.0, -16.0, -14.0),
-        sea(Strand, -12.0, -18.0, 8.0, -14.0),
-        sea(Strand, 12.0, -18.0, 20.0, -14.0),
-        sea(Boathouse, 20.0, -18.0, 25.0, -14.0),
-        sea(Boathouse, 29.0, -18.0, 34.0, -14.0),
+        sea(zones::SEA_CAVE, -56.0, -24.0, -44.0, -18.0),
+        sea(zones::SHINGLE, -44.0, -24.0, -22.0, -18.0),
+        sea(zones::STRAND, -22.0, -24.0, 20.0, -18.0),
+        sea(zones::BOATHOUSE, 20.0, -24.0, 34.0, -18.0),
+        sea(zones::SEA_CAVE, -56.0, -18.0, -44.0, -14.0),
+        sea(zones::SHINGLE, -44.0, -18.0, -36.0, -14.0),
+        sea(zones::SHINGLE, -32.0, -18.0, -22.0, -14.0),
+        sea(zones::STRAND, -22.0, -18.0, -16.0, -14.0),
+        sea(zones::STRAND, -12.0, -18.0, 8.0, -14.0),
+        sea(zones::STRAND, 12.0, -18.0, 20.0, -14.0),
+        sea(zones::BOATHOUSE, 20.0, -18.0, 25.0, -14.0),
+        sea(zones::BOATHOUSE, 29.0, -18.0, 34.0, -14.0),
     ]
 };
 
@@ -441,118 +435,117 @@ const SEA_POOLS: [Pool; 12] = {
 /// `WADING_DEEP_CLEARANCE` from the sea and from dry sand; on the Strand's 7 m band and the
 /// Shingle's 5 m one that leaves as much surf as there is between it and the beach.
 const WADING_POINTS: [(ZoneId, Vec3); 8] = [
-    (ZoneId::Strand, at(-17.0, SURF_BED, -12.4)),
-    (ZoneId::Strand, at(-6.0, SURF_BED, -12.4)),
-    (ZoneId::Strand, at(3.0, SURF_BED, -12.4)),
-    (ZoneId::Strand, at(13.0, SURF_BED, -12.4)),
-    (ZoneId::Shingle, at(-40.0, SURF_BED, -11.5)),
-    (ZoneId::Shingle, at(-27.0, SURF_BED, -11.5)),
-    (ZoneId::Boathouse, at(27.0, SURF_BED, -11.5)),
-    (ZoneId::SeaCave, at(-47.5, SURF_BED, -12.5)),
+    (zones::STRAND, at(-17.0, SURF_BED, -12.4)),
+    (zones::STRAND, at(-6.0, SURF_BED, -12.4)),
+    (zones::STRAND, at(3.0, SURF_BED, -12.4)),
+    (zones::STRAND, at(13.0, SURF_BED, -12.4)),
+    (zones::SHINGLE, at(-40.0, SURF_BED, -11.5)),
+    (zones::SHINGLE, at(-27.0, SURF_BED, -11.5)),
+    (zones::BOATHOUSE, at(27.0, SURF_BED, -11.5)),
+    (zones::SEA_CAVE, at(-47.5, SURF_BED, -12.5)),
 ];
 
 /// The stairwells: each flight's well in the floor of the Zone at its top, a storey deep.
 const WELLS: [Sunken; 7] = [
     // Sea Wall Steps, Strand to Fish Market.
-    Sunken { zone: ZoneId::FishMarket, min: v(-12.0, 6.0), max: v(-8.0, 6.2 + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::FISH_MARKET, min: v(-12.0, 6.0), max: v(-8.0, 6.2 + RUN), depth: STOREY, rim: false },
     // Boathouse Stair, up to the Taverna's cellar.
-    Sunken { zone: ZoneId::Taverna, min: v(25.0, 6.0), max: v(29.0, 6.2 + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::TAVERNA, min: v(25.0, 6.0), max: v(29.0, 6.2 + RUN), depth: STOREY, rim: false },
     // Fishermen's Steps, Shingle to Lower Lane.
-    Sunken { zone: ZoneId::LowerLane, min: v(-35.0, 6.0), max: v(-31.0, 6.2 + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::LOWER_LANE, min: v(-35.0, 6.0), max: v(-31.0, 6.2 + RUN), depth: STOREY, rim: false },
     // Long Stair, Fish Market to Piazza.
-    Sunken { zone: ZoneId::Piazza, min: v(-14.8, 24.0), max: v(-9.2, 24.0 + LANDING + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::PIAZZA, min: v(-14.8, 24.0), max: v(-9.2, 24.0 + LANDING + RUN), depth: STOREY, rim: false },
     // Chapel Stair, Washhouse to Chapel.
-    Sunken { zone: ZoneId::Chapel, min: v(-52.8, 24.0), max: v(-47.2, 24.0 + LANDING + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::CHAPEL, min: v(-52.8, 24.0), max: v(-47.2, 24.0 + LANDING + RUN), depth: STOREY, rim: false },
     // Pilgrims' Stair, Chapel to Lighthouse Yard.
-    Sunken { zone: ZoneId::LighthouseYard, min: v(-37.0, 44.0), max: v(-33.0, 44.2 + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::LIGHTHOUSE_YARD, min: v(-37.0, 44.0), max: v(-33.0, 44.2 + RUN), depth: STOREY, rim: false },
     // Cliff Stair, Upper Lane to Battery.
-    Sunken { zone: ZoneId::Battery, min: v(9.2, 44.0), max: v(14.8, 44.0 + LANDING + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::BATTERY, min: v(9.2, 44.0), max: v(14.8, 44.0 + LANDING + RUN), depth: STOREY, rim: false },
 ];
 
 /// The stairs. The seven between levels climb out of their wells; the others lead up to the Pack-a-
 /// Punch's shelf, the Fish Market's platform and the Battery's guns, and up the three towers.
 const SLOPES: [Slope; 15] = [
-    Slope { zone: ZoneId::FishMarket, foot: at(-10.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::Taverna, foot: at(27.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::LowerLane, foot: at(-33.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::Piazza, foot: at(-12.0, LOWER, 24.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::Chapel, foot: at(-50.0, LOWER, 24.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::LighthouseYard, foot: at(-35.0, UPPER, 44.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::Battery, foot: at(12.0, UPPER, 44.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::FISH_MARKET, foot: at(-10.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::TAVERNA, foot: at(27.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::LOWER_LANE, foot: at(-33.0, SHORE, 6.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::PIAZZA, foot: at(-12.0, LOWER, 24.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::CHAPEL, foot: at(-50.0, LOWER, 24.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::LIGHTHOUSE_YARD, foot: at(-35.0, UPPER, 44.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: true, colour: ROCK },
+    Slope { zone: zones::BATTERY, foot: at(12.0, UPPER, 44.0 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: ROCK },
     // The Lighthouse: up its south lane, and back along its north lane to the lantern gallery.
-    Slope { zone: ZoneId::Lighthouse, foot: at(-44.0, HEAD, 47.8), up: Vec2::NEG_X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: WHITE },
-    Slope { zone: ZoneId::Lighthouse, foot: at(-52.0, HEAD + STOREY, 57.8), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: WHITE },
+    Slope { zone: zones::LIGHTHOUSE, foot: at(-44.0, HEAD, 47.8), up: Vec2::NEG_X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: WHITE },
+    Slope { zone: zones::LIGHTHOUSE, foot: at(-52.0, HEAD + STOREY, 57.8), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: WHITE },
     // The bell tower, the same way.
-    Slope { zone: ZoneId::Chapel, foot: at(-45.0, UPPER, 38.2), up: Vec2::NEG_X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: FLAG },
-    Slope { zone: ZoneId::Chapel, foot: at(-53.0, UPPER + STOREY, 42.0), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: FLAG },
+    Slope { zone: zones::CHAPEL, foot: at(-45.0, UPPER, 38.2), up: Vec2::NEG_X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: FLAG },
+    Slope { zone: zones::CHAPEL, foot: at(-53.0, UPPER + STOREY, 42.0), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: FLAG },
     // The Pensione's, up to its roof garden.
-    Slope { zone: ZoneId::Pensione, foot: at(20.0, UPPER, 26.0), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: STONE },
+    Slope { zone: zones::PENSIONE, foot: at(20.0, UPPER, 26.0), up: Vec2::X, run: RUN, rise: STOREY, width: TOWER_FLIGHT, steps: true, colour: STONE },
     // Up onto the Pack-a-Punch's shelf, the Fish Market's platform and the Battery's guns.
-    Slope { zone: ZoneId::SeaCave, foot: at(-50.25, SHORE, -1.8), up: Vec2::NEG_Y, run: 1.2, rise: 0.6, width: 3.0, steps: true, colour: ROCK },
-    Slope { zone: ZoneId::FishMarket, foot: at(1.9, LOWER, 12.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: STONE },
-    Slope { zone: ZoneId::Battery, foot: at(27.0, HEAD, 50.4), up: Vec2::Y, run: 3.6, rise: 1.0, width: 3.0, steps: true, colour: STONE },
+    Slope { zone: zones::SEA_CAVE, foot: at(-50.25, SHORE, -1.8), up: Vec2::NEG_Y, run: 1.2, rise: 0.6, width: 3.0, steps: true, colour: ROCK },
+    Slope { zone: zones::FISH_MARKET, foot: at(1.9, LOWER, 12.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: STONE },
+    Slope { zone: zones::BATTERY, foot: at(27.0, HEAD, 50.4), up: Vec2::Y, run: 3.6, rise: 1.0, width: 3.0, steps: true, colour: STONE },
 ];
 
 /// The Props. Most stand flush against a wall; the islands to run round are the Piazza's fountain
 /// and the Fish Market's slabs.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Strand: upturned fishing boats and net-drying frames along the sea wall and the ends.
-        p(Counter, Strand, -18.0, SHORE, -5.9, (4.0, 1.4, 1.8)),
-        p(Counter, Strand, 15.5, SHORE, -5.9, (4.0, 1.4, 1.8)),
-        p(Shelf, Strand, -21.5, SHORE, 1.5, (0.4, 2.2, 3.0)),
-        p(Shelf, Strand, 19.6, SHORE, 0.5, (0.4, 2.2, 3.0)),
+        p(Counter, zones::STRAND, -18.0, SHORE, -5.9, (4.0, 1.4, 1.8)),
+        p(Counter, zones::STRAND, 15.5, SHORE, -5.9, (4.0, 1.4, 1.8)),
+        p(Shelf, zones::STRAND, -21.5, SHORE, 1.5, (0.4, 2.2, 3.0)),
+        p(Shelf, zones::STRAND, 19.6, SHORE, 0.5, (0.4, 2.2, 3.0)),
         // The Shingle: rock outcrops and a lobster pot.
-        p(Rubble, Shingle, -38.0, SHORE, -8.0, (1.6, 1.5, 1.6)),
-        p(Rubble, Shingle, -28.0, SHORE, -8.0, (1.6, 1.5, 1.6)),
-        p(Crate, Shingle, -37.0, SHORE, 1.0, (1.0, 1.0, 1.0)),
+        p(Rubble, zones::SHINGLE, -38.0, SHORE, -8.0, (1.6, 1.5, 1.6)),
+        p(Rubble, zones::SHINGLE, -28.0, SHORE, -8.0, (1.6, 1.5, 1.6)),
+        p(Crate, zones::SHINGLE, -37.0, SHORE, 1.0, (1.0, 1.0, 1.0)),
         // The Boathouse: an oar rack and a crate of buoys.
-        p(Shelf, Boathouse, 33.4, SHORE, 2.0, (0.8, 2.2, 3.0)),
-        p(Crate, Boathouse, 21.2, SHORE, -11.0, (1.0, 1.0, 1.0)),
+        p(Shelf, zones::BOATHOUSE, 33.4, SHORE, 2.0, (0.8, 2.2, 3.0)),
+        p(Crate, zones::BOATHOUSE, 21.2, SHORE, -11.0, (1.0, 1.0, 1.0)),
         // The Sea Cave: stalagmites flanking the Pack-a-Punch, and the smugglers' crates.
-        p(Pillar, SeaCave, -52.5, SHORE + 0.6, -8.0, (0.9, 2.5, 0.9)),
-        p(Pillar, SeaCave, -48.0, SHORE + 0.6, -8.0, (0.9, 2.5, 0.9)),
-        p(Crate, SeaCave, -54.9, SHORE, 5.0, (1.8, 1.6, 1.8)),
+        p(Pillar, zones::SEA_CAVE, -52.5, SHORE + 0.6, -8.0, (0.9, 2.5, 0.9)),
+        p(Pillar, zones::SEA_CAVE, -48.0, SHORE + 0.6, -8.0, (0.9, 2.5, 0.9)),
+        p(Crate, zones::SEA_CAVE, -54.9, SHORE, 5.0, (1.8, 1.6, 1.8)),
         // The Washhouse: scrubbing stones.
-        p(Counter, Washhouse, -55.2, LOWER, 8.5, (1.0, 1.3, 3.0)),
+        p(Counter, zones::WASHHOUSE, -55.2, LOWER, 8.5, (1.0, 1.3, 3.0)),
         // The Lower Lane: a parked moped, crates and a house's flower pots.
-        p(Crate, LowerLane, -24.5, LOWER, 7.5, (1.2, 1.2, 1.2)),
-        p(Shelf, LowerLane, -43.5, LOWER, 17.5, (0.8, 2.2, 2.5)),
+        p(Crate, zones::LOWER_LANE, -24.5, LOWER, 7.5, (1.2, 1.2, 1.2)),
+        p(Shelf, zones::LOWER_LANE, -43.5, LOWER, 17.5, (0.8, 2.2, 2.5)),
         // The Fish Market: marble slabs, and ice crates.
-        p(Counter, FishMarket, -6.0, LOWER, 19.5, (2.4, 1.0, 1.2)),
-        p(Counter, FishMarket, -6.0, LOWER, 12.5, (2.4, 1.0, 1.2)),
-        p(Crate, FishMarket, -18.8, LOWER, 19.0, (1.2, 1.2, 1.2)),
+        p(Counter, zones::FISH_MARKET, -6.0, LOWER, 19.5, (2.4, 1.0, 1.2)),
+        p(Counter, zones::FISH_MARKET, -6.0, LOWER, 12.5, (2.4, 1.0, 1.2)),
+        p(Crate, zones::FISH_MARKET, -18.8, LOWER, 19.0, (1.2, 1.2, 1.2)),
         // The Taverna: a bar, a table and wine barrels.
-        p(Counter, Taverna, 9.0, LOWER, 17.5, (1.4, 1.2, 3.0)),
-        p(Table, Taverna, 18.0, LOWER, 7.0, (1.6, 0.9, 1.0)),
-        p(Barrel, Taverna, 33.2, LOWER, 7.5, (0.9, 1.0, 0.9)),
+        p(Counter, zones::TAVERNA, 9.0, LOWER, 17.5, (1.4, 1.2, 3.0)),
+        p(Table, zones::TAVERNA, 18.0, LOWER, 7.0, (1.6, 0.9, 1.0)),
+        p(Barrel, zones::TAVERNA, 33.2, LOWER, 7.5, (0.9, 1.0, 0.9)),
         // The Chapel: pews, and the altar.
-        p(Bench, Chapel, -36.0, UPPER, 37.5, (3.0, 0.9, 0.7)),
-        p(Bench, Chapel, -36.5, UPPER, 26.5, (3.0, 0.9, 0.7)),
-        p(Altar, Chapel, -32.0, UPPER, 38.5, (1.6, 1.0, 2.4)),
+        p(Bench, zones::CHAPEL, -36.0, UPPER, 37.5, (3.0, 0.9, 0.7)),
+        p(Bench, zones::CHAPEL, -36.5, UPPER, 26.5, (3.0, 0.9, 0.7)),
+        p(Altar, zones::CHAPEL, -32.0, UPPER, 38.5, (1.6, 1.0, 2.4)),
         // The Piazza: the fountain, about 5 m across, and the war memorial.
-        p(Barrel, Piazza, -21.0, UPPER, 32.0, (5.0, 1.4, 5.0)),
-        p(Pillar, Piazza, -14.0, UPPER, 37.8, (0.9, 2.6, 0.9)),
+        p(Barrel, zones::PIAZZA, -21.0, UPPER, 32.0, (5.0, 1.4, 5.0)),
+        p(Pillar, zones::PIAZZA, -14.0, UPPER, 37.8, (0.9, 2.6, 0.9)),
         // The Upper Lane: stacked crates and a handcart.
-        p(Crate, UpperLane, -2.9, UPPER, 39.0, (1.6, 1.4, 1.6)),
-        p(Counter, UpperLane, 11.0, UPPER, 36.0, (1.2, 1.0, 2.0)),
+        p(Crate, zones::UPPER_LANE, -2.9, UPPER, 39.0, (1.6, 1.4, 1.6)),
+        p(Counter, zones::UPPER_LANE, 11.0, UPPER, 36.0, (1.2, 1.0, 2.0)),
         // The Pensione: planters on the roof garden.
-        p(Crate, Pensione, 33.0, UPPER + STOREY, 28.0, (1.2, 0.9, 1.2)),
-        p(Crate, Pensione, 33.0, UPPER + STOREY, 36.0, (1.2, 0.9, 1.2)),
+        p(Crate, zones::PENSIONE, 33.0, UPPER + STOREY, 28.0, (1.2, 0.9, 1.2)),
+        p(Crate, zones::PENSIONE, 33.0, UPPER + STOREY, 36.0, (1.2, 0.9, 1.2)),
         // The Lighthouse Yard: oil drums, a flagpole and a fog bell on a frame.
-        p(Barrel, LighthouseYard, -39.2, HEAD, 58.2, (0.9, 1.1, 0.9)),
-        p(Barrel, LighthouseYard, -39.2, HEAD, 60.2, (0.9, 1.1, 0.9)),
-        p(Pillar, LighthouseYard, -14.0, HEAD, 46.0, (0.5, 6.0, 0.5)),
-        p(Shelf, LighthouseYard, -26.0, HEAD, 44.5, (2.4, 2.2, 0.5)),
+        p(Barrel, zones::LIGHTHOUSE_YARD, -39.2, HEAD, 58.2, (0.9, 1.1, 0.9)),
+        p(Barrel, zones::LIGHTHOUSE_YARD, -39.2, HEAD, 60.2, (0.9, 1.1, 0.9)),
+        p(Pillar, zones::LIGHTHOUSE_YARD, -14.0, HEAD, 46.0, (0.5, 6.0, 0.5)),
+        p(Shelf, zones::LIGHTHOUSE_YARD, -26.0, HEAD, 44.5, (2.4, 2.2, 0.5)),
         // The Keeper's Cottage: a kitchen table and a bunk.
-        p(Table, KeepersCottage, 2.5, HEAD, 59.0, (1.6, 0.9, 1.0)),
-        p(Counter, KeepersCottage, 4.8, HEAD, 48.5, (1.0, 1.3, 2.0)),
+        p(Table, zones::KEEPERS_COTTAGE, 2.5, HEAD, 59.0, (1.6, 0.9, 1.0)),
+        p(Counter, zones::KEEPERS_COTTAGE, 4.8, HEAD, 48.5, (1.0, 1.3, 2.0)),
         // The Battery: two old cannon on the gun platform, and a stack of shot.
-        p(Machine, Battery, 24.5, HEAD + 1.0, 58.5, (1.2, 1.1, 3.0)),
-        p(Machine, Battery, 29.5, HEAD + 1.0, 58.5, (1.2, 1.1, 3.0)),
-        p(Sandbags, Battery, 13.0, HEAD, 61.0, (2.4, 1.0, 0.8)),
+        p(Machine, zones::BATTERY, 24.5, HEAD + 1.0, 58.5, (1.2, 1.1, 3.0)),
+        p(Machine, zones::BATTERY, 29.5, HEAD + 1.0, 58.5, (1.2, 1.1, 3.0)),
+        p(Sandbags, zones::BATTERY, 13.0, HEAD, 61.0, (2.4, 1.0, 0.8)),
     ]
 };
 
@@ -570,8 +563,8 @@ fn zwall(b: &mut Builder, x: f32, (z0, z1): (f32, f32), y0: f32, height: f32, ga
 fn roof(b: &mut Builder, zone: ZoneId, min: Vec2, max: Vec2, y: f32) {
     let (size, mid) = (max - min, (min + max) / 2.0);
     // In the Zone's wall material, as the ceiling drawn under it is, so the two never show a seam.
-    let material = materials(Some(zone)).map(|set| set.wall);
-    b.block_in(Vec3::new(size.x, 0.3, size.y), Vec3::new(mid.x, y + 0.15, mid.y), palette(Some(zone)).trim, material);
+    let material = materials(MapId::Cove, Some(zone)).map(|set| set.wall);
+    b.block_in(Vec3::new(size.x, 0.3, size.y), Vec3::new(mid.x, y + 0.15, mid.y), palette(MapId::Cove, Some(zone)).trim, material);
 }
 
 /// A rail along the edge of a lookout, `min`..`max`, standing on `y`.
@@ -587,7 +580,6 @@ fn pocket(b: &mut Builder, centre: Vec3, out: Vec2) {
 
 /// The walls and Doors of the four levels, the roofs and the pockets outside the windows.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
     const H: f32 = STOREY;
     // The Shore: the sea wall with its windows, the cliffs either end, and the walls between. The
     // wall stands full height where there are windows, chalk outlines and Quick Revive, and is a
@@ -601,9 +593,9 @@ fn build(b: &mut Builder) {
     xwall(b, (30.0, 34.0), -14.0, SHORE, PARAPET, vec![]);
     zwall(b, -56.0, (-14.0, 6.0), SHORE, H, vec![]);
     zwall(b, 34.0, (-14.0, 6.0), SHORE, H, vec![]);
-    zwall(b, -44.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, Gap::Door(Some((SeaCave, Shingle)), None))]);
-    zwall(b, -22.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, door(Shingle, Strand, DOOR_PRICE_STRAND_SHINGLE))]);
-    zwall(b, 20.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, door(Strand, Boathouse, DOOR_PRICE_STRAND_BOATHOUSE))]);
+    zwall(b, -44.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, Gap::Door(Some((zones::SEA_CAVE, zones::SHINGLE)), None))]);
+    zwall(b, -22.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, door(zones::SHINGLE, zones::STRAND, DOOR_PRICE_STRAND_SHINGLE))]);
+    zwall(b, 20.0, (-14.0, 6.0), SHORE, H, vec![(-4.0, door(zones::STRAND, zones::BOATHOUSE, DOOR_PRICE_STRAND_BOATHOUSE))]);
     // The wall up to the Lower Town, with the foot of three flights of stairs in it.
     xwall(
         b,
@@ -612,13 +604,13 @@ fn build(b: &mut Builder) {
         SHORE,
         H,
         vec![
-            (-33.0, door(Shingle, LowerLane, DOOR_PRICE_SHINGLE_LOWER_LANE)),
-            (-10.0, door(Strand, FishMarket, DOOR_PRICE_STRAND_FISH_MARKET)),
-            (27.0, door(Boathouse, Taverna, DOOR_PRICE_BOATHOUSE_TAVERNA)),
+            (-33.0, door(zones::SHINGLE, zones::LOWER_LANE, DOOR_PRICE_SHINGLE_LOWER_LANE)),
+            (-10.0, door(zones::STRAND, zones::FISH_MARKET, DOOR_PRICE_STRAND_FISH_MARKET)),
+            (27.0, door(zones::BOATHOUSE, zones::TAVERNA, DOOR_PRICE_BOATHOUSE_TAVERNA)),
         ],
     );
-    roof(b, SeaCave, v(-56.0, -14.0), v(-44.0, 6.0), SHORE + H);
-    roof(b, Boathouse, v(20.0, -14.0), v(34.0, 6.0), SHORE + H);
+    roof(b, zones::SEA_CAVE, v(-56.0, -14.0), v(-44.0, 6.0), SHORE + H);
+    roof(b, zones::BOATHOUSE, v(20.0, -14.0), v(34.0, 6.0), SHORE + H);
 
     // The Lower Town: the front wall over the one below, the ends, and the walls between.
     xwall(b, (-56.0, -44.0), 6.0, LOWER, H, vec![]);
@@ -629,9 +621,9 @@ fn build(b: &mut Builder) {
     // The Fish Market's seaward platform is open along its front.
     xwall(b, (6.0, 34.0), 6.0, LOWER, H, vec![]);
     zwall(b, -56.0, (6.0, 24.0), LOWER, H, vec![(14.0, Gap::Window)]);
-    zwall(b, -44.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(LowerLane, Washhouse, DOOR_PRICE_LOWER_LANE_WASHHOUSE))]);
-    zwall(b, -20.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(FishMarket, LowerLane, DOOR_PRICE_FISH_MARKET_LOWER_LANE))]);
-    zwall(b, 6.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(FishMarket, Taverna, DOOR_PRICE_FISH_MARKET_TAVERNA))]);
+    zwall(b, -44.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(zones::LOWER_LANE, zones::WASHHOUSE, DOOR_PRICE_LOWER_LANE_WASHHOUSE))]);
+    zwall(b, -20.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(zones::FISH_MARKET, zones::LOWER_LANE, DOOR_PRICE_FISH_MARKET_LOWER_LANE))]);
+    zwall(b, 6.0, (6.0, 24.0), LOWER, H, vec![(13.0, door(zones::FISH_MARKET, zones::TAVERNA, DOOR_PRICE_FISH_MARKET_TAVERNA))]);
     zwall(b, 34.0, (6.0, 20.0), LOWER, H, vec![]);
     xwall(b, (-44.0, -20.0), 20.0, LOWER, H, vec![(-38.0, Gap::Window), (-26.0, Gap::Window)]);
     xwall(b, (6.0, 34.0), 20.0, LOWER, H, vec![(24.0, Gap::Window), (30.0, Gap::Window)]);
@@ -644,15 +636,15 @@ fn build(b: &mut Builder) {
         LOWER,
         H,
         vec![
-            (-50.0, door(Washhouse, Chapel, DOOR_PRICE_WASHHOUSE_CHAPEL)),
-            (-12.0, door(FishMarket, Piazza, DOOR_PRICE_FISH_MARKET_PIAZZA)),
+            (-50.0, door(zones::WASHHOUSE, zones::CHAPEL, DOOR_PRICE_WASHHOUSE_CHAPEL)),
+            (-12.0, door(zones::FISH_MARKET, zones::PIAZZA, DOOR_PRICE_FISH_MARKET_PIAZZA)),
             (-1.0, Gap::Window),
             (4.0, Gap::Window),
         ],
     );
-    roof(b, Washhouse, v(-56.0, 6.0), v(-44.0, 24.0), LOWER + H);
+    roof(b, zones::WASHHOUSE, v(-56.0, 6.0), v(-44.0, 24.0), LOWER + H);
     // The pergola deck at the east end is open to the sky, where the Pensione Line comes down.
-    roof(b, Taverna, v(6.0, 6.0), v(30.0, 20.0), LOWER + H);
+    roof(b, zones::TAVERNA, v(6.0, 6.0), v(30.0, 20.0), LOWER + H);
 
     // The Upper Town.
     xwall(b, (-56.0, -30.0), 24.0, UPPER, H, vec![]);
@@ -666,9 +658,9 @@ fn build(b: &mut Builder) {
     xwall(b, (31.0, 34.0), 24.0, UPPER, 3.0, vec![]);
     // The bell tower's landings are as high as the walls, so the Chapel's west wall stands over them.
     zwall(b, -56.0, (24.0, 44.0), UPPER, 2.0 * STOREY + 2.0, vec![(28.0, Gap::Window), (33.0, Gap::Window)]);
-    zwall(b, -30.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(Chapel, Piazza, DOOR_PRICE_CHAPEL_PIAZZA))]);
-    zwall(b, -4.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(Piazza, UpperLane, DOOR_PRICE_PIAZZA_UPPER_LANE))]);
-    zwall(b, 18.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(UpperLane, Pensione, DOOR_PRICE_UPPER_LANE_PENSIONE))]);
+    zwall(b, -30.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(zones::CHAPEL, zones::PIAZZA, DOOR_PRICE_CHAPEL_PIAZZA))]);
+    zwall(b, -4.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(zones::PIAZZA, zones::UPPER_LANE, DOOR_PRICE_PIAZZA_UPPER_LANE))]);
+    zwall(b, 18.0, (24.0, 44.0), UPPER, H, vec![(32.0, door(zones::UPPER_LANE, zones::PENSIONE, DOOR_PRICE_UPPER_LANE_PENSIONE))]);
     zwall(b, 34.0, (24.0, 40.0), UPPER, H + 4.0, vec![]);
     xwall(b, (-30.0, -4.0), 40.0, UPPER, H, vec![(-27.0, Gap::Window), (-22.0, Gap::Window), (-8.0, Gap::Window)]);
     xwall(b, (18.0, 34.0), 40.0, UPPER, H + 4.0, vec![(24.0, Gap::Window), (30.0, Gap::Window)]);
@@ -680,14 +672,14 @@ fn build(b: &mut Builder) {
         UPPER,
         H,
         vec![
-            (-35.0, door(Chapel, LighthouseYard, DOOR_PRICE_CHAPEL_LIGHTHOUSE_YARD)),
-            (12.0, door(UpperLane, Battery, DOOR_PRICE_UPPER_LANE_BATTERY)),
+            (-35.0, door(zones::CHAPEL, zones::LIGHTHOUSE_YARD, DOOR_PRICE_CHAPEL_LIGHTHOUSE_YARD)),
+            (12.0, door(zones::UPPER_LANE, zones::BATTERY, DOOR_PRICE_UPPER_LANE_BATTERY)),
         ],
     );
     // The bell tower is solid under its second flight, so nothing is lost beneath it. The Chapel
     // is open to the sky above the nave, which keeps the tower open and the drop clear.
     for (x0, x1, top) in [(-53.0, -50.0, 12.0), (-50.0, -48.0, 13.0), (-48.0, -46.0, 14.0), (-46.0, -45.0, 14.5)] {
-        b.block_in(Vec3::new(x1 - x0, top - UPPER, 3.6), Vec3::new((x0 + x1) / 2.0, (UPPER + top) / 2.0, 42.0), FLAG, materials(Some(Chapel)).map(|set| set.floor));
+        b.block_in(Vec3::new(x1 - x0, top - UPPER, 3.6), Vec3::new((x0 + x1) / 2.0, (UPPER + top) / 2.0, 42.0), FLAG, materials(MapId::Cove, Some(zones::CHAPEL)).map(|set| set.floor));
     }
 
     // The Headland: the lighthouse is a tower, tall enough for its lantern gallery.
@@ -702,31 +694,31 @@ fn build(b: &mut Builder) {
     xwall(b, (17.5, 34.0), 44.0, HEAD, H, vec![]);
     zwall(b, -56.0, (44.0, 64.0), HEAD, tall, vec![]);
     // The east wall is low where the Lighthouse Line leaves the lantern gallery over it.
-    zwall(b, -40.0, (44.0, 57.0), HEAD, tall, vec![(54.0, door(LighthouseYard, Lighthouse, DOOR_PRICE_YARD_LIGHTHOUSE))]);
+    zwall(b, -40.0, (44.0, 57.0), HEAD, tall, vec![(54.0, door(zones::LIGHTHOUSE_YARD, zones::LIGHTHOUSE, DOOR_PRICE_YARD_LIGHTHOUSE))]);
     zwall(b, -40.0, (57.0, 63.0), HEAD, 5.0, vec![]);
     zwall(b, -40.0, (63.0, 64.0), HEAD, tall, vec![]);
-    zwall(b, -12.0, (44.0, 64.0), HEAD, H, vec![(54.0, door(LighthouseYard, KeepersCottage, DOOR_PRICE_YARD_KEEPERS_COTTAGE))]);
-    zwall(b, 6.0, (44.0, 64.0), HEAD, H, vec![(54.0, door(KeepersCottage, Battery, DOOR_PRICE_KEEPERS_COTTAGE_BATTERY))]);
+    zwall(b, -12.0, (44.0, 64.0), HEAD, H, vec![(54.0, door(zones::LIGHTHOUSE_YARD, zones::KEEPERS_COTTAGE, DOOR_PRICE_YARD_KEEPERS_COTTAGE))]);
+    zwall(b, 6.0, (44.0, 64.0), HEAD, H, vec![(54.0, door(zones::KEEPERS_COTTAGE, zones::BATTERY, DOOR_PRICE_KEEPERS_COTTAGE_BATTERY))]);
     zwall(b, 34.0, (44.0, 64.0), HEAD, H, vec![]);
     xwall(b, (-56.0, -40.0), 64.0, HEAD, tall, vec![(-50.0, Gap::Window)]);
     xwall(b, (-40.0, -12.0), 64.0, HEAD, H, vec![(-30.0, Gap::Window), (-22.0, Gap::Window)]);
     xwall(b, (-12.0, 6.0), 64.0, HEAD, H, vec![(-7.0, Gap::Window), (1.0, Gap::Window)]);
     xwall(b, (6.0, 34.0), 64.0, HEAD, H, vec![(20.0, Gap::Window), (28.0, Gap::Window)]);
-    roof(b, KeepersCottage, v(-12.0, 44.0), v(6.0, 64.0), HEAD + H);
+    roof(b, zones::KEEPERS_COTTAGE, v(-12.0, 44.0), v(6.0, 64.0), HEAD + H);
 
     // A balustrade along each side of every stairwell, so that nothing walks over a well's rim
     // and back down onto its stairs: a Zombie at the top of a flight heading across the corner of
     // its well would otherwise keep stepping into it and out again.
     for well in &WELLS {
-        let (floor, length) = (well.zone.floor(), well.max.y - well.min.y);
-        let paint = palette(Some(well.zone)).trim;
+        let (floor, length) = (MapId::Cove.layout().floor(well.zone), well.max.y - well.min.y);
+        let paint = palette(MapId::Cove, Some(well.zone)).trim;
         for x in [well.min.x + 0.1, well.max.x - 0.1] {
-            b.block_in(Vec3::new(0.2, 1.1, length), Vec3::new(x, floor + 0.55, (well.min.y + well.max.y) / 2.0), paint, materials(Some(well.zone)).map(|set| set.wall));
+            b.block_in(Vec3::new(0.2, 1.1, length), Vec3::new(x, floor + 0.55, (well.min.y + well.max.y) / 2.0), paint, materials(MapId::Cove, Some(well.zone)).map(|set| set.wall));
         }
     }
 
     // Rails round the lookouts: the lantern gallery, the belfry and the roof garden.
-    let rail_paint = palette(Some(Lighthouse)).trim;
+    let rail_paint = palette(MapId::Cove, Some(zones::LIGHTHOUSE)).trim;
     rail(b, v(-44.0, 55.4), v(-40.2, 55.6), GALLERY.height, rail_paint);
     rail(b, v(-44.2, 59.6), v(-44.0, 63.8), GALLERY.height, rail_paint);
     // The lantern gallery's east side is open for the Lighthouse Line, between two rails.
@@ -735,7 +727,7 @@ fn build(b: &mut Builder) {
     // The belfry's south-east corner is open for the Belfry Line.
     rail(b, v(-45.0, 39.8), v(-41.8, 40.0), BELFRY.height, rail_paint);
     rail(b, v(-40.4, 41.6), v(-40.2, 43.8), BELFRY.height, rail_paint);
-    let garden_rail = palette(Some(Pensione)).trim;
+    let garden_rail = palette(MapId::Cove, Some(zones::PENSIONE)).trim;
     rail(b, v(28.0, 36.8), v(33.8, 37.0), GARDEN.height, garden_rail);
     rail(b, v(33.6, 24.2), v(33.8, 37.0), GARDEN.height, garden_rail);
     rail(b, v(28.0, 27.8), v(28.2, 37.0), GARDEN.height, garden_rail);
@@ -995,7 +987,6 @@ const OPEN: Gate = Gate::Open;
 
 /// The edges, by node name. Barrier edges run from the first node to the second.
 const EDGES: &[(&str, &str, Gate)] = {
-    use ZoneId::*;
     &[
         // The Sea Cave
         ("sc_nw", "sc_ne", OPEN),
@@ -1008,7 +999,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("sc_ne", "sc_step", OPEN),
         ("sc_step", "sc_shelf", OPEN),
         ("sc_shelf", "sc_shelf2", OPEN),
-        ("sc_e", "sh_w", Gate::Door(SeaCave, Shingle)),
+        ("sc_e", "sh_w", Gate::Door(zones::SEA_CAVE, zones::SHINGLE)),
         // The Shingle
         ("sh_w", "sh_c", OPEN),
         ("sh_c", "sh_e", OPEN),
@@ -1023,8 +1014,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("sh_se", "sh_e", OPEN),
         ("sh_c", "w0_in", OPEN),
         ("w0_out", "w0_in", barrier(0)),
-        ("sh_e", "st_w", Gate::Door(Shingle, Strand)),
-        ("sh_n", "ll_foot", Gate::Door(Shingle, LowerLane)),
+        ("sh_e", "st_w", Gate::Door(zones::SHINGLE, zones::STRAND)),
+        ("sh_n", "ll_foot", Gate::Door(zones::SHINGLE, zones::LOWER_LANE)),
         // The Strand
         ("st_w", "st_a", OPEN),
         ("st_a", "st_b", OPEN),
@@ -1051,8 +1042,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w2_in", "st_d", OPEN),
         ("w1_out", "w1_in", barrier(1)),
         ("w2_out", "w2_in", barrier(2)),
-        ("st_e", "bo_w", Gate::Door(Strand, Boathouse)),
-        ("st_n", "fm_foot", Gate::Door(Strand, FishMarket)),
+        ("st_e", "bo_w", Gate::Door(zones::STRAND, zones::BOATHOUSE)),
+        ("st_n", "fm_foot", Gate::Door(zones::STRAND, zones::FISH_MARKET)),
         // The Boathouse
         ("bo_w", "bo_c", OPEN),
         ("bo_c", "bo_e", OPEN),
@@ -1067,7 +1058,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w3_in", "bo_se", OPEN),
         ("bo_se", "bo_e", OPEN),
         ("w3_out", "w3_in", barrier(3)),
-        ("bo_n", "tv_foot", Gate::Door(Boathouse, Taverna)),
+        ("bo_n", "tv_foot", Gate::Door(zones::BOATHOUSE, zones::TAVERNA)),
         // The Washhouse
         ("wa_sw", "wa_se", OPEN),
         ("wa_se", "wa_e", OPEN),
@@ -1078,8 +1069,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("wa_ne", "wa_e", OPEN),
         ("w4_in", "wa_e", OPEN),
         ("w4_out", "w4_in", barrier(4)),
-        ("wa_e", "ll_w", Gate::Door(Washhouse, LowerLane)),
-        ("wa_n", "ch_lo", Gate::Door(Washhouse, Chapel)),
+        ("wa_e", "ll_w", Gate::Door(zones::WASHHOUSE, zones::LOWER_LANE)),
+        ("wa_n", "ch_lo", Gate::Door(zones::WASHHOUSE, zones::CHAPEL)),
         // The Lower Lane
         ("ll_dtop", "ll_w", OPEN),
         ("ll_w", "w5_in", OPEN),
@@ -1092,8 +1083,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ll_e", "ll_se", OPEN),
         ("w5_out", "w5_in", barrier(5)),
         ("w6_out", "w6_in", barrier(6)),
-        ("ll_dtop", "sh_nw", Gate::DoorDrop(Shingle, LowerLane)),
-        ("ll_e", "fm_w", Gate::Door(LowerLane, FishMarket)),
+        ("ll_dtop", "sh_nw", Gate::DoorDrop(zones::SHINGLE, zones::LOWER_LANE)),
+        ("ll_e", "fm_w", Gate::Door(zones::LOWER_LANE, zones::FISH_MARKET)),
         // The Fish Market
         ("fm_w", "fm_sw", OPEN),
         ("fm_w", "fm_a", OPEN),
@@ -1114,9 +1105,9 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w8_in", "fm_e", OPEN),
         ("w7_out", "w7_in", barrier(7)),
         ("w8_out", "w8_in", barrier(8)),
-        ("fm_plat", "st_nm", Gate::DoorDrop(Strand, FishMarket)),
-        ("fm_e", "ta_w", Gate::Door(FishMarket, Taverna)),
-        ("fm_n", "pi_lo", Gate::Door(FishMarket, Piazza)),
+        ("fm_plat", "st_nm", Gate::DoorDrop(zones::STRAND, zones::FISH_MARKET)),
+        ("fm_e", "ta_w", Gate::Door(zones::FISH_MARKET, zones::TAVERNA)),
+        ("fm_n", "pi_lo", Gate::Door(zones::FISH_MARKET, zones::PIAZZA)),
         // The Taverna
         ("ta_w", "ta_s1", OPEN),
         ("ta_w", "ta_m1", OPEN),
@@ -1157,8 +1148,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ch_bmid", "ch_bell", OPEN),
         ("w11_out", "w11_in", barrier(11)),
         ("w12_out", "w12_in", barrier(12)),
-        ("ch_e", "pi_w", Gate::Door(Chapel, Piazza)),
-        ("ch_n", "yd_foot", Gate::Door(Chapel, LighthouseYard)),
+        ("ch_e", "pi_w", Gate::Door(zones::CHAPEL, zones::PIAZZA)),
+        ("ch_n", "yd_foot", Gate::Door(zones::CHAPEL, zones::LIGHTHOUSE_YARD)),
         // The Piazza
         ("pr0", "pr1", OPEN),
         ("pr1", "pr2", OPEN),
@@ -1184,8 +1175,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w13_out", "w13_in", barrier(13)),
         ("w14_out", "w14_in", barrier(14)),
         ("w15_out", "w15_in", barrier(15)),
-        ("pi_dtop", "fm_nw", Gate::DoorDrop(FishMarket, Piazza)),
-        ("pi_e", "ul_w", Gate::Door(Piazza, UpperLane)),
+        ("pi_dtop", "fm_nw", Gate::DoorDrop(zones::FISH_MARKET, zones::PIAZZA)),
+        ("pi_e", "ul_w", Gate::Door(zones::PIAZZA, zones::UPPER_LANE)),
         // The Upper Lane
         ("ul_w", "ul_a", OPEN),
         ("ul_w", "ul_m", OPEN),
@@ -1202,8 +1193,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ul_e", "ul_d", OPEN),
         ("w16_out", "w16_in", barrier(16)),
         ("w17_out", "w17_in", barrier(17)),
-        ("ul_e", "pe_w", Gate::Door(UpperLane, Pensione)),
-        ("ul_n", "ba_lo", Gate::Door(UpperLane, Battery)),
+        ("ul_e", "pe_w", Gate::Door(zones::UPPER_LANE, zones::PENSIONE)),
+        ("ul_n", "ba_lo", Gate::Door(zones::UPPER_LANE, zones::BATTERY)),
         // The Pensione
         ("pe_w", "pe_a", OPEN),
         ("pe_w", "pe_foot", OPEN),
@@ -1233,7 +1224,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("lh_m", "w20_in", OPEN),
         ("w20_in", "lh_nw", OPEN),
         ("w20_out", "w20_in", barrier(20)),
-        ("lh_d", "yd_w", Gate::Door(Lighthouse, LighthouseYard)),
+        ("lh_d", "yd_w", Gate::Door(zones::LIGHTHOUSE, zones::LIGHTHOUSE_YARD)),
         // The Lighthouse Yard
         ("yd_foot", "yd_mid", OPEN),
         ("yd_mid", "yd_top", OPEN),
@@ -1253,8 +1244,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("yd_w", "yd_dtop", OPEN),
         ("w21_out", "w21_in", barrier(21)),
         ("w22_out", "w22_in", barrier(22)),
-        ("yd_dtop", "ch_db", Gate::DoorDrop(Chapel, LighthouseYard)),
-        ("yd_e", "co_w", Gate::Door(LighthouseYard, KeepersCottage)),
+        ("yd_dtop", "ch_db", Gate::DoorDrop(zones::CHAPEL, zones::LIGHTHOUSE_YARD)),
+        ("yd_e", "co_w", Gate::Door(zones::LIGHTHOUSE_YARD, zones::KEEPERS_COTTAGE)),
         // The Keeper's Cottage
         ("co_w", "co_c", OPEN),
         ("co_c", "co_e", OPEN),
@@ -1267,7 +1258,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("co_w", "w23_in", OPEN),
         ("w23_out", "w23_in", barrier(23)),
         ("w24_out", "w24_in", barrier(24)),
-        ("co_e", "ba_w", Gate::Door(KeepersCottage, Battery)),
+        ("co_e", "ba_w", Gate::Door(zones::KEEPERS_COTTAGE, zones::BATTERY)),
         // The Battery
         ("ba_lo", "ba_mid", OPEN),
         ("ba_mid", "ba_top", OPEN),
@@ -1290,7 +1281,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ba_pe", "ba_pe2", OPEN),
         ("w25_out", "w25_in", barrier(25)),
         ("w26_out", "w26_in", barrier(26)),
-        ("ba_dtop", "ul_d", Gate::DoorDrop(UpperLane, Battery)),
+        ("ba_dtop", "ul_d", Gate::DoorDrop(zones::UPPER_LANE, zones::BATTERY)),
     ]
 };
 
@@ -1299,8 +1290,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::maps::map::{MapId, WINDOWS as ALL_WINDOWS};
-    use ZoneId::*;
+    use crate::maps::map::MapId;
 
     fn cove() -> &'static Layout {
         MapId::Cove.layout()
@@ -1312,8 +1302,8 @@ mod tests {
     fn every_point_of_an_indoor_cove_floor_is_within_reach_of_a_lamp_in_its_zone() {
         let layout = cove();
         assert!(layout.roofed);
-        for &zone in layout.zones.iter().filter(|&&zone| layout.indoor(zone)) {
-            let (lo, hi) = zone.volume();
+        for &zone in layout.ids().iter().filter(|&&zone| layout.indoor(zone)) {
+            let (lo, hi) = crate::maps::map::MapId::Cove.layout().volume(zone);
             let (lo, hi) = (Vec2::new(lo.x + 1.0, lo.z + 1.0), Vec2::new(hi.x - 1.0, hi.z - 1.0));
             let lamps: Vec<Vec2> = layout.lamps.iter().filter(|(lamp, _)| *lamp == zone).map(|(_, at)| Vec2::new(at.x, at.z)).collect();
             assert!(!lamps.is_empty(), "{zone:?} has no lamps");
@@ -1335,30 +1325,30 @@ mod tests {
     #[test]
     fn every_cove_zone_has_a_set_and_the_cove_a_golden_sky() {
         let layout = cove();
-        for &zone in layout.zones {
-            assert!(materials(Some(zone)).is_some(), "{zone:?} has no Material Set");
+        for &zone in layout.ids() {
+            assert!(materials(MapId::Cove, Some(zone)).is_some(), "{zone:?} has no Material Set");
         }
         assert_eq!(layout.look, crate::maps::look::GOLDEN_HOUR);
         assert!(layout.look.sky_map.is_some());
-        let (a, b) = (materials(Some(Strand)).unwrap(), materials(Some(Shingle)).unwrap());
+        let (a, b) = (materials(MapId::Cove, Some(zones::STRAND)).unwrap(), materials(MapId::Cove, Some(zones::SHINGLE)).unwrap());
         assert!(a.floor != b.floor && a.wall != b.wall);
     }
 
     /// The Cove's 16 Zones are on four levels, a storey apart, and a Run starts on the Strand.
     #[test]
     fn sixteen_zones_on_four_levels_starting_on_the_strand() {
-        assert_eq!(cove().zones.len(), 16);
-        assert_eq!(cove().start_zone(), Strand);
+        assert_eq!(cove().ids().len(), 16);
+        assert_eq!(cove().start_zone(), zones::STRAND);
         let levels = [
-            (SHORE, [SeaCave, Shingle, Strand, Boathouse]),
-            (LOWER, [Washhouse, LowerLane, FishMarket, Taverna]),
-            (UPPER, [Chapel, Piazza, UpperLane, Pensione]),
-            (HEAD, [Lighthouse, LighthouseYard, KeepersCottage, Battery]),
+            (SHORE, [zones::SEA_CAVE, zones::SHINGLE, zones::STRAND, zones::BOATHOUSE]),
+            (LOWER, [zones::WASHHOUSE, zones::LOWER_LANE, zones::FISH_MARKET, zones::TAVERNA]),
+            (UPPER, [zones::CHAPEL, zones::PIAZZA, zones::UPPER_LANE, zones::PENSIONE]),
+            (HEAD, [zones::LIGHTHOUSE, zones::LIGHTHOUSE_YARD, zones::KEEPERS_COTTAGE, zones::BATTERY]),
         ];
         for (level, zones) in levels {
             for zone in zones {
-                assert_eq!(zone.floor(), level, "{}", zone.name());
-                assert!(cove().zones.contains(&zone));
+                assert_eq!(MapId::Cove.layout().floor(zone), level, "{}", crate::maps::map::MapId::Cove.layout().zone_name(zone));
+                assert!(cove().ids().contains(&zone));
             }
         }
     }
@@ -1372,25 +1362,25 @@ mod tests {
     /// The Doors, by the two Zones they join, and what each costs: `None` for the Power Door.
     fn prices() -> HashMap<(ZoneId, ZoneId), Option<u64>> {
         HashMap::from([
-            ((Strand, Boathouse), Some(750)),
-            ((Strand, FishMarket), Some(750)),
-            ((Strand, Shingle), Some(1000)),
-            ((Shingle, SeaCave), None),
-            ((Boathouse, Taverna), Some(1000)),
-            ((FishMarket, Taverna), Some(1000)),
-            ((FishMarket, LowerLane), Some(750)),
-            ((Shingle, LowerLane), Some(1000)),
-            ((LowerLane, Washhouse), Some(1000)),
-            ((Washhouse, Chapel), Some(1250)),
-            ((FishMarket, Piazza), Some(1250)),
-            ((Chapel, Piazza), Some(1000)),
-            ((Piazza, UpperLane), Some(1000)),
-            ((UpperLane, Pensione), Some(1000)),
-            ((UpperLane, Battery), Some(1250)),
-            ((Chapel, LighthouseYard), Some(1250)),
-            ((LighthouseYard, KeepersCottage), Some(1000)),
-            ((KeepersCottage, Battery), Some(1000)),
-            ((LighthouseYard, Lighthouse), Some(1250)),
+            ((zones::STRAND, zones::BOATHOUSE), Some(750)),
+            ((zones::STRAND, zones::FISH_MARKET), Some(750)),
+            ((zones::STRAND, zones::SHINGLE), Some(1000)),
+            ((zones::SHINGLE, zones::SEA_CAVE), None),
+            ((zones::BOATHOUSE, zones::TAVERNA), Some(1000)),
+            ((zones::FISH_MARKET, zones::TAVERNA), Some(1000)),
+            ((zones::FISH_MARKET, zones::LOWER_LANE), Some(750)),
+            ((zones::SHINGLE, zones::LOWER_LANE), Some(1000)),
+            ((zones::LOWER_LANE, zones::WASHHOUSE), Some(1000)),
+            ((zones::WASHHOUSE, zones::CHAPEL), Some(1250)),
+            ((zones::FISH_MARKET, zones::PIAZZA), Some(1250)),
+            ((zones::CHAPEL, zones::PIAZZA), Some(1000)),
+            ((zones::PIAZZA, zones::UPPER_LANE), Some(1000)),
+            ((zones::UPPER_LANE, zones::PENSIONE), Some(1000)),
+            ((zones::UPPER_LANE, zones::BATTERY), Some(1250)),
+            ((zones::CHAPEL, zones::LIGHTHOUSE_YARD), Some(1250)),
+            ((zones::LIGHTHOUSE_YARD, zones::KEEPERS_COTTAGE), Some(1000)),
+            ((zones::KEEPERS_COTTAGE, zones::BATTERY), Some(1000)),
+            ((zones::LIGHTHOUSE_YARD, zones::LIGHTHOUSE), Some(1250)),
         ])
     }
 
@@ -1418,11 +1408,11 @@ mod tests {
         for (joins, price) in doors {
             let joins = joins.expect("every Door joins two Zones");
             let want = prices.iter().find(|&(&join, _)| same_join(join, joins)).map(|(_, &price)| price);
-            assert_eq!(Some(price), want, "the Door between {} and {}", joins.0.name(), joins.1.name());
+            assert_eq!(Some(price), want, "the Door between {} and {}", crate::maps::map::MapId::Cove.layout().zone_name(joins.0), crate::maps::map::MapId::Cove.layout().zone_name(joins.1));
         }
 
         // The cheapest bought way from the Strand to the Lighthouse.
-        let mut cost: HashMap<ZoneId, u64> = HashMap::from([(Strand, 0)]);
+        let mut cost: HashMap<ZoneId, u64> = HashMap::from([(zones::STRAND, 0)]);
         for _ in 0..16 {
             for (&(a, b), price) in &prices {
                 let Some(price) = price else { continue };
@@ -1433,9 +1423,9 @@ mod tests {
                 }
             }
         }
-        assert_eq!(cost[&Lighthouse], 5500);
+        assert_eq!(cost[&zones::LIGHTHOUSE], 5500);
         // Pack-a-Punch needs the Shingle too.
-        assert_eq!(cost[&Shingle], 1000);
+        assert_eq!(cost[&zones::SHINGLE], 1000);
     }
 
     /// Seven flights of stairs, each in a well in the floor of the Zone at its top, a storey deep,
@@ -1443,7 +1433,7 @@ mod tests {
     #[test]
     fn seven_flights_of_stairs_each_owned_by_the_zone_at_its_top() {
         assert_eq!(WELLS.len(), 7);
-        let flights: Vec<&Slope> = SLOPES.iter().filter(|slope| slope.rise >= STOREY && slope.foot.y + slope.rise == slope.zone.floor()).collect();
+        let flights: Vec<&Slope> = SLOPES.iter().filter(|slope| slope.rise >= STOREY && slope.foot.y + slope.rise == MapId::Cove.layout().floor(slope.zone)).collect();
         assert_eq!(flights.len(), 7);
         for well in &WELLS {
             let flight = flights
@@ -1452,8 +1442,8 @@ mod tests {
                 .expect("a flight in each well");
             assert_eq!(well.depth, STOREY);
             // It climbs out of the well's bottom at the Door end, and tops out where the well ends.
-            assert_eq!(flight.foot.y, well.zone.floor() - well.depth);
-            assert!((flight.foot.z + flight.run - well.max.y).abs() < 0.01, "{}", well.zone.name());
+            assert_eq!(flight.foot.y, MapId::Cove.layout().floor(well.zone) - well.depth);
+            assert!((flight.foot.z + flight.run - well.max.y).abs() < 0.01, "{}", crate::maps::map::MapId::Cove.layout().zone_name(well.zone));
         }
     }
 
@@ -1465,26 +1455,26 @@ mod tests {
         assert!(cove().vents.is_empty());
         assert_eq!(MapId::Cove.barriers().count(), 27);
         let counts = [
-            (Strand, 2),
-            (Boathouse, 1),
-            (Shingle, 1),
-            (SeaCave, 0),
-            (FishMarket, 2),
-            (Taverna, 2),
-            (LowerLane, 2),
-            (Washhouse, 1),
-            (Chapel, 2),
-            (Piazza, 3),
-            (UpperLane, 2),
-            (Pensione, 2),
-            (LighthouseYard, 2),
-            (Lighthouse, 1),
-            (KeepersCottage, 2),
-            (Battery, 2),
+            (zones::STRAND, 2),
+            (zones::BOATHOUSE, 1),
+            (zones::SHINGLE, 1),
+            (zones::SEA_CAVE, 0),
+            (zones::FISH_MARKET, 2),
+            (zones::TAVERNA, 2),
+            (zones::LOWER_LANE, 2),
+            (zones::WASHHOUSE, 1),
+            (zones::CHAPEL, 2),
+            (zones::PIAZZA, 3),
+            (zones::UPPER_LANE, 2),
+            (zones::PENSIONE, 2),
+            (zones::LIGHTHOUSE_YARD, 2),
+            (zones::LIGHTHOUSE, 1),
+            (zones::KEEPERS_COTTAGE, 2),
+            (zones::BATTERY, 2),
         ];
         for (zone, want) in counts {
-            let count = MapId::Cove.barriers().filter(|barrier| ALL_WINDOWS[barrier.0 as usize].0 == zone).count();
-            assert_eq!(count, want, "{} has {count} Barriers", zone.name());
+            let count = MapId::Cove.barriers().filter(|barrier| MapId::Cove.layout().windows[usize::from(barrier.0)].0 == zone).count();
+            assert_eq!(count, want, "{} has {count} Barriers", crate::maps::map::MapId::Cove.layout().zone_name(zone));
         }
         assert_eq!(cove().sapper.first, SapperTiming::DEFAULT.first);
         assert!(cove().sections.is_empty() && cove().generators.is_empty() && !cove().darkness);
@@ -1494,14 +1484,14 @@ mod tests {
     /// Yard, and specials on the Strand, the Piazza, the Lighthouse Yard and the Battery.
     #[test]
     fn hellhounds_in_every_zone_and_specials_in_four() {
-        for &zone in cove().zones {
-            let want = if matches!(zone, Strand | Piazza | LighthouseYard) { 2 } else { 1 };
-            assert_eq!(cove().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", zone.name());
+        for &zone in cove().ids() {
+            let want = if matches!(zone, zones::STRAND | zones::PIAZZA | zones::LIGHTHOUSE_YARD) { 2 } else { 1 };
+            assert_eq!(cove().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Cove.layout().zone_name(zone));
         }
         let mut specials: Vec<ZoneId> = cove().special_spawns.iter().map(|&(zone, _)| zone).collect();
-        specials.sort_by_key(|zone| *zone as u32);
-        let mut want = vec![Strand, Piazza, LighthouseYard, Battery];
-        want.sort_by_key(|zone| *zone as u32);
+        specials.sort_by_key(|zone| zone.0);
+        let mut want = vec![zones::STRAND, zones::PIAZZA, zones::LIGHTHOUSE_YARD, zones::BATTERY];
+        want.sort_by_key(|zone| zone.0);
         assert_eq!(specials, want);
     }
 
@@ -1509,7 +1499,7 @@ mod tests {
     #[test]
     fn six_box_locations_starting_in_the_taverna() {
         let zones: Vec<ZoneId> = MapId::Cove.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
-        assert_eq!(zones, [Taverna, Washhouse, Piazza, Pensione, KeepersCottage, Battery]);
+        assert_eq!(zones, [zones::TAVERNA, zones::WASHHOUSE, zones::PIAZZA, zones::PENSIONE, zones::KEEPERS_COTTAGE, zones::BATTERY]);
     }
 
     /// The five drops are one-way edges gated on the Door beside each: each joins two Zones
@@ -1527,7 +1517,7 @@ mod tests {
         assert_eq!(drops.len(), 5);
         let prices = prices();
         for drop in drops {
-            assert!(prices.keys().any(|&join| same_join(join, drop)), "no Door beside the drop between {} and {}", drop.0.name(), drop.1.name());
+            assert!(prices.keys().any(|&join| same_join(join, drop)), "no Door beside the drop between {} and {}", crate::maps::map::MapId::Cove.layout().zone_name(drop.0), crate::maps::map::MapId::Cove.layout().zone_name(drop.1));
         }
     }
 

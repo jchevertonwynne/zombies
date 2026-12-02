@@ -9,6 +9,8 @@
 //! The flame, plume and aviation materials set `fog_enabled: false`, so the brown fog (18 to
 //! 130 m) never hides them from any Zone.
 
+#[cfg(test)]
+use crate::maps::map::refinery::zones;
 use std::f32::consts::TAU;
 
 use bevy::light::NotShadowCaster;
@@ -544,7 +546,7 @@ mod tests {
     #[test]
     fn the_flare_stack_stands_in_the_flare_yard_and_in_bounds() {
         let layout = MapId::Refinery.layout();
-        let (lo, hi) = crate::maps::zone::ZoneId::FlareYard.volume();
+        let (lo, hi) = crate::maps::map::MapId::Refinery.layout().volume(zones::FLARE_YARD);
         assert!(STACK_AT.x - RING_RADIUS >= lo.x && STACK_AT.x + RING_RADIUS <= hi.x);
         assert!(STACK_AT.y - RING_RADIUS >= lo.z && STACK_AT.y + RING_RADIUS <= hi.z);
         assert_eq!((STACK_AT, STACK_TOP, TIP_TOP, RINGS), (Vec2::new(-40.0, 82.0), 38.0, 40.0, [14.0, 28.0]));

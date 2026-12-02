@@ -16,6 +16,8 @@
 //! Zone, any Player's breach breaks it, and the reward is everyone's; clients are told its standing.
 //! Swarm's Alive Cap fits the Co-op snapshot (`run::gauntlet::snapshot_tests`).
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::ecs::system::SystemParam;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::picking::Pickable;
@@ -1665,9 +1667,9 @@ mod tests {
     #[test]
     fn hold_the_line_breaks_when_the_zone_changes() {
         let mut run = ChallengeRun::new(ChallengeKind::HoldTheLine);
-        assert!(!run.in_zone(ZoneId::StartRoom), "the first Zone is the one to hold");
-        assert!(!run.in_zone(ZoneId::StartRoom));
-        assert!(run.in_zone(ZoneId::WestHall));
+        assert!(!run.in_zone(zones::greybox::START_ROOM), "the first Zone is the one to hold");
+        assert!(!run.in_zone(zones::greybox::START_ROOM));
+        assert!(run.in_zone(zones::greybox::WEST_HALL));
         assert_eq!(run.standing, Standing::Broken);
     }
 
@@ -1786,10 +1788,10 @@ mod tests {
             .insert_resource(Round::in_progress(7))
             .insert_resource(live(7, None, Some(challenge)))
             .add_systems(Update, track_challenge);
-        let host = app.world_mut().spawn((Player, LocalPlayer, Points { balance: 5000, ..default() }, PlayerZone(ZoneId::StartRoom))).id();
+        let host = app.world_mut().spawn((Player, LocalPlayer, Points { balance: 5000, ..default() }, PlayerZone(zones::greybox::START_ROOM))).id();
         let remote = app
             .world_mut()
-            .spawn((Player, Remote::new(1), Pose::default(), Points { balance: 5000, ..default() }, PlayerZone(ZoneId::StartRoom)))
+            .spawn((Player, Remote::new(1), Pose::default(), Points { balance: 5000, ..default() }, PlayerZone(zones::greybox::START_ROOM)))
             .id();
         app.update();
         (app, host, remote)
@@ -1842,8 +1844,8 @@ mod tests {
         let (mut app, host, remote) = team(ChallengeKind::HoldTheLine);
         app.update();
         assert_eq!(run_of(&app).standing, Standing::Active);
-        app.world_mut().get_mut::<PlayerZone>(host).unwrap().0 = ZoneId::StartRoom;
-        app.world_mut().get_mut::<PlayerZone>(remote).unwrap().0 = ZoneId::WestHall;
+        app.world_mut().get_mut::<PlayerZone>(host).unwrap().0 = zones::greybox::START_ROOM;
+        app.world_mut().get_mut::<PlayerZone>(remote).unwrap().0 = zones::greybox::WEST_HALL;
         app.update();
         assert_eq!(run_of(&app).standing, Standing::Broken);
     }
@@ -1852,9 +1854,9 @@ mod tests {
     fn each_player_holds_the_zone_they_started_in() {
         let (mut app, host, remote) = team(ChallengeKind::HoldTheLine);
         // Both started in Zone 1; neither moving is no breach, and a late Player's own Zone is theirs.
-        app.world_mut().get_mut::<PlayerZone>(host).unwrap().0 = ZoneId::StartRoom;
+        app.world_mut().get_mut::<PlayerZone>(host).unwrap().0 = zones::greybox::START_ROOM;
         app.update();
-        let late = app.world_mut().spawn((Player, Points::default(), PlayerZone(ZoneId::Balcony))).id();
+        let late = app.world_mut().spawn((Player, Points::default(), PlayerZone(zones::greybox::BALCONY))).id();
         app.update();
         assert_eq!(run_of(&app).standing, Standing::Active, "{remote:?} and {late:?} are where they started");
     }

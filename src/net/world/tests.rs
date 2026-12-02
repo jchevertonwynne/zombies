@@ -1,6 +1,7 @@
 //! Two or three headless games on the real Map, joined by a `Hub`: a client uses things in the
 //! world and the Host confirms, and every game shows the result.
 
+use crate::maps::map::zones;
 use super::*;
 use crate::economy::buy::resolve_use;
 use crate::maps::door::DoorPlugin;
@@ -238,7 +239,7 @@ fn a_two_player_run_on_the_sanatorium_opens_a_door_and_the_power_goes_on_for_bot
         assert_eq!(doors, 19, "game {on} builds all 19 Doors from the Layout");
     }
     // D2, Hall to West Corridor, the cheapest.
-    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((crate::maps::zone::ZoneId::WestCorridor, crate::maps::zone::ZoneId::EntranceHall)));
+    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::ENTRANCE_HALL)));
     let id = *run.world(1).get::<NetId>(door).unwrap();
     run.use_buyable(1, door, false);
     run.step(20);
@@ -263,7 +264,6 @@ fn a_two_player_run_on_the_sanatorium_opens_a_door_and_the_power_goes_on_for_bot
 fn a_two_player_run_on_the_archive_opens_a_door_and_the_power_goes_on_for_both() {
     use crate::maps::map::MapId;
     use crate::maps::power::{Power, PowerSwitch};
-    use crate::maps::zone::ZoneId;
     let mut run = Run::on(MapId::Archive, 2, &|_| {});
     run.give_points(1, 5000);
     for on in 0..3 {
@@ -273,7 +273,7 @@ fn a_two_player_run_on_the_archive_opens_a_door_and_the_power_goes_on_for_both()
         assert_eq!(doors, 15, "game {on} builds all 15 Doors from the Layout");
     }
     // D1, Catalogue Hall to the Lecture Theatre, one of the two 750s (G0 is the other).
-    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((ZoneId::CatalogueHall, ZoneId::LectureTheatre)));
+    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((zones::archive::CATALOGUE_HALL, zones::archive::LECTURE_THEATRE)));
     let id = *run.world(1).get::<NetId>(door).unwrap();
     run.use_buyable(1, door, false);
     run.step(20);
@@ -299,7 +299,6 @@ fn a_two_player_run_on_the_archive_opens_a_door_and_the_power_goes_on_for_both()
 fn a_two_player_run_on_the_refinery_opens_a_door_and_the_power_goes_on_for_both() {
     use crate::maps::map::MapId;
     use crate::maps::power::{Power, PowerSwitch};
-    use crate::maps::zone::ZoneId;
     let mut run = Run::on(MapId::Refinery, 2, &|_| {});
     run.give_points(1, 5000);
     for on in 0..3 {
@@ -309,7 +308,7 @@ fn a_two_player_run_on_the_refinery_opens_a_door_and_the_power_goes_on_for_both(
         assert_eq!(doors, 21, "game {on} builds all 21 Doors from the Layout");
     }
     // D1, the Gatehouse to the Tanker Dock.
-    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((ZoneId::Gatehouse, ZoneId::TankerDock)));
+    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((zones::refinery::GATEHOUSE, zones::refinery::TANKER_DOCK)));
     let id = *run.world(1).get::<NetId>(door).unwrap();
     run.use_buyable(1, door, false);
     run.step(20);

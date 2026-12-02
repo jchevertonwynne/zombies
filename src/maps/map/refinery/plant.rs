@@ -8,6 +8,8 @@
 //! `data::PLANT`). The heater's peepholes and the red aviation lamps (on the column's top and the heater's stack) are emissive only: no light,
 //! so they cost nothing in the light budget. Their flicker and blink are pure functions of where they stand and the clock.
 
+use crate::maps::map::MapId;
+use crate::maps::map::refinery::zones;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
@@ -16,7 +18,6 @@ use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::maps::map::build::Builder;
 use crate::maps::map::textures::{Material, Tint};
 use crate::maps::map::{Prop, PropKind, palette};
-use crate::maps::zone::ZoneId;
 use crate::state::InRun;
 
 use super::data;
@@ -114,16 +115,16 @@ fn band(b: &mut Builder, across: f32, foot: Vec3, up: f32, colour: Color) {
 pub(super) fn dress(b: &mut Builder) {
     for prop in data::PLANT.iter().filter(|prop| dressed(prop)) {
         match (prop.kind, prop.zone) {
-            (PropKind::Barrel, ZoneId::TankFarm) => tank(b, prop),
+            (PropKind::Barrel, zones::TANK_FARM) => tank(b, prop),
             (PropKind::Barrel, _) => column(b, prop),
-            (PropKind::Machine, ZoneId::FlareYard) if prop.size.x < prop.size.z + 1.0 => flare_base(b, prop),
-            (PropKind::Machine, ZoneId::FlareYard) => drum(b, prop),
-            (PropKind::Machine, ZoneId::ColumnYard) => heater(b, prop),
-            (PropKind::Machine, ZoneId::Gatehouse) if prop.size.x > 3.5 => weighbridge(b, prop),
+            (PropKind::Machine, zones::FLARE_YARD) if prop.size.x < prop.size.z + 1.0 => flare_base(b, prop),
+            (PropKind::Machine, zones::FLARE_YARD) => drum(b, prop),
+            (PropKind::Machine, zones::COLUMN_YARD) => heater(b, prop),
+            (PropKind::Machine, zones::GATEHOUSE) if prop.size.x > 3.5 => weighbridge(b, prop),
             (PropKind::Machine, _) => booth(b, prop),
             (PropKind::Sandbags, _) => sleeper(b, prop),
-            (PropKind::Pillar, ZoneId::RackRoad) => bent_post(b, prop),
-            (PropKind::Pillar, ZoneId::Substation) => stilt(b, prop),
+            (PropKind::Pillar, zones::RACK_ROAD) => bent_post(b, prop),
+            (PropKind::Pillar, zones::SUBSTATION) => stilt(b, prop),
             (PropKind::Pillar, _) => heater_stack(b, prop),
             _ => {}
         }
@@ -133,7 +134,7 @@ pub(super) fn dress(b: &mut Builder) {
 
 /// A storage tank: a weathered steel skin with trim paint rings, under a `metal_plate` cone roof.
 fn tank(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     let (across, tall) = (prop.size.x + 2.0 * SKIN, prop.size.y);
     pipe(b, across, tall, prop.at, RUST, Some((Material::RustyMetal04, TANK_TINT)));
     for up in [tall * 0.33, tall * 0.66, tall - 0.12] {
@@ -148,7 +149,7 @@ fn tank(b: &mut Builder, prop: &Prop) {
 
 /// The cracking column: 6 m of corrugated cladding to y 30, rings at each deck, a dome and a red aviation lamp on top.
 fn column(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     let across = prop.size.x + 2.0 * SKIN;
     pipe(b, across, COLUMN_TOP, prop.at, CLADDING, Some((Material::CorrugatedIron03, COLUMN_TINT)));
     for up in [1.0, 4.4, 8.4, 14.0, 22.0, COLUMN_TOP - 0.4] {
@@ -160,7 +161,7 @@ fn column(b: &mut Builder, prop: &Prop) {
 
 /// The knockout drum: a horizontal cylinder with dished ends on two concrete saddles.
 fn drum(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     let (long, across) = (prop.size.x, prop.size.z.min(prop.size.y) - 0.7);
     let saddle_top = 0.7;
     let middle = prop.at + Vec3::Y * (saddle_top + across / 2.0);
@@ -181,7 +182,7 @@ fn drum(b: &mut Builder, prop: &Prop) {
 
 /// The flare stack's base: a concrete plinth and a rusty knock-out pot the 1.6 m stack rises from.
 fn flare_base(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     slab(b, Vec3::new(prop.size.x, 0.8, prop.size.z), prop.at, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     pipe(b, 3.0, prop.size.y - 0.8, prop.at + Vec3::Y * 0.8, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [1.4, 2.6, prop.size.y - 0.16] {
@@ -191,7 +192,7 @@ fn flare_base(b: &mut Builder, prop: &Prop) {
 
 /// The fired heater: a rusty box with its stack's breeching, a pair of trim bands and its eight glowing peepholes.
 fn heater(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     let size = prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN);
     slab(b, size, prop.at, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [0.5, 2.5] {
@@ -208,7 +209,7 @@ fn heater(b: &mut Builder, prop: &Prop) {
 
 /// The heater's stack: 1.2 m of rusty steel to y 20, bands, and a red aviation lamp on top.
 fn heater_stack(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     pipe(b, prop.size.x, prop.size.y, prop.at, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [3.0, 9.0, 15.0, prop.size.y - 0.2] {
         band(b, prop.size.x + 0.1, prop.at, up, trim);
@@ -218,7 +219,7 @@ fn heater_stack(b: &mut Builder, prop: &Prop) {
 
 /// The weighbridge island: a concrete plinth under a steel weighing house, hazard-striped along its kerb.
 fn weighbridge(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     slab(b, prop.size.with_y(1.0) + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.1, 0.12, prop.size.z + 0.1), prop.at + Vec3::Y * 0.9, HAZARD, None);
     slab(b, Vec3::new(prop.size.x - 0.4, prop.size.y - 1.0, prop.size.z - 0.4), prop.at + Vec3::Y * 1.0, CONTAINER, Some((Material::ContainerSide, Color::WHITE)));
@@ -227,7 +228,7 @@ fn weighbridge(b: &mut Builder, prop: &Prop) {
 
 /// The gatehouse booth: a steel cabin with a lit window, under a flat overhanging roof.
 fn booth(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, CONTAINER, Some((Material::ContainerSide, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.5, 0.15, prop.size.z + 0.5), prop.at + Vec3::Y * (prop.size.y - 0.02), DARK_STEEL, Some((Material::MetalPlate, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.06, 0.12, prop.size.z + 0.06), prop.at + Vec3::Y * 0.9, trim, None);
@@ -237,7 +238,7 @@ fn booth(b: &mut Builder, prop: &Prop) {
 
 /// A rack sleeper: a concrete kerb with a trim cap and an expansion joint every 4 m.
 fn sleeper(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     let (long_z, low) = (prop.size.z > prop.size.x, prop.at);
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), low, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.08, 0.06, prop.size.z + 0.08), low + Vec3::Y * (prop.size.y - 0.02), trim, None);
@@ -263,7 +264,7 @@ fn bent_post(b: &mut Builder, prop: &Prop) {
 
 /// A stilt under the Control House: a steel column in a base plate and a cap plate.
 fn stilt(b: &mut Builder, prop: &Prop) {
-    let trim = palette(Some(prop.zone)).trim;
+    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, RUST, Some((Material::RustyMetal04, Color::srgb(0.6, 0.6, 0.6))));
     slab(b, Vec3::new(prop.size.x + 0.36, 0.14, prop.size.z + 0.36), prop.at, CONCRETE, None);
     slab(b, Vec3::new(prop.size.x + 0.2, 0.1, prop.size.z + 0.2), prop.at + Vec3::Y * (prop.size.y - 0.3), trim, None);
@@ -271,8 +272,8 @@ fn stilt(b: &mut Builder, prop: &Prop) {
 
 /// Each bent's cross beam under the Rack Walk (its deck's underside is y 3.8), and the six pipe runs that lie along the rack at y 2.6 to 3.1.
 fn rack_beams_and_pipes(b: &mut Builder) {
-    let rack = ZoneId::RackRoad;
-    let trim = palette(Some(rack)).trim;
+    let rack = zones::RACK_ROAD;
+    let trim = palette(MapId::Refinery, Some(rack)).trim;
     for z in [26.0, 34.0, 42.0, 50.0] {
         slab(b, Vec3::new(6.8, 0.3, 0.3), Vec3::new(0.0, 3.35, z), RUST, Some((Material::RustyMetal04, Color::srgb(0.55, 0.55, 0.55))));
         slab(b, Vec3::new(6.8, 0.06, 0.4), Vec3::new(0.0, 3.62, z), trim, None);

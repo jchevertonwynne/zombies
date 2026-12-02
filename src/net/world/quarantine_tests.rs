@@ -2,6 +2,7 @@
 //! who comes back while a Wing is Sealed is told the stage and the Sealed pose, and a client caught in
 //! a sweep lands outside on its own screen.
 
+use crate::maps::map::zones;
 use avian3d::prelude::{Position, SpatialQuery, SpatialQueryFilter};
 use bevy::ecs::system::RunSystemOnce;
 
@@ -259,7 +260,7 @@ fn long_ward_lamps(run: &mut Run, on: usize) -> f32 {
     let mut query = world.query::<(&crate::maps::darkness::Lamp, &SpotLight)>();
     let levels: Vec<f32> = query
         .iter(world)
-        .filter(|(lamp, _)| lamp.zone == crate::maps::zone::ZoneId::LongWard)
+        .filter(|(lamp, _)| lamp.zone == zones::sanatorium::LONG_WARD)
         .map(|(_, spot)| spot.intensity / (SPOT_LAMP_INTENSITY * look))
         .collect();
     assert!(!levels.is_empty());
@@ -288,8 +289,8 @@ fn a_clients_beacons_wing_lamps_and_text_follow_the_hosts_stages() {
         assert!(is_dark(&lenses(&mut run, on, 1)), "another Wing's beacons stay dark");
         assert_eq!(lights_shown(&mut run, on), (2, 0), "a spot over each outside face, game {on}");
         let quarantine = *run.world(on).resource::<Quarantine>();
-        assert_eq!(stage_text(MapId::Sanatorium, &quarantine, Some(crate::maps::zone::ZoneId::LongWard)).as_deref(), Some("Quarantine: the West Wing seals in 8"));
-        assert_eq!(stage_text(MapId::Sanatorium, &quarantine, Some(crate::maps::zone::ZoneId::Refectory)), None);
+        assert_eq!(stage_text(MapId::Sanatorium, &quarantine, Some(zones::sanatorium::LONG_WARD)).as_deref(), Some("Quarantine: the West Wing seals in 8"));
+        assert_eq!(stage_text(MapId::Sanatorium, &quarantine, Some(zones::sanatorium::REFECTORY)), None);
     }
     // Sealed: steady red x8, a point light each, the Wing's lamps held at 0.35.
     host_shows(&mut run, QuarantineStage::Sealed, Some(0), 5.0);

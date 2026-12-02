@@ -5,6 +5,8 @@
 //! A Power-up sits solid, then blinks and vanishes. Timed ones restart if picked up again, and
 //! their timers run through the Intermission but freeze on Pause.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::{Rng, RngExt};
@@ -885,14 +887,14 @@ mod tests {
     #[test]
     fn drops_land_only_in_zones_the_player_can_reach() {
         const JOINS: &[(ZoneId, ZoneId)] = MapId::Greybox.layout().fixed_joins;
-        let start_only = reachable_zones(ZoneId::StartRoom, JOINS);
-        assert_eq!(start_only.iter().collect::<Vec<_>>(), [ZoneId::StartRoom]);
+        let start_only = reachable_zones(zones::greybox::START_ROOM, JOINS);
+        assert_eq!(start_only.iter().collect::<Vec<_>>(), [zones::greybox::START_ROOM]);
 
-        let joins = [JOINS[0], JOINS[1], (ZoneId::StartRoom, ZoneId::WestHall)];
-        let reached = reachable_zones(ZoneId::StartRoom, &joins);
-        for zone in [ZoneId::StartRoom, ZoneId::WestHall, ZoneId::Balcony, ZoneId::Yard] {
+        let joins = [JOINS[0], JOINS[1], (zones::greybox::START_ROOM, zones::greybox::WEST_HALL)];
+        let reached = reachable_zones(zones::greybox::START_ROOM, &joins);
+        for zone in [zones::greybox::START_ROOM, zones::greybox::WEST_HALL, zones::greybox::BALCONY, zones::greybox::YARD] {
             assert!(reached.contains(zone));
         }
-        assert!(!reached.contains(ZoneId::EastHall));
+        assert!(!reached.contains(zones::greybox::EAST_HALL));
     }
 }

@@ -5,6 +5,8 @@
 //! when it can reach, and vaults in once the last Plank is gone. The Player holds the Use key to
 //! put Planks back for Points, up to a Round cap.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::authority::HostSimulation;
@@ -13,7 +15,7 @@ use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
 use crate::economy::buy::{Buyable, Focus, Held, Nearby, UseRequest};
 use crate::maps::map::textures::{Material, Shape, Textured, box_uv_mesh};
-use crate::maps::map::{BarrierId, MapId, WALL_THICKNESS, WINDOWS, window_centre, window_spawn};
+use crate::maps::map::{BarrierId, MapId, WALL_THICKNESS, window_centre, window_spawn};
 use bevy_transform_interpolation::TranslationEasingState;
 use crate::modifier::{Modifier, Modifiers, Stat, resolve, resolve_points};
 use crate::enemies::nav::Route;
@@ -54,13 +56,13 @@ const TORN_PLANK_SECS: f32 = 2.5;
 /// The Plank count of every Barrier. Carpenter restores them all at once.
 #[derive(Resource)]
 pub struct Barriers {
-    planks: [u8; WINDOWS.len()],
+    planks: [u8; BarrierId::COUNT],
 }
 
 impl Default for Barriers {
     fn default() -> Self {
         Self {
-            planks: [BARRIER_PLANKS; WINDOWS.len()],
+            planks: [BARRIER_PLANKS; BarrierId::COUNT],
         }
     }
 }
@@ -113,7 +115,7 @@ impl Barriers {
     /// Puts every Plank back on every Barrier, as Carpenter does. It pays nothing here and never
     /// touches the rebuild cap.
     pub fn restore_all(&mut self) {
-        self.planks = [BARRIER_PLANKS; WINDOWS.len()];
+        self.planks = [BARRIER_PLANKS; BarrierId::COUNT];
     }
 }
 
@@ -296,8 +298,8 @@ struct Plank(u8);
 
 /// The messages for a Plank gone from or put back on `barrier`, as the Host says, for the sounds
 /// and the torn Plank's toss.
-pub fn plank_news(barrier: BarrierId, way: std::cmp::Ordering, left: u8) -> (Option<PlankTorn>, Option<PlankRebuilt>) {
-    let at = window_centre(barrier) + Vec3::Y * 1.2;
+pub fn plank_news(map: MapId, barrier: BarrierId, way: std::cmp::Ordering, left: u8) -> (Option<PlankTorn>, Option<PlankRebuilt>) {
+    let at = window_centre(map, barrier) + Vec3::Y * 1.2;
     match way {
         std::cmp::Ordering::Less => (Some(PlankTorn { at, barrier, plank: left }), None),
         std::cmp::Ordering::Greater => (None, Some(PlankRebuilt { at })),
@@ -351,7 +353,7 @@ pub struct FlingOutside {
 /// The window of `map` whose centre is nearest `at`.
 pub fn nearest_window(map: MapId, at: Vec3) -> BarrierId {
     map.barriers()
-        .min_by(|&a, &b| window_centre(a).distance(at).total_cmp(&window_centre(b).distance(at)))
+        .min_by(|&a, &b| window_centre(map, a).distance(at).total_cmp(&window_centre(map, b).distance(at)))
         .expect("every Map has windows")
 }
 
@@ -365,6 +367,7 @@ pub fn fling_outside(
     map: Res<MapId>,
     mut zombies: Query<(&Zombie, &mut Transform, Option<&mut TranslationEasingState>, Option<&mut Route>), (Without<Dying>, Without<Entering>)>,
 ) {
+    let map = *map;
     for &FlingOutside { zombie: entity } in requests.read() {
         let Ok((zombie, mut transform, easing, route)) = zombies.get_mut(entity) else {
             continue;
@@ -372,15 +375,15 @@ pub fn fling_outside(
         if zombie.is_hellhound() || zombie.is_nova_crawler() {
             continue;
         }
-        let barrier = nearest_window(*map, transform.translation);
-        transform.translation = window_spawn(barrier) + Vec3::Y * (zombie.half_height() + 0.02);
+        let barrier = nearest_window(map, transform.translation);
+        transform.translation = window_spawn(map, barrier) + Vec3::Y * (zombie.half_height() + 0.02);
         if let Some(mut easing) = easing {
             easing.start = Some(transform.translation);
         }
         if let Some(mut route) = route {
             *route = Route::default();
         }
-        commands.entity(entity).insert(Entering::new(barrier));
+        commands.entity(entity).insert(Entering::new(map, barrier));
     }
 }
 
@@ -407,9 +410,9 @@ enum Stage {
 
 impl Entering {
     /// A Zombie just spawned outside `barrier`, picking its place in the waiting group.
-    pub fn new(barrier: BarrierId) -> Self {
-        let (out, along) = window_axes(barrier);
-        let place = window_centre(barrier)
+    pub fn new(map: MapId, barrier: BarrierId) -> Self {
+        let (out, along) = window_axes(map, barrier);
+        let place = window_centre(map, barrier)
             + out * rand::random_range(WAIT_OUT)
             + along * rand::random_range(-WAIT_ALONG..WAIT_ALONG);
         Self {
@@ -462,8 +465,8 @@ fn vault_variant() -> u8 {
 }
 
 /// The window's way out, and the way along the wall.
-fn window_axes(barrier: BarrierId) -> (Vec3, Vec3) {
-    let (_, _, out) = WINDOWS[barrier.0 as usize];
+fn window_axes(map: MapId, barrier: BarrierId) -> (Vec3, Vec3) {
+    let (_, _, out) = map.layout().windows[usize::from(barrier.0)];
     let out = Vec3::new(out.x, 0.0, out.y);
     (out, Vec3::new(-out.z, 0.0, out.x))
 }
@@ -488,23 +491,23 @@ fn plank_transform(p: u8) -> Transform {
 }
 
 /// A Barrier's own Transform, on its window.
-fn barrier_transform(barrier: BarrierId) -> Transform {
-    let (out, _) = window_axes(barrier);
-    Transform::from_translation(window_centre(barrier)).looking_to(out, Vec3::Y)
+fn barrier_transform(map: MapId, barrier: BarrierId) -> Transform {
+    let (out, _) = window_axes(map, barrier);
+    Transform::from_translation(window_centre(map, barrier)).looking_to(out, Vec3::Y)
 }
 
 /// Where a Zombie's feet stand at an attack spot.
-fn spot_at(barrier: BarrierId, spot: usize) -> Vec3 {
-    let (out, along) = window_axes(barrier);
-    window_centre(barrier) + out * SPOT_OUT + along * SPOT_ALONG[spot]
+fn spot_at(map: MapId, barrier: BarrierId, spot: usize) -> Vec3 {
+    let (out, along) = window_axes(map, barrier);
+    window_centre(map, barrier) + out * SPOT_OUT + along * SPOT_ALONG[spot]
 }
 
 /// Where a vault from `spot` lands: inside the room, in front of that spot rather than at the
 /// window's centre, so Zombies that vault together don't land on top of each other.
-fn landing_at(barrier: BarrierId, spot: usize) -> Vec3 {
-    let (out, along) = window_axes(barrier);
+fn landing_at(map: MapId, barrier: BarrierId, spot: usize) -> Vec3 {
+    let (out, along) = window_axes(map, barrier);
     let slot = spot as f32 - (BARRIER_ATTACK_SPOTS - 1) as f32 / 2.0;
-    window_centre(barrier) - out * VAULT_IN + along * slot * LAND_SPACING
+    window_centre(map, barrier) - out * VAULT_IN + along * slot * LAND_SPACING
 }
 
 pub struct BarrierPlugin;
@@ -544,6 +547,7 @@ fn spawn_barriers(
     mut materials: ResMut<Assets<StandardMaterial>>,
     map: Res<MapId>,
 ) {
+    let map = *map;
     // Each Plank's mesh carries its own box UVs into the weathered wood, a different stretch of
     // grain for each place in the stack, so the Planks don't repeat.
     let planks: Vec<Handle<Mesh>> = (0..BARRIER_PLANKS)
@@ -566,7 +570,7 @@ fn spawn_barriers(
                 // Its Buyable comes and goes with missing Planks; see `show_planks`.
                 Held,
                 Nearby,
-                barrier_transform(barrier),
+                barrier_transform(map, barrier),
                 Visibility::default(),
             ))
             .with_children(|window| {
@@ -588,20 +592,21 @@ fn spawn_barriers(
 }
 
 /// A torn-off Plank comes away in the Zombie's hands and is flung out through the window, aside.
-fn toss_torn_planks(mut commands: Commands, mut torn: MessageReader<PlankTorn>, look: Option<Res<PlankLook>>) {
+fn toss_torn_planks(mut commands: Commands, mut torn: MessageReader<PlankTorn>, look: Option<Res<PlankLook>>, map: Res<MapId>) {
+    let map = *map;
     let Some(look) = look else {
         torn.clear();
         return;
     };
     for plank in torn.read() {
-        let (out, along) = window_axes(plank.barrier);
-        let from = barrier_transform(plank.barrier) * plank_transform(plank.plank);
+        let (out, along) = window_axes(map, plank.barrier);
+        let from = barrier_transform(map, plank.barrier) * plank_transform(plank.plank);
         let aside = if rand::random_bool(0.5) { 1.0 } else { -1.0 };
         commands.spawn((
             InRun,
             Name::new("Torn Plank"),
             TornPlank {
-                floor: window_centre(plank.barrier).y,
+                floor: window_centre(map, plank.barrier).y,
                 velocity: out * rand::random_range(2.0..3.5)
                     + along * aside * rand::random_range(0.5..2.0)
                     + Vec3::Y * rand::random_range(1.5..3.0),
@@ -670,7 +675,9 @@ pub(crate) fn enter_through_windows(
     mut cues: MessageWriter<PlayCue>,
     round: Res<Round>,
     time: Res<Time>,
+    map: Res<MapId>,
 ) {
+    let map = *map;
     let entries = players.first().and_then(|player| players.modifiers(player.entity)).map_or(&[][..], |modifiers| &modifiers.0[..]);
     let tear_damage = plank_tear_damage(round.number, entries);
     // The Player whose entries decide the tear's damage is the one it credits.
@@ -686,8 +693,8 @@ pub(crate) fn enter_through_windows(
 
     for (entity, zombie, mut entering, mut transform) in &mut zombies {
         let barrier = entering.barrier;
-        let (out, _) = window_axes(barrier);
-        let centre = window_centre(barrier);
+        let (out, _) = window_axes(map, barrier);
+        let centre = window_centre(map, barrier);
         let height = transform.translation.y;
 
         // A waiting Zombie takes the nearest free spot as soon as there is one.
@@ -696,7 +703,7 @@ pub(crate) fn enter_through_windows(
                 .filter(|&spot| !taken.contains(&(barrier, spot)))
                 .min_by(|&a, &b| {
                     let d =
-                        |spot| spot_at(barrier, spot).distance(transform.translation.with_y(centre.y));
+                        |spot| spot_at(map, barrier, spot).distance(transform.translation.with_y(centre.y));
                     d(a).total_cmp(&d(b))
                 });
             if let Some(spot) = free {
@@ -713,7 +720,7 @@ pub(crate) fn enter_through_windows(
                 walk_toward(&mut transform, place.with_y(height), zombie.speed() * dt);
             }
             Stage::AtSpot { spot, next } => {
-                let at = spot_at(barrier, spot).with_y(height);
+                let at = spot_at(map, barrier, spot).with_y(height);
                 if !walk_toward(&mut transform, at, zombie.speed() * dt) {
                     continue;
                 }
@@ -779,14 +786,14 @@ pub(crate) fn enter_through_windows(
                 entering.stage = Stage::Vaulting {
                     elapsed: 0.0,
                     from: transform.translation,
-                    to: landing_at(barrier, spot).with_y(height),
+                    to: landing_at(map, barrier, spot).with_y(height),
                     variant: vault_variant(),
                 };
             }
             Stage::Vaulting { elapsed, from, to, variant } => {
                 let elapsed = elapsed + dt;
                 let t = (elapsed / vault_secs(zombie.is_crawler())).min(1.0);
-                transform.translation = vault_at(barrier, from, to, t);
+                transform.translation = vault_at(map, barrier, from, to, t);
                 face(&mut transform, -out);
                 if t >= 1.0 {
                     // In: from here it hunts the Player like any other Zombie, planning at once.
@@ -806,9 +813,9 @@ pub(crate) fn enter_through_windows(
 /// Zombie at progress `t`, from 0 to 1. It climbs up onto the Sill, crosses the wall with its feet
 /// clear of the Sill's top, then drops down into the room. `from` and `to` are the body's place
 /// standing on the floor, so the climb lifts it by the Sill's height.
-fn vault_at(barrier: BarrierId, from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let (out, _) = window_axes(barrier);
-    let wall = window_centre(barrier);
+fn vault_at(map: MapId, barrier: BarrierId, from: Vec3, to: Vec3, t: f32) -> Vec3 {
+    let (out, _) = window_axes(map, barrier);
+    let wall = window_centre(map, barrier);
     let lift = Vec3::Y * (WINDOW_SILL_HEIGHT + VAULT_CLEARANCE);
     // Where the body is just clear of the Sill on either side: half the wall and the body's radius
     // from the wall line, keeping each end's place along the wall.
@@ -880,7 +887,9 @@ pub(crate) fn rebuild_barriers(
     mut players: Query<(&Modifiers, &mut Points, &mut PlankTally), With<Player>>,
     mut awarded: MessageWriter<PointsAwarded>,
     mut rebuilt: MessageWriter<PlankRebuilt>,
+    map: Res<MapId>,
 ) {
+    let map = *map;
     for request in requests.read() {
         let Ok(window) = windows.get(request.buyable) else { continue };
         let barrier = window.0;
@@ -890,7 +899,7 @@ pub(crate) fn rebuild_barriers(
         let Ok((modifiers, mut points, mut tally)) = players.get_mut(request.player) else { continue };
         barriers.rebuild(barrier);
         rebuilt.write(PlankRebuilt {
-            at: window_centre(barrier) + Vec3::Y * 1.2,
+            at: window_centre(map, barrier) + Vec3::Y * 1.2,
         });
         let reward = tally.pay(round.number, PlankRates::resolve(round.number, &modifiers.0));
         if reward > 0 {
@@ -935,7 +944,9 @@ fn show_planks(
     windows: Query<(Entity, &Barrier, Has<Buyable>, &Children)>,
     mut planks: Query<(Entity, &Plank, &mut Visibility)>,
     barriers: Res<Barriers>,
+    map: Res<MapId>,
 ) {
+    let map = *map;
     for (entity, window, has_prompt, children) in &windows {
         let left = barriers.planks(window.0);
         for child in children {
@@ -954,10 +965,10 @@ fn show_planks(
         }
         let wants_prompt = left < BARRIER_PLANKS;
         if wants_prompt && !has_prompt {
-            let (out, _) = window_axes(window.0);
+            let (out, _) = window_axes(map, window.0);
             commands.entity(entity).insert(Buyable {
                 // The inside face of the window, about chest height. Used, not bought: no price.
-                use_point: window_centre(window.0) - out * 0.3 + Vec3::Y * 1.2,
+                use_point: window_centre(map, window.0) - out * 0.3 + Vec3::Y * 1.2,
                 prompt: "Hold F to rebuild Barrier".into(),
                 price: None,
                 range: BARRIER_REBUILD_RANGE,
@@ -971,16 +982,17 @@ fn show_planks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::map::every_window;
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn every_plank_sits_on_the_players_side_of_its_barrier() {
-        for index in 0..WINDOWS.len() {
-            let barrier = BarrierId(index as u8);
-            let (out, _) = window_axes(barrier);
-            let centre = window_centre(barrier);
+        for (map, barrier, _) in every_window() {
+            let index = barrier.0;
+            let (out, _) = window_axes(map, barrier);
+            let centre = window_centre(map, barrier);
             for p in 0..BARRIER_PLANKS {
-                let at = (barrier_transform(barrier) * plank_transform(p)).translation;
+                let at = (barrier_transform(map, barrier) * plank_transform(p)).translation;
                 assert!((at - centre).dot(out) < 0.0, "Plank {p} of Barrier {index} is on the Zombies' side");
             }
         }
@@ -1043,7 +1055,7 @@ mod tests {
     #[test]
     fn every_barrier_starts_with_six_planks() {
         let barriers = Barriers::default();
-        for i in 0..WINDOWS.len() {
+        for i in 0..BarrierId::COUNT {
             assert_eq!(barriers.planks(BarrierId(i as u8)), 6);
             assert!(!barriers.is_open(BarrierId(i as u8)));
         }
@@ -1053,9 +1065,7 @@ mod tests {
     fn the_greybox_has_twenty_one_barriers_and_none_in_the_yard() {
         assert_eq!(MapId::Greybox.barriers().count(), 21);
         assert!(
-            WINDOWS
-                .iter()
-                .all(|(zone, ..)| *zone != crate::maps::zone::ZoneId::Yard)
+            MapId::Greybox.layout().windows.iter().all(|(zone, ..)| *zone != zones::greybox::YARD)
         );
     }
 
@@ -1322,17 +1332,17 @@ mod tests {
         let standing = 1.0;
         // Within this far of the wall line, a Zombie's body is over the Sill.
         let over_sill = WALL_THICKNESS / 2.0 + ZOMBIE_RADIUS;
-        for i in 0..WINDOWS.len() {
-            let barrier = BarrierId(i as u8);
-            let (out, _) = window_axes(barrier);
+        for (map, barrier, _) in every_window() {
+            let i = format!("{} {}", map.name(), barrier.0);
+            let (out, _) = window_axes(map, barrier);
             for spot in 0..BARRIER_ATTACK_SPOTS {
-                let from = spot_at(barrier, spot).with_y(standing);
-                let to = landing_at(barrier, spot).with_y(standing);
-                assert!(vault_at(barrier, from, to, 0.0).distance(from) < 1e-4, "window {i} spot {spot} start");
-                assert!(vault_at(barrier, from, to, 1.0).distance(to) < 1e-4, "window {i} spot {spot} end");
+                let from = spot_at(map, barrier, spot).with_y(standing);
+                let to = landing_at(map, barrier, spot).with_y(standing);
+                assert!(vault_at(map, barrier, from, to, 0.0).distance(from) < 1e-4, "window {i} spot {spot} start");
+                assert!(vault_at(map, barrier, from, to, 1.0).distance(to) < 1e-4, "window {i} spot {spot} end");
                 for step in 0..=200 {
-                    let at = vault_at(barrier, from, to, step as f32 / 200.0);
-                    let across = (at - window_centre(barrier)).dot(out);
+                    let at = vault_at(map, barrier, from, to, step as f32 / 200.0);
+                    let across = (at - window_centre(map, barrier)).dot(out);
                     if across.abs() <= over_sill {
                         let feet = at.y - standing;
                         assert!(
@@ -1347,10 +1357,9 @@ mod tests {
 
     #[test]
     fn a_zombie_is_flung_out_past_the_window_nearest_it() {
-        for (i, window) in WINDOWS.iter().enumerate() {
-            let barrier = BarrierId(i as u8);
-            let (out, _) = window_axes(barrier);
-            assert_eq!(nearest_window(window.0.map(), window_centre(barrier) - out * 1.5), barrier, "window {i}");
+        for (map, barrier, _) in every_window() {
+            let (out, _) = window_axes(map, barrier);
+            assert_eq!(nearest_window(map, window_centre(map, barrier) - out * 1.5), barrier, "{} window {}", map.name(), barrier.0);
         }
     }
 
@@ -1361,8 +1370,8 @@ mod tests {
             app.add_message::<FlingOutside>().add_systems(FixedUpdate, fling_outside);
         });
         let barrier = BarrierId(0);
-        let (out, _) = window_axes(barrier);
-        let inside = window_centre(barrier).with_y(0.0) - out * 3.0;
+        let (out, _) = window_axes(MapId::Greybox, barrier);
+        let inside = window_centre(MapId::Greybox, barrier).with_y(0.0) - out * 3.0;
         let zombie = sim.spawn(inside, None);
         sim.run(2);
         sim.send(FlingOutside { zombie });
@@ -1371,19 +1380,19 @@ mod tests {
         assert_eq!(world.get::<Entering>(zombie).map(|entering| entering.barrier), Some(barrier));
         let at = world.get::<Transform>(zombie).unwrap().translation;
         assert!(crate::enemies::nav::zone_at(MapId::Greybox, at.with_y(0.1)).is_none(), "{at} is still inside");
-        assert!(at.with_y(0.0).distance(window_spawn(barrier).with_y(0.0)) < 1.0, "{at} is far from its window");
+        assert!(at.with_y(0.0).distance(window_spawn(crate::maps::map::MapId::Greybox, barrier).with_y(0.0)) < 1.0, "{at} is far from its window");
     }
 
     #[test]
     fn attack_spots_sit_outside_their_window() {
-        for (i, window) in WINDOWS.iter().enumerate() {
-            let barrier = BarrierId(i as u8);
+        for (map, barrier, window) in every_window() {
+            let i = format!("{} {}", map.name(), barrier.0);
             for spot in 0..BARRIER_ATTACK_SPOTS {
-                let at = spot_at(barrier, spot);
+                let at = spot_at(map, barrier, spot);
                 // Outside every Zone, or (the Polder's, in a partition's walled strip) in the window's own.
-                let there = crate::enemies::nav::zone_at(window.0.map(), at + Vec3::Y * 0.1);
+                let there = crate::enemies::nav::zone_at(map, at + Vec3::Y * 0.1);
                 assert!(there.is_none() || there == Some(window.0), "window {i} spot {spot}");
-                assert!(at.distance(window_centre(barrier)) < 1.0);
+                assert!(at.distance(window_centre(map, barrier)) < 1.0);
             }
         }
     }

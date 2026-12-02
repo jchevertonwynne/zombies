@@ -1,11 +1,12 @@
 //! The Archive's lamps and daylight (#535), on a built Map.
 
+use crate::maps::map::zones;
 use super::lamp_flicker::{self, LampFlicker};
 use super::tests::{playing, playing_with, run};
 use super::*;
 use crate::maps::map::archive::daylight::{MOTES, Mote};
 
-const CELLAR: [ZoneId; 5] = [ZoneId::FloodedCellar, ZoneId::Undercroft, ZoneId::StrongRoom, ZoneId::PumpRoom, ZoneId::WellStair];
+const CELLAR: [ZoneId; 5] = [zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT, zones::archive::STRONG_ROOM, zones::archive::PUMP_ROOM, zones::archive::WELL_STAIR];
 
 /// The Archive, built and Playing, with the Power off.
 fn archive() -> App {

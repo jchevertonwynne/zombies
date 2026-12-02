@@ -64,9 +64,9 @@ fn the_refinery_has_no_infill_out_of_doors() {
     let layout = MapId::Refinery.layout();
     assert_eq!(layout.infills.len(), 7);
     for infill in layout.infills {
-        assert!(layout.indoor(infill.zone), "the Infill at {}..{} is in the out-of-doors {}", infill.min, infill.max, infill.zone.name());
+        assert!(layout.indoor(infill.zone), "the Infill at {}..{} is in the out-of-doors {}", infill.min, infill.max, crate::maps::map::MapId::Refinery.layout().zone_name(infill.zone));
     }
     // The sheds' Infills stand to the top of their 3.6 m walls (not the storey over them), and the Control House's a storey up.
-    assert_eq!(layout.infills[0].span(), (0.0, 3.6));
-    assert_eq!(layout.infills[6].span(), (4.0, 8.0));
+    assert_eq!(layout.infills[0].span(crate::maps::map::MapId::Refinery), (0.0, 3.6));
+    assert_eq!(layout.infills[6].span(crate::maps::map::MapId::Refinery), (4.0, 8.0));
 }

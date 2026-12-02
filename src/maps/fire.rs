@@ -953,7 +953,7 @@ mod tests {
     use crate::economy::points::Points;
     use crate::enemies::zombie::headless::Sim;
     use crate::maps::door::Door;
-    use crate::maps::zone::{ActiveZones, ZoneSet};
+    use crate::maps::zone::ActiveZones;
     use crate::players::player::{Player, Stance};
 
     fn refinery_sim() -> Sim {
@@ -972,7 +972,7 @@ mod tests {
                 .add_message::<RefusedByPlayer>()
                 .add_systems(Update, crate::economy::buy::resolve_use.in_set(HostSimulation));
         });
-        sim.world_mut().resource_mut::<ActiveZones>().0 = ZoneSet::from_iter(crate::maps::zone::ZoneId::ALL);
+        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
         let world = sim.world_mut();
         let mut doors = world.query::<&mut Door>();
         for mut door in doors.iter_mut(world) {

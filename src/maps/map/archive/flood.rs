@@ -10,6 +10,8 @@
 //! the ripples are code-built, the pages are `DecalPiece`s that wait for their file or are left
 //! out, and the tide mark is a textured box that stays plain paint until its material loads.
 
+use crate::maps::map::MapId;
+use crate::maps::map::archive::zones;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::light::NotShadowCaster;
@@ -48,12 +50,12 @@ const fn drip(zone: ZoneId, x: f32, y: f32, z: f32) -> DripPoint {
 /// The 6 drip points: between the piers over the Pool (at its surface), between the Undercroft's
 /// columns and at the foot of the Well Stair (on the floor, in a puddle).
 pub const DRIPS: [DripPoint; 6] = [
-    drip(ZoneId::FloodedCellar, -8.0, 0.5, 14.0),
-    drip(ZoneId::FloodedCellar, 0.0, 0.5, 6.0),
-    drip(ZoneId::FloodedCellar, 8.0, 0.5, 14.0),
-    drip(ZoneId::Undercroft, -12.5, 0.0, 26.0),
-    drip(ZoneId::Undercroft, -7.5, 0.0, 31.0),
-    drip(ZoneId::WellStair, -22.5, 0.0, 1.0),
+    drip(zones::FLOODED_CELLAR, -8.0, 0.5, 14.0),
+    drip(zones::FLOODED_CELLAR, 0.0, 0.5, 6.0),
+    drip(zones::FLOODED_CELLAR, 8.0, 0.5, 14.0),
+    drip(zones::UNDERCROFT, -12.5, 0.0, 26.0),
+    drip(zones::UNDERCROFT, -7.5, 0.0, 31.0),
+    drip(zones::WELL_STAIR, -22.5, 0.0, 1.0),
 ];
 
 /// How long a ripple takes to spread and fade, and how wide it gets.
@@ -233,7 +235,7 @@ fn minus(lo: f32, hi: f32, gaps: &[(f32, f32)]) -> Vec<(f32, f32)> {
 
 /// Each hatch in the Cellar's east wall: its window's z, and the x its hatch wall stands at.
 fn hatches(layout: &Layout) -> Vec<(f32, f32)> {
-    layout.windows.iter().filter(|(zone, ..)| *zone == ZoneId::FloodedCellar).map(|&(_, at, _)| (at.z, at.x)).collect()
+    layout.windows.iter().filter(|(zone, ..)| *zone == zones::FLOODED_CELLAR).map(|&(_, at, _)| (at.z, at.x)).collect()
 }
 
 /// The band's boxes (size, middle) round the Flooded Cellar's walls, hatch walls, piers and the Causeway's sides.
@@ -271,7 +273,7 @@ pub fn tide_bands(layout: &Layout) -> Vec<(Vec3, Vec3)> {
         }
     }
     // The piers, on all four faces.
-    for prop in layout.props.iter().filter(|prop| prop.zone == ZoneId::FloodedCellar && prop.kind == PropKind::Pillar) {
+    for prop in layout.props.iter().filter(|prop| prop.zone == zones::FLOODED_CELLAR && prop.kind == PropKind::Pillar) {
         let (w, d) = (prop.size.x / 2.0, prop.size.z / 2.0);
         for sign in [-1.0, 1.0] {
             out.push((Vec3::new(prop.size.x + 2.0 * MARK_THICKNESS, tall, MARK_THICKNESS), Vec3::new(prop.at.x, mid, prop.at.z + sign * (d + MARK_OUT))));
@@ -279,7 +281,7 @@ pub fn tide_bands(layout: &Layout) -> Vec<(Vec3, Vec3)> {
         }
     }
     // The Causeway's two sides, up to its top.
-    for raised in layout.raised_floors.iter().filter(|raised| raised.zone == ZoneId::FloodedCellar) {
+    for raised in layout.raised_floors.iter().filter(|raised| raised.zone == zones::FLOODED_CELLAR) {
         let (low, high) = (MARK_LOW, raised.height.min(MARK_HIGH));
         for (z, sign) in [(raised.min.y, -1.0), (raised.max.y, 1.0)] {
             out.push((Vec3::new(raised.max.x - raised.min.x, high - low, MARK_THICKNESS), Vec3::new((raised.min.x + raised.max.x) / 2.0, (low + high) / 2.0, z + sign * MARK_OUT)));
@@ -290,7 +292,7 @@ pub fn tide_bands(layout: &Layout) -> Vec<(Vec3, Vec3)> {
 
 /// Draws the tide mark: a darker band of the Cellar's wall material (at Tint 0.6) at the water line.
 pub(in crate::maps::map) fn tide_mark(b: &mut Builder, layout: &Layout) {
-    let wall = palette(Some(ZoneId::FloodedCellar)).wall.to_srgba();
+    let wall = palette(MapId::Archive, Some(zones::FLOODED_CELLAR)).wall.to_srgba();
     let dark = Color::srgb(wall.red * MARK_TINT, wall.green * MARK_TINT, wall.blue * MARK_TINT);
     for (size, at) in tide_bands(layout) {
         let band = b.shape_in(size, at, Quat::IDENTITY, dark, Some(Material::DarkBrickWall));
@@ -349,14 +351,14 @@ mod tests {
     fn drip_points_are_the_same_on_every_machine() {
         // Six, in the Zones the look names, each inside its Zone's volume and (over the Pool) clear of piers and the Causeway.
         let count = |zone| DRIPS.iter().filter(|drip| drip.zone == zone).count();
-        assert_eq!((count(ZoneId::FloodedCellar), count(ZoneId::Undercroft), count(ZoneId::WellStair)), (3, 2, 1));
+        assert_eq!((count(zones::FLOODED_CELLAR), count(zones::UNDERCROFT), count(zones::WELL_STAIR)), (3, 2, 1));
         let layout = archive();
-        let keep_out = page_keep_out(layout, ZoneId::FloodedCellar);
+        let keep_out = page_keep_out(layout, zones::FLOODED_CELLAR);
         let surface = layout.water[0].surface(layout.canals, Default::default());
         for (point, spot) in DRIPS.iter().enumerate() {
-            let (lo, hi) = spot.zone.volume();
+            let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(spot.zone);
             assert!(spot.at.cmpgt(lo).all() && spot.at.cmplt(hi).all(), "{spot:?} is outside {:?}", spot.zone);
-            if spot.zone == ZoneId::FloodedCellar {
+            if spot.zone == zones::FLOODED_CELLAR {
                 let flat = Vec2::new(spot.at.x, spot.at.z);
                 assert!(layout.water[0].covers(flat));
                 assert_eq!(spot.at.y, surface);
@@ -421,7 +423,7 @@ mod tests {
             assert!(size.min_element() >= MARK_THICKNESS - 1e-6);
         }
         // Four faces for each of the 8 piers, and the Causeway's two sides, are among them.
-        let piers = layout.props.iter().filter(|prop| prop.zone == ZoneId::FloodedCellar && prop.kind == PropKind::Pillar).count();
+        let piers = layout.props.iter().filter(|prop| prop.zone == zones::FLOODED_CELLAR && prop.kind == PropKind::Pillar).count();
         assert_eq!(piers, 8);
         assert!(bands.len() >= piers * 4 + 2 + 4);
         // None of it crosses a doorway: not D9, D10 or the Power Door.

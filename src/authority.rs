@@ -60,7 +60,7 @@ mod tests {
     use crate::storage::settings::Settings;
     use crate::enemies::zombie::headless::Sim;
     use crate::enemies::zombie::{Zombie, ZombieHit};
-    use crate::maps::zone::{ActiveZones, ZoneId};
+    use crate::maps::zone::ActiveZones;
 
     /// A Run as `authority` for a few seconds: how many Zombies there are, the Round and how much
     /// of its Horde has spawned, and what the Player earned from a hit that pays.
@@ -69,7 +69,7 @@ mod tests {
             app.add_plugins((RoundPlugin, PointsPlugin, HellhoundPlugin, NovaPlugin))
                 .insert_resource(Settings::default())
                 .insert_resource(Power::default())
-                .insert_resource(ActiveZones(ZoneId::ALL.into_iter().collect()))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                 .init_resource::<crate::ui::hud::overlay::Overlays>()
                 .add_message::<crate::economy::power_up::DropPowerUp>()
                 .add_message::<crate::players::shellshock::Shellshock>();

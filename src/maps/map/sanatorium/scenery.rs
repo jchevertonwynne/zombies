@@ -3,6 +3,7 @@
 //! and the stair tower's roof tank). All of it is built from the Layout on every Peer, so a client
 //! sees the same Map; none of it has a collider.
 
+use crate::maps::map::sanatorium::zones;
 use bevy::prelude::*;
 
 use super::{FIRST, H, TALL, palette};
@@ -25,21 +26,20 @@ pub fn bulkhead_glow(sealed: bool) -> (Color, f32) {
 /// The bulkheads (12): two in each corridor, one at each stair's foot, and one in each Wing Zone.
 /// Each is a Zone, the centre of its box on a wall's face, and whether that wall runs along z.
 pub(super) const BULKHEADS: [(ZoneId, Vec3, bool); 12] = {
-    use ZoneId::*;
     [
-        (WestCorridor, Vec3::new(-46.0, 2.6, 8.24), false),
-        (WestCorridor, Vec3::new(-13.0, 2.6, 8.24), false),
-        (EastCorridor, Vec3::new(13.0, 2.6, 8.24), false),
-        (EastCorridor, Vec3::new(46.0, 2.6, 8.24), false),
+        (zones::WEST_CORRIDOR, Vec3::new(-46.0, 2.6, 8.24), false),
+        (zones::WEST_CORRIDOR, Vec3::new(-13.0, 2.6, 8.24), false),
+        (zones::EAST_CORRIDOR, Vec3::new(13.0, 2.6, 8.24), false),
+        (zones::EAST_CORRIDOR, Vec3::new(46.0, 2.6, 8.24), false),
         // The Main Stair's tower and the Fire Escape's bay.
-        (UpperLanding, Vec3::new(-3.76, 2.4, 60.0), true),
-        (GardenCourt, Vec3::new(-28.76, 2.4, 15.0), true),
-        (LongWard, Vec3::new(-49.76, 2.6, 30.0), true),
-        (DayRoom, Vec3::new(-30.0, 2.6, 55.76), false),
-        (BathHall, Vec3::new(49.76, 2.6, 27.0), true),
-        (TreatmentRoom, Vec3::new(30.0, 2.6, 55.76), false),
-        (IsolationWard, Vec3::new(-18.0, FIRST + 2.6, 42.24), false),
-        (ChildrensWard, Vec3::new(-30.0, FIRST + 2.6, 42.24), false),
+        (zones::UPPER_LANDING, Vec3::new(-3.76, 2.4, 60.0), true),
+        (zones::GARDEN_COURT, Vec3::new(-28.76, 2.4, 15.0), true),
+        (zones::LONG_WARD, Vec3::new(-49.76, 2.6, 30.0), true),
+        (zones::DAY_ROOM, Vec3::new(-30.0, 2.6, 55.76), false),
+        (zones::BATH_HALL, Vec3::new(49.76, 2.6, 27.0), true),
+        (zones::TREATMENT_ROOM, Vec3::new(30.0, 2.6, 55.76), false),
+        (zones::ISOLATION_WARD, Vec3::new(-18.0, FIRST + 2.6, 42.24), false),
+        (zones::CHILDRENS_WARD, Vec3::new(-30.0, FIRST + 2.6, 42.24), false),
     ]
 };
 
@@ -56,7 +56,7 @@ fn apron_height(z: f32) -> f32 {
 
 /// The look's pieces, built after the walls.
 pub(super) fn build(b: &mut Builder) {
-    let paint = palette(None);
+    let paint = palette(MapId::Sanatorium, None);
     for &(zone, at, along_z) in &BULKHEADS {
         let size = if along_z { Vec3::new(0.08, 0.15, 0.4) } else { Vec3::new(0.4, 0.15, 0.08) };
         let (colour, strength) = bulkhead_glow(false);
@@ -67,7 +67,7 @@ pub(super) fn build(b: &mut Builder) {
     // The dead lamp over Pack-a-Punch: a 1.2 m disc housing on an arm from the ceiling, unlit.
     let machine = machine_at(MapId::Sanatorium);
     let ceiling = FIRST + H;
-    let housing = palette(Some(ZoneId::OperatingTheatre)).trim;
+    let housing = palette(MapId::Sanatorium, Some(zones::OPERATING_THEATRE)).trim;
     b.drum(Vec3::new(1.2, 0.12, 1.2), Vec3::new(machine.x, ceiling - 0.7, machine.z), housing);
     b.drum(Vec3::new(1.0, 0.03, 1.0), Vec3::new(machine.x, ceiling - 0.78, machine.z), Color::srgb(0.1, 0.11, 0.12));
     b.shape(Vec3::new(0.12, 0.64, 0.12), Vec3::new(machine.x, ceiling - 0.32, machine.z), Quat::IDENTITY, housing);
@@ -95,13 +95,13 @@ pub(super) fn build(b: &mut Builder) {
 
     // The Boiler House's chimney: a 1.8 m square brick stack to y 20 above its roof, the
     // landmark from both courts and the Sun Roof, with a cap in the Boiler House's trim.
-    let boiler = palette(Some(ZoneId::BoilerHouse));
+    let boiler = palette(MapId::Sanatorium, Some(zones::BOILER_HOUSE));
     b.shape_in(Vec3::new(1.8, 20.0 - TALL, 1.8), Vec3::new(-61.0, (20.0 + TALL) / 2.0, 4.0), Quat::IDENTITY, boiler.wall, Some(Material::BrickWall001));
     b.shape(Vec3::new(2.2, 0.3, 2.2), Vec3::new(-61.0, 20.15, 4.0), Quat::IDENTITY, boiler.trim);
 
     // The stair tower's flat roof, with a coping in trim paint and a water tank on legs.
     let roof = TALL + 0.2;
-    let landing = palette(Some(ZoneId::UpperLanding));
+    let landing = palette(MapId::Sanatorium, Some(zones::UPPER_LANDING));
     for (dx, dz) in [(-0.9, -0.9), (0.9, -0.9), (-0.9, 0.9), (0.9, 0.9)] {
         b.shape(Vec3::new(0.2, 0.6, 0.2), Vec3::new(dx, roof + 0.3, 60.0 + dz), Quat::IDENTITY, landing.trim);
     }
@@ -117,7 +117,7 @@ mod tests {
     fn there_are_twelve_bulkheads_two_to_a_corridor_one_to_a_wing_zone() {
         assert_eq!(BULKHEADS.len(), 12);
         let in_zone = |zone| BULKHEADS.iter().filter(|(z, ..)| *z == zone).count();
-        assert_eq!((in_zone(ZoneId::WestCorridor), in_zone(ZoneId::EastCorridor)), (2, 2));
+        assert_eq!((in_zone(zones::WEST_CORRIDOR), in_zone(zones::EAST_CORRIDOR)), (2, 2));
         for zone in super::super::WINGS.iter().flat_map(|wing| wing.zones) {
             assert_eq!(in_zone(*zone), 1, "{zone:?}");
         }

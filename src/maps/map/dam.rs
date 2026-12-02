@@ -18,6 +18,8 @@
 //!
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::nav::Gate;
@@ -36,9 +38,6 @@ use super::{Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, door, in
 const FOOT: f32 = 0.0;
 const GALLERY: f32 = STOREY;
 const CREST: f32 = 2.0 * STOREY;
-
-/// The first of the Dam's windows in `WINDOWS`, after the other Maps'.
-const W0: u8 = (super::greybox::WINDOWS.len() + super::quarry::WINDOWS.len() + super::village::WINDOWS.len()) as u8;
 
 /// How high a chalk outline's centre sits over its floor.
 const CHALK: f32 = 1.5;
@@ -59,11 +58,10 @@ const fn v(x: f32, z: f32) -> Vec2 {
 
 /// The three Sections. The Crest Road and the Control Room are in none.
 const SECTIONS: [(SectionId, &[ZoneId]); 3] = {
-    use ZoneId::*;
     [
-        (SectionId::IntakeTower, &[TowerHead, GateShaft, IntakeGallery]),
-        (SectionId::SpillwayGallery, &[SpillwayGatehouse, SpillwayGallery, SpillwayStair]),
-        (SectionId::TurbineHall, &[PenstockTunnel, TurbineHall, SwitchgearRoom, DrainageGallery]),
+        (SectionId::IntakeTower, &[zones::TOWER_HEAD, zones::GATE_SHAFT, zones::INTAKE_GALLERY]),
+        (SectionId::SpillwayGallery, &[zones::SPILLWAY_GATEHOUSE, zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR]),
+        (SectionId::TurbineHall, &[zones::PENSTOCK_TUNNEL, zones::TURBINE_HALL, zones::SWITCHGEAR_ROOM, zones::DRAINAGE_GALLERY]),
     ]
 };
 
@@ -72,21 +70,21 @@ const SECTIONS: [(SectionId, &[ZoneId]); 3] = {
 const GENERATORS: [Generator; 3] = [
     Generator {
         section: SectionId::IntakeTower,
-        zone: ZoneId::IntakeGallery,
+        zone: zones::INTAKE_GALLERY,
         at: at(-40.5, GALLERY, -22.0),
         facing: Vec3::NEG_X,
         price: GENERATOR_PRICE_INTAKE_TOWER,
     },
     Generator {
         section: SectionId::SpillwayGallery,
-        zone: ZoneId::SpillwayGallery,
+        zone: zones::SPILLWAY_GALLERY,
         at: at(40.5, GALLERY, -26.0),
         facing: Vec3::X,
         price: GENERATOR_PRICE_SPILLWAY_GALLERY,
     },
     Generator {
         section: SectionId::TurbineHall,
-        zone: ZoneId::TurbineHall,
+        zone: zones::TURBINE_HALL,
         at: at(2.5, TURBINE_DECK.height, -40.5),
         facing: Vec3::NEG_X,
         price: GENERATOR_PRICE_TURBINE_HALL,
@@ -94,31 +92,16 @@ const GENERATORS: [Generator; 3] = [
 ];
 
 const fn barrier(i: u8) -> Gate {
-    Gate::Barrier(BarrierId(W0 + i))
+    Gate::Barrier(BarrierId(i))
 }
 
 pub(super) const DAM: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [
-            CrestRoad,
-            TowerHead,
-            SpillwayGatehouse,
-            GateShaft,
-            IntakeGallery,
-            SpillwayGallery,
-            ControlRoom,
-            PenstockTunnel,
-            TurbineHall,
-            SwitchgearRoom,
-            SpillwayStair,
-            DrainageGallery,
-        ]
-    },
+    zones: zones::ZONES,
     // In the middle of the Crest Road, in a row facing Quick Revive.
     seats: [at(-4.5, CREST, 25.0), at(-1.5, CREST, 25.0), at(1.5, CREST, 25.0), at(4.5, CREST, 25.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &[],
     wading: &[],
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -145,7 +128,7 @@ pub(super) const DAM: Layout = Layout {
     sections: &SECTIONS,
     generators: &GENERATORS,
     darkness: true,
-    outdoor: &[ZoneId::CrestRoad],
+    outdoor: &[zones::CREST_ROAD],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::AsphaltFloor, wall: super::textures::Material::ConcreteWall006 }),
     sun: Vec3::new(1.0, -3.0, -1.0),
@@ -160,28 +143,28 @@ pub(super) const DAM: Layout = Layout {
 /// The chalk outlines: the cheap guns on the Crest Road either side of Quick Revive, an SMG and a
 /// shotgun at either end of the crest, and the AK-74u down in the Turbine Hall.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
-    (WeaponId::M14, ZoneId::CrestRoad, at(-3.5, CREST + CHALK, 29.8), Vec2::NEG_Y),
-    (WeaponId::Olympia, ZoneId::CrestRoad, at(3.5, CREST + CHALK, 29.8), Vec2::NEG_Y),
-    (WeaponId::Mp40, ZoneId::TowerHead, at(-34.0, CREST + CHALK, 31.8), Vec2::NEG_Y),
-    (WeaponId::TrenchGun, ZoneId::SpillwayGatehouse, at(34.0, CREST + CHALK, 31.8), Vec2::NEG_Y),
-    (WeaponId::Ak74u, ZoneId::TurbineHall, at(9.8, FOOT + CHALK, -38.0), Vec2::NEG_X),
+    (WeaponId::M14, zones::CREST_ROAD, at(-3.5, CREST + CHALK, 29.8), Vec2::NEG_Y),
+    (WeaponId::Olympia, zones::CREST_ROAD, at(3.5, CREST + CHALK, 29.8), Vec2::NEG_Y),
+    (WeaponId::Mp40, zones::TOWER_HEAD, at(-34.0, CREST + CHALK, 31.8), Vec2::NEG_Y),
+    (WeaponId::TrenchGun, zones::SPILLWAY_GATEHOUSE, at(34.0, CREST + CHALK, 31.8), Vec2::NEG_Y),
+    (WeaponId::Ak74u, zones::TURBINE_HALL, at(9.8, FOOT + CHALK, -38.0), Vec2::NEG_X),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the Gate
 /// Shaft, two Doors from the Crest Road. None is on the crest or in the Control Room.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Gate Shaft's east wall, at the foot of its stairs.
-    (ZoneId::GateShaft, at(-38.65, GALLERY, 4.5), Vec2::NEG_X),
+    (zones::GATE_SHAFT, at(-38.65, GALLERY, 4.5), Vec2::NEG_X),
     // Against the Spillway Gallery's north wall.
-    (ZoneId::SpillwayGallery, at(24.0, GALLERY, 1.35), Vec2::NEG_Y),
+    (zones::SPILLWAY_GALLERY, at(24.0, GALLERY, 1.35), Vec2::NEG_Y),
     // Against the Spillway Stair's west wall, at the foot of its stairs.
-    (ZoneId::SpillwayStair, at(38.65, FOOT, -51.0), Vec2::X),
+    (zones::SPILLWAY_STAIR, at(38.65, FOOT, -51.0), Vec2::X),
     // Against the Turbine Hall's west wall, beside the deck.
-    (ZoneId::TurbineHall, at(-9.35, FOOT, -42.0), Vec2::X),
+    (zones::TURBINE_HALL, at(-9.35, FOOT, -42.0), Vec2::X),
     // Against the Drainage Gallery's south wall.
-    (ZoneId::DrainageGallery, at(-8.0, FOOT, -61.35), Vec2::Y),
+    (zones::DRAINAGE_GALLERY, at(-8.0, FOOT, -61.35), Vec2::Y),
     // Against the Switchgear Room's north wall.
-    (ZoneId::SwitchgearRoom, at(20.0, FOOT, -40.65), Vec2::NEG_Y),
+    (zones::SWITCHGEAR_ROOM, at(20.0, FOOT, -40.65), Vec2::NEG_Y),
 ];
 
 /// The 20 windows, each opening onto a pocket of floor walled in outside it: the Crest Road's in
@@ -189,169 +172,168 @@ pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
 /// cable ducts and inspection hatches.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 20] = [
     // 0-3: the Crest Road's parapets.
-    (ZoneId::CrestRoad, at(-18.0, CREST, 30.0), Vec2::Y),
-    (ZoneId::CrestRoad, at(18.0, CREST, 30.0), Vec2::Y),
-    (ZoneId::CrestRoad, at(-18.0, CREST, 22.0), Vec2::NEG_Y),
-    (ZoneId::CrestRoad, at(18.0, CREST, 22.0), Vec2::NEG_Y),
+    (zones::CREST_ROAD, at(-18.0, CREST, 30.0), Vec2::Y),
+    (zones::CREST_ROAD, at(18.0, CREST, 30.0), Vec2::Y),
+    (zones::CREST_ROAD, at(-18.0, CREST, 22.0), Vec2::NEG_Y),
+    (zones::CREST_ROAD, at(18.0, CREST, 22.0), Vec2::NEG_Y),
     // 4-5: the ends of the crest.
-    (ZoneId::TowerHead, at(-46.0, CREST, 26.0), Vec2::NEG_X),
-    (ZoneId::SpillwayGatehouse, at(46.0, CREST, 26.0), Vec2::X),
+    (zones::TOWER_HEAD, at(-46.0, CREST, 26.0), Vec2::NEG_X),
+    (zones::SPILLWAY_GATEHOUSE, at(46.0, CREST, 26.0), Vec2::X),
     // 6-10: the gallery level.
-    (ZoneId::GateShaft, at(-44.0, GALLERY, 4.0), Vec2::NEG_X),
-    (ZoneId::IntakeGallery, at(-24.0, GALLERY, 2.0), Vec2::Y),
-    (ZoneId::IntakeGallery, at(-44.0, GALLERY, -30.0), Vec2::NEG_X),
-    (ZoneId::SpillwayGallery, at(44.0, GALLERY, -18.0), Vec2::X),
-    (ZoneId::ControlRoom, at(7.0, GALLERY, 8.0), Vec2::Y),
+    (zones::GATE_SHAFT, at(-44.0, GALLERY, 4.0), Vec2::NEG_X),
+    (zones::INTAKE_GALLERY, at(-24.0, GALLERY, 2.0), Vec2::Y),
+    (zones::INTAKE_GALLERY, at(-44.0, GALLERY, -30.0), Vec2::NEG_X),
+    (zones::SPILLWAY_GALLERY, at(44.0, GALLERY, -18.0), Vec2::X),
+    (zones::CONTROL_ROOM, at(7.0, GALLERY, 8.0), Vec2::Y),
     // 11-19: the foot.
-    (ZoneId::PenstockTunnel, at(-3.0, FOOT, -22.0), Vec2::NEG_X),
-    (ZoneId::TurbineHall, at(-7.0, FOOT, -28.0), Vec2::Y),
-    (ZoneId::TurbineHall, at(-10.0, FOOT, -34.0), Vec2::NEG_X),
-    (ZoneId::TurbineHall, at(-10.0, FOOT, -50.0), Vec2::NEG_X),
-    (ZoneId::TurbineHall, at(10.0, FOOT, -32.0), Vec2::X),
-    (ZoneId::SwitchgearRoom, at(26.0, FOOT, -46.0), Vec2::X),
-    (ZoneId::SpillwayStair, at(44.0, FOOT, -50.0), Vec2::X),
-    (ZoneId::DrainageGallery, at(-20.0, FOOT, -62.0), Vec2::NEG_Y),
-    (ZoneId::DrainageGallery, at(20.0, FOOT, -62.0), Vec2::NEG_Y),
+    (zones::PENSTOCK_TUNNEL, at(-3.0, FOOT, -22.0), Vec2::NEG_X),
+    (zones::TURBINE_HALL, at(-7.0, FOOT, -28.0), Vec2::Y),
+    (zones::TURBINE_HALL, at(-10.0, FOOT, -34.0), Vec2::NEG_X),
+    (zones::TURBINE_HALL, at(-10.0, FOOT, -50.0), Vec2::NEG_X),
+    (zones::TURBINE_HALL, at(10.0, FOOT, -32.0), Vec2::X),
+    (zones::SWITCHGEAR_ROOM, at(26.0, FOOT, -46.0), Vec2::X),
+    (zones::SPILLWAY_STAIR, at(44.0, FOOT, -50.0), Vec2::X),
+    (zones::DRAINAGE_GALLERY, at(-20.0, FOOT, -62.0), Vec2::NEG_Y),
+    (zones::DRAINAGE_GALLERY, at(20.0, FOOT, -62.0), Vec2::NEG_Y),
 ];
 
 /// The Hellhound Spawn Points: one in every Zone, two on the Crest Road, in the Turbine Hall and
 /// in the Drainage Gallery.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 15] = [
-    (ZoneId::CrestRoad, at(-12.0, CREST, 27.0)),
-    (ZoneId::CrestRoad, at(12.0, CREST, 27.0)),
-    (ZoneId::TowerHead, at(-36.0, CREST, 21.5)),
-    (ZoneId::SpillwayGatehouse, at(36.0, CREST, 21.5)),
-    (ZoneId::GateShaft, at(-41.0, GALLERY, 4.5)),
-    (ZoneId::IntakeGallery, at(-30.0, GALLERY, -0.5)),
-    (ZoneId::SpillwayGallery, at(20.0, GALLERY, -1.0)),
-    (ZoneId::ControlRoom, at(-8.0, GALLERY, 6.0)),
-    (ZoneId::PenstockTunnel, at(0.0, FOOT, -24.0)),
-    (ZoneId::TurbineHall, at(-7.5, FOOT, -40.0)),
-    (ZoneId::TurbineHall, at(7.5, FOOT, -40.0)),
-    (ZoneId::SwitchgearRoom, at(13.0, FOOT, -50.0)),
-    (ZoneId::SpillwayStair, at(41.0, FOOT, -48.0)),
-    (ZoneId::DrainageGallery, at(-14.0, FOOT, -59.0)),
-    (ZoneId::DrainageGallery, at(26.0, FOOT, -59.0)),
+    (zones::CREST_ROAD, at(-12.0, CREST, 27.0)),
+    (zones::CREST_ROAD, at(12.0, CREST, 27.0)),
+    (zones::TOWER_HEAD, at(-36.0, CREST, 21.5)),
+    (zones::SPILLWAY_GATEHOUSE, at(36.0, CREST, 21.5)),
+    (zones::GATE_SHAFT, at(-41.0, GALLERY, 4.5)),
+    (zones::INTAKE_GALLERY, at(-30.0, GALLERY, -0.5)),
+    (zones::SPILLWAY_GALLERY, at(20.0, GALLERY, -1.0)),
+    (zones::CONTROL_ROOM, at(-8.0, GALLERY, 6.0)),
+    (zones::PENSTOCK_TUNNEL, at(0.0, FOOT, -24.0)),
+    (zones::TURBINE_HALL, at(-7.5, FOOT, -40.0)),
+    (zones::TURBINE_HALL, at(7.5, FOOT, -40.0)),
+    (zones::SWITCHGEAR_ROOM, at(13.0, FOOT, -50.0)),
+    (zones::SPILLWAY_STAIR, at(41.0, FOOT, -48.0)),
+    (zones::DRAINAGE_GALLERY, at(-14.0, FOOT, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(26.0, FOOT, -59.0)),
 ];
 
 /// The Special Spawn Points: only on the Crest Road, in the Turbine Hall and in the Drainage
 /// Gallery.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 6] = [
-    (ZoneId::CrestRoad, at(-12.0, CREST, 27.0)),
-    (ZoneId::CrestRoad, at(12.0, CREST, 27.0)),
-    (ZoneId::TurbineHall, at(-7.5, FOOT, -40.0)),
-    (ZoneId::TurbineHall, at(7.5, FOOT, -40.0)),
-    (ZoneId::DrainageGallery, at(-14.0, FOOT, -59.0)),
-    (ZoneId::DrainageGallery, at(26.0, FOOT, -59.0)),
+    (zones::CREST_ROAD, at(-12.0, CREST, 27.0)),
+    (zones::CREST_ROAD, at(12.0, CREST, 27.0)),
+    (zones::TURBINE_HALL, at(-7.5, FOOT, -40.0)),
+    (zones::TURBINE_HALL, at(7.5, FOOT, -40.0)),
+    (zones::DRAINAGE_GALLERY, at(-14.0, FOOT, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(26.0, FOOT, -59.0)),
 ];
 
 /// The lamps: floodlights over the Crest Road, and under every ceiling enough that no point of an
 /// indoor floor is further than `LAMP_REACH` from one in its Zone (a test checks).
 const LAMPS: [(ZoneId, Vec3); 52] = [
-    (ZoneId::CrestRoad, at(-15.0, CREST + STOREY - 0.5, 26.0)),
-    (ZoneId::CrestRoad, at(15.0, CREST + STOREY - 0.5, 26.0)),
-    (ZoneId::TowerHead, at(-41.5, CREST + STOREY - 0.5, 22.0)),
-    (ZoneId::TowerHead, at(-41.5, CREST + STOREY - 0.5, 28.0)),
-    (ZoneId::TowerHead, at(-34.5, CREST + STOREY - 0.5, 22.0)),
-    (ZoneId::TowerHead, at(-34.5, CREST + STOREY - 0.5, 28.0)),
-    (ZoneId::SpillwayGatehouse, at(34.5, CREST + STOREY - 0.5, 22.0)),
-    (ZoneId::SpillwayGatehouse, at(34.5, CREST + STOREY - 0.5, 28.0)),
-    (ZoneId::SpillwayGatehouse, at(41.5, CREST + STOREY - 0.5, 22.0)),
-    (ZoneId::SpillwayGatehouse, at(41.5, CREST + STOREY - 0.5, 28.0)),
-    (ZoneId::GateShaft, at(-41.0, CREST - 0.5, 6.0)),
-    (ZoneId::GateShaft, at(-41.0, CREST + STOREY - 0.5, 13.0)),
-    (ZoneId::IntakeGallery, at(-37.0, CREST - 0.5, -1.0)),
-    (ZoneId::IntakeGallery, at(-25.0, CREST - 0.5, -1.0)),
-    (ZoneId::IntakeGallery, at(-14.0, CREST - 0.5, -1.0)),
-    (ZoneId::IntakeGallery, at(-41.0, CREST - 0.5, -8.0)),
-    (ZoneId::IntakeGallery, at(-41.0, CREST - 0.5, -20.0)),
-    (ZoneId::IntakeGallery, at(-41.0, CREST - 0.5, -32.0)),
-    (ZoneId::IntakeGallery, at(-41.0, CREST - 0.5, -44.0)),
-    (ZoneId::IntakeGallery, at(-41.0, CREST - 0.5, -54.0)),
-    (ZoneId::ControlRoom, at(-4.5, CREST - 0.5, -2.0)),
-    (ZoneId::ControlRoom, at(-4.5, CREST - 0.5, 4.0)),
-    (ZoneId::ControlRoom, at(4.5, CREST - 0.5, -2.0)),
-    (ZoneId::ControlRoom, at(4.5, CREST - 0.5, 4.0)),
-    (ZoneId::SpillwayGallery, at(15.0, CREST - 0.5, -1.0)),
-    (ZoneId::SpillwayGallery, at(27.0, CREST - 0.5, -1.0)),
-    (ZoneId::SpillwayGallery, at(38.0, CREST - 0.5, -1.0)),
-    (ZoneId::SpillwayGallery, at(41.0, CREST - 0.5, -11.0)),
-    (ZoneId::SpillwayGallery, at(41.0, CREST - 0.5, -22.0)),
-    (ZoneId::SpillwayGallery, at(41.0, CREST - 0.5, -31.0)),
-    (ZoneId::SpillwayGallery, at(41.0, CREST + STOREY - 0.5, 6.0)),
-    (ZoneId::SpillwayGallery, at(41.0, CREST + STOREY - 0.5, 14.0)),
-    (ZoneId::PenstockTunnel, at(0.0, CREST - 0.5, -12.0)),
-    (ZoneId::PenstockTunnel, at(0.0, CREST - 0.5, -22.0)),
-    (ZoneId::TurbineHall, at(-4.5, CREST - 0.5, -33.0)),
-    (ZoneId::TurbineHall, at(4.5, CREST - 0.5, -33.0)),
-    (ZoneId::TurbineHall, at(-4.5, CREST - 0.5, -42.0)),
-    (ZoneId::TurbineHall, at(4.5, CREST - 0.5, -42.0)),
-    (ZoneId::TurbineHall, at(-4.5, CREST - 0.5, -51.0)),
-    (ZoneId::TurbineHall, at(4.5, CREST - 0.5, -51.0)),
-    (ZoneId::SwitchgearRoom, at(14.5, GALLERY - 0.5, -46.0)),
-    (ZoneId::SwitchgearRoom, at(21.5, GALLERY - 0.5, -46.0)),
-    (ZoneId::SpillwayStair, at(41.0, CREST - 0.5, -38.0)),
-    (ZoneId::SpillwayStair, at(41.0, CREST - 0.5, -50.0)),
-    (ZoneId::DrainageGallery, at(-40.2, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(-28.8, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(-17.2, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(-5.8, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(5.8, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(17.2, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(28.8, CREST - 0.5, -59.0)),
-    (ZoneId::DrainageGallery, at(40.2, CREST - 0.5, -59.0)),
+    (zones::CREST_ROAD, at(-15.0, CREST + STOREY - 0.5, 26.0)),
+    (zones::CREST_ROAD, at(15.0, CREST + STOREY - 0.5, 26.0)),
+    (zones::TOWER_HEAD, at(-41.5, CREST + STOREY - 0.5, 22.0)),
+    (zones::TOWER_HEAD, at(-41.5, CREST + STOREY - 0.5, 28.0)),
+    (zones::TOWER_HEAD, at(-34.5, CREST + STOREY - 0.5, 22.0)),
+    (zones::TOWER_HEAD, at(-34.5, CREST + STOREY - 0.5, 28.0)),
+    (zones::SPILLWAY_GATEHOUSE, at(34.5, CREST + STOREY - 0.5, 22.0)),
+    (zones::SPILLWAY_GATEHOUSE, at(34.5, CREST + STOREY - 0.5, 28.0)),
+    (zones::SPILLWAY_GATEHOUSE, at(41.5, CREST + STOREY - 0.5, 22.0)),
+    (zones::SPILLWAY_GATEHOUSE, at(41.5, CREST + STOREY - 0.5, 28.0)),
+    (zones::GATE_SHAFT, at(-41.0, CREST - 0.5, 6.0)),
+    (zones::GATE_SHAFT, at(-41.0, CREST + STOREY - 0.5, 13.0)),
+    (zones::INTAKE_GALLERY, at(-37.0, CREST - 0.5, -1.0)),
+    (zones::INTAKE_GALLERY, at(-25.0, CREST - 0.5, -1.0)),
+    (zones::INTAKE_GALLERY, at(-14.0, CREST - 0.5, -1.0)),
+    (zones::INTAKE_GALLERY, at(-41.0, CREST - 0.5, -8.0)),
+    (zones::INTAKE_GALLERY, at(-41.0, CREST - 0.5, -20.0)),
+    (zones::INTAKE_GALLERY, at(-41.0, CREST - 0.5, -32.0)),
+    (zones::INTAKE_GALLERY, at(-41.0, CREST - 0.5, -44.0)),
+    (zones::INTAKE_GALLERY, at(-41.0, CREST - 0.5, -54.0)),
+    (zones::CONTROL_ROOM, at(-4.5, CREST - 0.5, -2.0)),
+    (zones::CONTROL_ROOM, at(-4.5, CREST - 0.5, 4.0)),
+    (zones::CONTROL_ROOM, at(4.5, CREST - 0.5, -2.0)),
+    (zones::CONTROL_ROOM, at(4.5, CREST - 0.5, 4.0)),
+    (zones::SPILLWAY_GALLERY, at(15.0, CREST - 0.5, -1.0)),
+    (zones::SPILLWAY_GALLERY, at(27.0, CREST - 0.5, -1.0)),
+    (zones::SPILLWAY_GALLERY, at(38.0, CREST - 0.5, -1.0)),
+    (zones::SPILLWAY_GALLERY, at(41.0, CREST - 0.5, -11.0)),
+    (zones::SPILLWAY_GALLERY, at(41.0, CREST - 0.5, -22.0)),
+    (zones::SPILLWAY_GALLERY, at(41.0, CREST - 0.5, -31.0)),
+    (zones::SPILLWAY_GALLERY, at(41.0, CREST + STOREY - 0.5, 6.0)),
+    (zones::SPILLWAY_GALLERY, at(41.0, CREST + STOREY - 0.5, 14.0)),
+    (zones::PENSTOCK_TUNNEL, at(0.0, CREST - 0.5, -12.0)),
+    (zones::PENSTOCK_TUNNEL, at(0.0, CREST - 0.5, -22.0)),
+    (zones::TURBINE_HALL, at(-4.5, CREST - 0.5, -33.0)),
+    (zones::TURBINE_HALL, at(4.5, CREST - 0.5, -33.0)),
+    (zones::TURBINE_HALL, at(-4.5, CREST - 0.5, -42.0)),
+    (zones::TURBINE_HALL, at(4.5, CREST - 0.5, -42.0)),
+    (zones::TURBINE_HALL, at(-4.5, CREST - 0.5, -51.0)),
+    (zones::TURBINE_HALL, at(4.5, CREST - 0.5, -51.0)),
+    (zones::SWITCHGEAR_ROOM, at(14.5, GALLERY - 0.5, -46.0)),
+    (zones::SWITCHGEAR_ROOM, at(21.5, GALLERY - 0.5, -46.0)),
+    (zones::SPILLWAY_STAIR, at(41.0, CREST - 0.5, -38.0)),
+    (zones::SPILLWAY_STAIR, at(41.0, CREST - 0.5, -50.0)),
+    (zones::DRAINAGE_GALLERY, at(-40.2, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(-28.8, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(-17.2, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(-5.8, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(5.8, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(17.2, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(28.8, CREST - 0.5, -59.0)),
+    (zones::DRAINAGE_GALLERY, at(40.2, CREST - 0.5, -59.0)),
 ];
 
 /// The Infills, one to three in each indoor Zone, so no two rooms share a shape. Each keeps clear
 /// of the Doors, windows, Buyables, Generators and Spawn Points, and of every path-node edge, and
 /// none comes more than 1.6 m out of a wall, so the Training loops stay wide.
 const INFILLS: [Infill; 27] = {
-    use ZoneId::*;
     [
         // The Tower Head: a hoist-motor cupboard in the south-west corner, and a stop-log nib out
         // of the east wall beside the Door.
-        infill(TowerHead, (-46.0, 18.0), (-44.4, 19.6)),
-        infill(TowerHead, (-30.9, 29.8), (-30.0, 32.0)),
+        infill(zones::TOWER_HEAD, (-46.0, 18.0), (-44.4, 19.6)),
+        infill(zones::TOWER_HEAD, (-30.9, 29.8), (-30.0, 32.0)),
         // The Gatehouse: a gate-control cupboard in the north-east corner, and a pier in the
         // north wall by the winch.
-        infill(SpillwayGatehouse, (44.0, 30.2), (46.0, 32.0)),
-        infill(SpillwayGatehouse, (41.0, 31.2), (42.4, 32.0)),
+        infill(zones::SPILLWAY_GATEHOUSE, (44.0, 30.2), (46.0, 32.0)),
+        infill(zones::SPILLWAY_GATEHOUSE, (41.0, 31.2), (42.4, 32.0)),
         // A cable riser against the Gate Shaft's top landing.
-        infill(GateShaft, (-38.9, 16.4), (-38.0, 18.0)),
+        infill(zones::GATE_SHAFT, (-38.9, 16.4), (-38.0, 18.0)),
         // The Intake Gallery: a pier in the north wall, a nib between the window and the Generator
         // down the west side, and a buttress further along the east side.
-        infill(IntakeGallery, (-31.0, 1.0), (-29.6, 2.0)),
-        infill(IntakeGallery, (-44.0, -40.5), (-42.8, -38.0)),
-        infill(IntakeGallery, (-39.6, -35.0), (-38.0, -33.4)),
+        infill(zones::INTAKE_GALLERY, (-31.0, 1.0), (-29.6, 2.0)),
+        infill(zones::INTAKE_GALLERY, (-44.0, -40.5), (-42.8, -38.0)),
+        infill(zones::INTAKE_GALLERY, (-39.6, -35.0), (-38.0, -33.4)),
         // The Spillway Gallery: a pier in the north wall past the Box, a nib out of the south wall,
         // and a buttress on the east side's corner.
-        infill(SpillwayGallery, (30.0, 1.0), (32.2, 2.0)),
-        infill(SpillwayGallery, (19.0, -4.0), (20.4, -3.0)),
-        infill(SpillwayGallery, (43.0, -8.0), (44.0, -6.0)),
+        infill(zones::SPILLWAY_GALLERY, (30.0, 1.0), (32.2, 2.0)),
+        infill(zones::SPILLWAY_GALLERY, (19.0, -4.0), (20.4, -3.0)),
+        infill(zones::SPILLWAY_GALLERY, (43.0, -8.0), (44.0, -6.0)),
         // The Control Room: piers in its west wall, and a nib in the south wall.
-        infill(ControlRoom, (-10.0, 3.0), (-9.1, 4.6)),
-        infill(ControlRoom, (4.6, -6.0), (6.0, -5.2)),
-        infill(ControlRoom, (-10.0, -5.0), (-9.1, -3.6)),
+        infill(zones::CONTROL_ROOM, (-10.0, 3.0), (-9.1, 4.6)),
+        infill(zones::CONTROL_ROOM, (4.6, -6.0), (6.0, -5.2)),
+        infill(zones::CONTROL_ROOM, (-10.0, -5.0), (-9.1, -3.6)),
         // The Penstock Tunnel: a nib by the foot of the stairs, and a cupboard on the top landing.
-        infill(PenstockTunnel, (-3.0, -26.5), (-2.2, -24.9)),
-        infill(PenstockTunnel, (2.2, -8.2), (3.0, -6.4)),
+        infill(zones::PENSTOCK_TUNNEL, (-3.0, -26.5), (-2.2, -24.9)),
+        infill(zones::PENSTOCK_TUNNEL, (2.2, -8.2), (3.0, -6.4)),
         // The Turbine Hall: a bearing housing in the south-west corner, and piers in the north
         // and south walls.
-        infill(TurbineHall, (-10.0, -56.0), (-8.6, -54.4)),
-        infill(TurbineHall, (4.0, -29.2), (6.0, -28.0)),
-        infill(TurbineHall, (-5.0, -56.0), (-3.2, -55.0)),
+        infill(zones::TURBINE_HALL, (-10.0, -56.0), (-8.6, -54.4)),
+        infill(zones::TURBINE_HALL, (4.0, -29.2), (6.0, -28.0)),
+        infill(zones::TURBINE_HALL, (-5.0, -56.0), (-3.2, -55.0)),
         // The Switchgear Room: a transformer cupboard in the north-west corner, a nib out of the
         // south wall and a pier in the east wall.
-        infill(SwitchgearRoom, (10.0, -41.6), (11.6, -40.0)),
-        infill(SwitchgearRoom, (22.4, -52.0), (24.4, -51.0)),
-        infill(SwitchgearRoom, (25.2, -51.0), (26.0, -49.4)),
+        infill(zones::SWITCHGEAR_ROOM, (10.0, -41.6), (11.6, -40.0)),
+        infill(zones::SWITCHGEAR_ROOM, (22.4, -52.0), (24.4, -51.0)),
+        infill(zones::SWITCHGEAR_ROOM, (25.2, -51.0), (26.0, -49.4)),
         // The Spillway Stair: a nib at the foot, and a pier on the east wall.
-        infill(SpillwayStair, (38.0, -55.0), (39.0, -53.0)),
-        infill(SpillwayStair, (43.0, -47.0), (44.0, -45.5)),
+        infill(zones::SPILLWAY_STAIR, (38.0, -55.0), (39.0, -53.0)),
+        infill(zones::SPILLWAY_STAIR, (43.0, -47.0), (44.0, -45.5)),
         // The Drainage Gallery: three nibs along the toe, so it doesn't run as one straight pipe.
-        infill(DrainageGallery, (-3.0, -62.0), (-1.4, -60.8)),
-        infill(DrainageGallery, (28.0, -57.2), (30.2, -56.0)),
-        infill(DrainageGallery, (33.0, -62.0), (34.4, -60.6)),
+        infill(zones::DRAINAGE_GALLERY, (-3.0, -62.0), (-1.4, -60.8)),
+        infill(zones::DRAINAGE_GALLERY, (28.0, -57.2), (30.2, -56.0)),
+        infill(zones::DRAINAGE_GALLERY, (33.0, -62.0), (34.4, -60.6)),
     ]
 };
 
@@ -362,16 +344,16 @@ const STEEL_PLATE: Color = Color::srgb(0.32, 0.34, 0.36);
 const TERRAZZO: Color = Color::srgb(0.28, 0.3, 0.3);
 
 /// The landings at the top of each flight of stairs, solid down to their Zone's floor.
-const GATE_SHAFT_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::GateShaft, min: v(-44.0, 15.0), max: v(-38.0, 18.0), height: CREST, colour: CONCRETE };
-const SPILLWAY_GALLERY_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::SpillwayGallery, min: v(38.0, 15.0), max: v(44.0, 18.0), height: CREST, colour: CONCRETE };
-const PENSTOCK_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::PenstockTunnel, min: v(-3.0, -9.0), max: v(3.0, -6.0), height: GALLERY, colour: CONCRETE };
-const SPILLWAY_STAIR_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::SpillwayStair, min: v(38.0, -35.0), max: v(44.0, -32.0), height: GALLERY, colour: CONCRETE };
-const DRAINAGE_TOP: RaisedFloor = RaisedFloor { zone: ZoneId::DrainageGallery, min: v(-44.0, -62.0), max: v(-38.0, -56.0), height: GALLERY, colour: CONCRETE };
+const GATE_SHAFT_TOP: RaisedFloor = RaisedFloor { zone: zones::GATE_SHAFT, min: v(-44.0, 15.0), max: v(-38.0, 18.0), height: CREST, colour: CONCRETE };
+const SPILLWAY_GALLERY_TOP: RaisedFloor = RaisedFloor { zone: zones::SPILLWAY_GALLERY, min: v(38.0, 15.0), max: v(44.0, 18.0), height: CREST, colour: CONCRETE };
+const PENSTOCK_TOP: RaisedFloor = RaisedFloor { zone: zones::PENSTOCK_TUNNEL, min: v(-3.0, -9.0), max: v(3.0, -6.0), height: GALLERY, colour: CONCRETE };
+const SPILLWAY_STAIR_TOP: RaisedFloor = RaisedFloor { zone: zones::SPILLWAY_STAIR, min: v(38.0, -35.0), max: v(44.0, -32.0), height: GALLERY, colour: CONCRETE };
+const DRAINAGE_TOP: RaisedFloor = RaisedFloor { zone: zones::DRAINAGE_GALLERY, min: v(-44.0, -62.0), max: v(-38.0, -56.0), height: GALLERY, colour: CONCRETE };
 /// The turbine deck in the middle of the Turbine Hall: steps at its north end, a Ledge along its
 /// other sides that a Player can scramble up and Zombies only drop from.
-const TURBINE_DECK: RaisedFloor = RaisedFloor { zone: ZoneId::TurbineHall, min: v(-5.0, -48.0), max: v(5.0, -36.0), height: 1.0, colour: STEEL_PLATE };
+const TURBINE_DECK: RaisedFloor = RaisedFloor { zone: zones::TURBINE_HALL, min: v(-5.0, -48.0), max: v(5.0, -36.0), height: 1.0, colour: STEEL_PLATE };
 /// The low dais in the Control Room that Pack-a-Punch stands on, steps up at its north end.
-const DAIS: RaisedFloor = RaisedFloor { zone: ZoneId::ControlRoom, min: v(-3.0, -2.0), max: v(3.0, 4.0), height: GALLERY + 0.45, colour: TERRAZZO };
+const DAIS: RaisedFloor = RaisedFloor { zone: zones::CONTROL_ROOM, min: v(-3.0, -2.0), max: v(3.0, 4.0), height: GALLERY + 0.45, colour: TERRAZZO };
 
 const RAISED_FLOORS: [RaisedFloor; 7] = [GATE_SHAFT_TOP, SPILLWAY_GALLERY_TOP, PENSTOCK_TOP, SPILLWAY_STAIR_TOP, DRAINAGE_TOP, TURBINE_DECK, DAIS];
 
@@ -379,13 +361,13 @@ const RAISED_FLOORS: [RaisedFloor; 7] = [GATE_SHAFT_TOP, SPILLWAY_GALLERY_TOP, P
 /// joined only by stairs: down the Gate Shaft, the Spillway Gallery's end, the Penstock Tunnel,
 /// the Spillway Stair and the west end of the Drainage Gallery.
 const SLOPES: [Slope; 7] = [
-    Slope { zone: ZoneId::GateShaft, foot: at(-41.0, GALLERY, 7.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
-    Slope { zone: ZoneId::SpillwayGallery, foot: at(41.0, GALLERY, 7.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
-    Slope { zone: ZoneId::PenstockTunnel, foot: at(0.0, FOOT, -17.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
-    Slope { zone: ZoneId::SpillwayStair, foot: at(41.0, FOOT, -43.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
-    Slope { zone: ZoneId::DrainageGallery, foot: at(-30.0, FOOT, -59.0), up: Vec2::NEG_X, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
-    Slope { zone: ZoneId::TurbineHall, foot: at(0.0, FOOT, -34.0), up: Vec2::NEG_Y, run: 2.0, rise: TURBINE_DECK.height, width: 3.0, steps: true, colour: STEEL_PLATE },
-    Slope { zone: ZoneId::ControlRoom, foot: at(0.0, GALLERY, 5.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.45, width: 3.0, steps: true, colour: TERRAZZO },
+    Slope { zone: zones::GATE_SHAFT, foot: at(-41.0, GALLERY, 7.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
+    Slope { zone: zones::SPILLWAY_GALLERY, foot: at(41.0, GALLERY, 7.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
+    Slope { zone: zones::PENSTOCK_TUNNEL, foot: at(0.0, FOOT, -17.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
+    Slope { zone: zones::SPILLWAY_STAIR, foot: at(41.0, FOOT, -43.0), up: Vec2::Y, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
+    Slope { zone: zones::DRAINAGE_GALLERY, foot: at(-30.0, FOOT, -59.0), up: Vec2::NEG_X, run: 8.0, rise: STOREY, width: FLIGHT_WIDTH, steps: true, colour: CONCRETE },
+    Slope { zone: zones::TURBINE_HALL, foot: at(0.0, FOOT, -34.0), up: Vec2::NEG_Y, run: 2.0, rise: TURBINE_DECK.height, width: 3.0, steps: true, colour: STEEL_PLATE },
+    Slope { zone: zones::CONTROL_ROOM, foot: at(0.0, GALLERY, 5.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.45, width: 3.0, steps: true, colour: TERRAZZO },
 ];
 
 /// The Props. Most stand flush against a wall; the islands to run round are the hoist winches in
@@ -393,74 +375,72 @@ const SLOPES: [Slope; 7] = [
 /// spare runner, and the Switchgear Room's breaker cabinets.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Crest Road: a maintenance truck by the valley parapet, the gate hoist housings by
         // the reservoir parapet, and bollards.
-        prop(Machine, CrestRoad, (-10.0, CREST, 23.1), (4.0, 2.2, 1.8)),
-        prop(Machine, CrestRoad, (-24.0, CREST, 29.0), (2.0, 2.2, 1.6)),
-        prop(Machine, CrestRoad, (24.0, CREST, 29.0), (2.0, 2.2, 1.6)),
-        prop(Pillar, CrestRoad, (-6.0, CREST, 29.4), (0.4, 0.9, 0.4)),
-        prop(Pillar, CrestRoad, (6.0, CREST, 29.4), (0.4, 0.9, 0.4)),
-        prop(Pillar, CrestRoad, (-4.0, CREST, 22.6), (0.4, 0.9, 0.4)),
-        prop(Pillar, CrestRoad, (4.0, CREST, 22.6), (0.4, 0.9, 0.4)),
+        prop(Machine, zones::CREST_ROAD, (-10.0, CREST, 23.1), (4.0, 2.2, 1.8)),
+        prop(Machine, zones::CREST_ROAD, (-24.0, CREST, 29.0), (2.0, 2.2, 1.6)),
+        prop(Machine, zones::CREST_ROAD, (24.0, CREST, 29.0), (2.0, 2.2, 1.6)),
+        prop(Pillar, zones::CREST_ROAD, (-6.0, CREST, 29.4), (0.4, 0.9, 0.4)),
+        prop(Pillar, zones::CREST_ROAD, (6.0, CREST, 29.4), (0.4, 0.9, 0.4)),
+        prop(Pillar, zones::CREST_ROAD, (-4.0, CREST, 22.6), (0.4, 0.9, 0.4)),
+        prop(Pillar, zones::CREST_ROAD, (4.0, CREST, 22.6), (0.4, 0.9, 0.4)),
         // The Tower Head: a hoist winch, and stop-log beams stacked by the wall.
-        prop(Machine, TowerHead, (-37.0, CREST, 25.0), (2.4, 2.2, 1.6)),
-        prop(Crate, TowerHead, (-34.0, CREST, 18.6), (3.0, 0.6, 0.8)),
+        prop(Machine, zones::TOWER_HEAD, (-37.0, CREST, 25.0), (2.4, 2.2, 1.6)),
+        prop(Crate, zones::TOWER_HEAD, (-34.0, CREST, 18.6), (3.0, 0.6, 0.8)),
         // The Gate Shaft: cable trays up the wall of its top landing.
-        prop(Shelf, GateShaft, (-43.65, CREST, 16.5), (0.3, 2.4, 2.0)),
+        prop(Shelf, zones::GATE_SHAFT, (-43.65, CREST, 16.5), (0.3, 2.4, 2.0)),
         // The Intake Gallery: trash-rack sections against its walls, and a rake cart.
-        prop(Shelf, IntakeGallery, (-30.0, GALLERY, -3.55), (3.0, 2.4, 0.5)),
-        prop(Shelf, IntakeGallery, (-38.45, GALLERY, -45.0), (0.5, 2.4, 3.0)),
-        prop(Machine, IntakeGallery, (-43.0, GALLERY, -15.0), (1.4, 1.2, 2.0)),
+        prop(Shelf, zones::INTAKE_GALLERY, (-30.0, GALLERY, -3.55), (3.0, 2.4, 0.5)),
+        prop(Shelf, zones::INTAKE_GALLERY, (-38.45, GALLERY, -45.0), (0.5, 2.4, 3.0)),
+        prop(Machine, zones::INTAKE_GALLERY, (-43.0, GALLERY, -15.0), (1.4, 1.2, 2.0)),
         // The Spillway Gatehouse: the radial-gate winch, and a tool rack.
-        prop(Machine, SpillwayGatehouse, (37.0, CREST, 25.0), (2.4, 2.2, 1.6)),
-        prop(Shelf, SpillwayGatehouse, (34.0, CREST, 18.5), (2.4, 2.2, 0.6)),
+        prop(Machine, zones::SPILLWAY_GATEHOUSE, (37.0, CREST, 25.0), (2.4, 2.2, 1.6)),
+        prop(Shelf, zones::SPILLWAY_GATEHOUSE, (34.0, CREST, 18.5), (2.4, 2.2, 0.6)),
         // The Spillway Gallery: a valve wheel on its stand, and a waist-high pipe run.
-        prop(Machine, SpillwayGallery, (16.0, GALLERY, -3.5), (0.6, 1.4, 0.6)),
-        prop(Machine, SpillwayGallery, (38.5, GALLERY, -16.0), (0.6, 1.0, 8.0)),
+        prop(Machine, zones::SPILLWAY_GALLERY, (16.0, GALLERY, -3.5), (0.6, 1.4, 0.6)),
+        prop(Machine, zones::SPILLWAY_GALLERY, (38.5, GALLERY, -16.0), (0.6, 1.0, 8.0)),
         // The Control Room: a ring of dial desks round the dais, and the mimic panel.
-        prop(Counter, ControlRoom, (-6.0, GALLERY, -2.5), (0.9, 1.0, 2.4)),
-        prop(Counter, ControlRoom, (6.0, GALLERY, -2.5), (0.9, 1.0, 2.4)),
-        prop(Counter, ControlRoom, (-6.0, GALLERY, 3.5), (0.9, 1.0, 2.4)),
-        prop(Counter, ControlRoom, (6.0, GALLERY, 3.5), (0.9, 1.0, 2.4)),
-        prop(Shelf, ControlRoom, (-3.0, GALLERY, 7.5), (5.0, 2.4, 0.6)),
+        prop(Counter, zones::CONTROL_ROOM, (-6.0, GALLERY, -2.5), (0.9, 1.0, 2.4)),
+        prop(Counter, zones::CONTROL_ROOM, (6.0, GALLERY, -2.5), (0.9, 1.0, 2.4)),
+        prop(Counter, zones::CONTROL_ROOM, (-6.0, GALLERY, 3.5), (0.9, 1.0, 2.4)),
+        prop(Counter, zones::CONTROL_ROOM, (6.0, GALLERY, 3.5), (0.9, 1.0, 2.4)),
+        prop(Shelf, zones::CONTROL_ROOM, (-3.0, GALLERY, 7.5), (5.0, 2.4, 0.6)),
         // The Penstock Tunnel: the penstock alongside.
-        prop(Machine, PenstockTunnel, (2.1, FOOT, -22.5), (1.2, 1.2, 7.0)),
+        prop(Machine, zones::PENSTOCK_TUNNEL, (2.1, FOOT, -22.5), (1.2, 1.2, 7.0)),
         // The Turbine Hall: a spare runner on its stand, and the crane's hook block let down
         // onto the deck.
-        prop(Machine, TurbineHall, (6.5, FOOT, -50.5), (2.4, 2.2, 2.4)),
-        prop(Machine, TurbineHall, (3.0, TURBINE_DECK.height, -46.0), (1.0, 1.2, 1.0)),
+        prop(Machine, zones::TURBINE_HALL, (6.5, FOOT, -50.5), (2.4, 2.2, 2.4)),
+        prop(Machine, zones::TURBINE_HALL, (3.0, TURBINE_DECK.height, -46.0), (1.0, 1.2, 1.0)),
         // The Switchgear Room: two rows of breaker cabinets.
-        prop(Shelf, SwitchgearRoom, (15.5, FOOT, -46.0), (0.6, 2.2, 3.0)),
-        prop(Shelf, SwitchgearRoom, (21.0, FOOT, -46.0), (0.6, 2.2, 3.0)),
+        prop(Shelf, zones::SWITCHGEAR_ROOM, (15.5, FOOT, -46.0), (0.6, 2.2, 3.0)),
+        prop(Shelf, zones::SWITCHGEAR_ROOM, (21.0, FOOT, -46.0), (0.6, 2.2, 3.0)),
         // The Drainage Gallery: the sump pump.
-        prop(Machine, DrainageGallery, (8.0, FOOT, -61.1), (2.0, 1.4, 1.4)),
+        prop(Machine, zones::DRAINAGE_GALLERY, (8.0, FOOT, -61.1), (2.0, 1.4, 1.4)),
     ]
 };
 
 /// The walls, the Doors, the ceilings, the pockets outside the windows and the dam's body.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
     const H: f32 = STOREY;
-    let body = palette(Some(CrestRoad)).wall;
+    let body = palette(MapId::Dam, Some(zones::CREST_ROAD)).wall;
 
     // The crest: the Crest Road's parapets, and the Tower Head and the Gatehouse either end.
     b.outer_wall(v(-30.0, 30.0), v(30.0, 30.0), CREST, H);
     b.outer_wall(v(-30.0, 22.0), v(30.0, 22.0), CREST, H);
-    b.wall(v(-30.0, 18.0), v(-30.0, 32.0), CREST, H, &[(8.0, door(CrestRoad, TowerHead, DOOR_PRICE_CREST_TOWER_HEAD))]);
-    b.wall(v(30.0, 18.0), v(30.0, 32.0), CREST, H, &[(8.0, door(CrestRoad, SpillwayGatehouse, DOOR_PRICE_CREST_GATEHOUSE))]);
+    b.wall(v(-30.0, 18.0), v(-30.0, 32.0), CREST, H, &[(8.0, door(zones::CREST_ROAD, zones::TOWER_HEAD, DOOR_PRICE_CREST_TOWER_HEAD))]);
+    b.wall(v(30.0, 18.0), v(30.0, 32.0), CREST, H, &[(8.0, door(zones::CREST_ROAD, zones::SPILLWAY_GATEHOUSE, DOOR_PRICE_CREST_GATEHOUSE))]);
     b.outer_wall(v(-46.0, 32.0), v(-30.0, 32.0), CREST, H);
     b.outer_wall(v(-46.0, 18.0), v(-46.0, 32.0), CREST, H);
-    b.wall(v(-46.0, 18.0), v(-30.0, 18.0), CREST, H, &[(5.0, door(TowerHead, GateShaft, DOOR_PRICE_TOWER_HEAD_GATE_SHAFT))]);
+    b.wall(v(-46.0, 18.0), v(-30.0, 18.0), CREST, H, &[(5.0, door(zones::TOWER_HEAD, zones::GATE_SHAFT, DOOR_PRICE_TOWER_HEAD_GATE_SHAFT))]);
     b.outer_wall(v(30.0, 32.0), v(46.0, 32.0), CREST, H);
     b.outer_wall(v(46.0, 18.0), v(46.0, 32.0), CREST, H);
-    b.wall(v(30.0, 18.0), v(46.0, 18.0), CREST, H, &[(11.0, door(SpillwayGatehouse, SpillwayGallery, DOOR_PRICE_GATEHOUSE_SPILLWAY_GALLERY))]);
+    b.wall(v(30.0, 18.0), v(46.0, 18.0), CREST, H, &[(11.0, door(zones::SPILLWAY_GATEHOUSE, zones::SPILLWAY_GALLERY, DOOR_PRICE_GATEHOUSE_SPILLWAY_GALLERY))]);
 
     // The Gate Shaft, two storeys tall.
     b.outer_wall(v(-44.0, 2.0), v(-44.0, 18.0), GALLERY, 2.0 * H);
     b.wall(v(-38.0, 2.0), v(-38.0, 18.0), GALLERY, 2.0 * H, &[]);
-    b.wall(v(-44.0, 2.0), v(-38.0, 2.0), GALLERY, 2.0 * H, &[(3.0, door(GateShaft, IntakeGallery, DOOR_PRICE_GATE_SHAFT_INTAKE))]);
+    b.wall(v(-44.0, 2.0), v(-38.0, 2.0), GALLERY, 2.0 * H, &[(3.0, door(zones::GATE_SHAFT, zones::INTAKE_GALLERY, DOOR_PRICE_GATE_SHAFT_INTAKE))]);
 
     // The Intake Gallery: along to the Control Room, and down the dam's west side, with the dam's
     // body solid inside the bend.
@@ -469,13 +449,13 @@ fn build(b: &mut Builder) {
     b.wall(v(-38.0, -4.0), v(-10.0, -4.0), GALLERY, H, &[]);
     b.wall(v(-38.0, -56.0), v(-38.0, -4.0), GALLERY, H, &[]);
     solid(b, v(-38.0, -56.0), v(-10.0, -4.0), GALLERY, CREST, body);
-    b.wall(v(-44.0, -56.0), v(-38.0, -56.0), GALLERY, H, &[(3.0, door(DrainageGallery, IntakeGallery, DOOR_PRICE_DRAINAGE_INTAKE))]);
+    b.wall(v(-44.0, -56.0), v(-38.0, -56.0), GALLERY, H, &[(3.0, door(zones::DRAINAGE_GALLERY, zones::INTAKE_GALLERY, DOOR_PRICE_DRAINAGE_INTAKE))]);
 
     // The Control Room.
-    b.wall(v(-10.0, -6.0), v(-10.0, 8.0), GALLERY, H, &[(5.0, door(IntakeGallery, ControlRoom, DOOR_PRICE_INTAKE_CONTROL))]);
-    b.wall(v(10.0, -6.0), v(10.0, 8.0), GALLERY, H, &[(5.0, door(SpillwayGallery, ControlRoom, DOOR_PRICE_SPILLWAY_GALLERY_CONTROL))]);
+    b.wall(v(-10.0, -6.0), v(-10.0, 8.0), GALLERY, H, &[(5.0, door(zones::INTAKE_GALLERY, zones::CONTROL_ROOM, DOOR_PRICE_INTAKE_CONTROL))]);
+    b.wall(v(10.0, -6.0), v(10.0, 8.0), GALLERY, H, &[(5.0, door(zones::SPILLWAY_GALLERY, zones::CONTROL_ROOM, DOOR_PRICE_SPILLWAY_GALLERY_CONTROL))]);
     b.outer_wall(v(-10.0, 8.0), v(10.0, 8.0), GALLERY, H);
-    b.wall(v(-10.0, -6.0), v(10.0, -6.0), GALLERY, H, &[(10.0, door(ControlRoom, PenstockTunnel, DOOR_PRICE_CONTROL_PENSTOCK))]);
+    b.wall(v(-10.0, -6.0), v(10.0, -6.0), GALLERY, H, &[(10.0, door(zones::CONTROL_ROOM, zones::PENSTOCK_TUNNEL, DOOR_PRICE_CONTROL_PENSTOCK))]);
 
     // The Spillway Gallery: along from the Control Room, up its steps to the Gatehouse, and down
     // the dam's east side, the body solid either side.
@@ -485,7 +465,7 @@ fn build(b: &mut Builder) {
     b.wall(v(38.0, 2.0), v(38.0, 18.0), GALLERY, 2.0 * H, &[]);
     b.outer_wall(v(44.0, -32.0), v(44.0, 2.0), GALLERY, H);
     b.outer_wall(v(44.0, 2.0), v(44.0, 18.0), GALLERY, 2.0 * H);
-    b.wall(v(38.0, -32.0), v(44.0, -32.0), GALLERY, H, &[(3.0, door(SpillwayGallery, SpillwayStair, DOOR_PRICE_SPILLWAY_GALLERY_STAIR))]);
+    b.wall(v(38.0, -32.0), v(44.0, -32.0), GALLERY, H, &[(3.0, door(zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR, DOOR_PRICE_SPILLWAY_GALLERY_STAIR))]);
     solid(b, v(10.0, -32.0), v(38.0, -4.0), GALLERY, CREST, body);
     solid(b, v(10.0, 2.0), v(38.0, 18.0), GALLERY, CREST + STOREY, body);
     solid(b, v(10.0, -32.0), v(44.0, 2.0), CREST, CREST + STOREY, body);
@@ -500,7 +480,7 @@ fn build(b: &mut Builder) {
         v(10.0, -28.0),
         FOOT,
         2.0 * H,
-        &[(3.0, Gap::Window), (10.0, door(PenstockTunnel, TurbineHall, DOOR_PRICE_PENSTOCK_TURBINE_HALL))],
+        &[(3.0, Gap::Window), (10.0, door(zones::PENSTOCK_TUNNEL, zones::TURBINE_HALL, DOOR_PRICE_PENSTOCK_TURBINE_HALL))],
     );
     b.outer_wall(v(-10.0, -56.0), v(-10.0, -28.0), FOOT, 2.0 * H);
     b.wall(
@@ -508,7 +488,7 @@ fn build(b: &mut Builder) {
         v(10.0, -28.0),
         FOOT,
         2.0 * H,
-        &[(10.0, door(TurbineHall, SwitchgearRoom, DOOR_PRICE_TURBINE_HALL_SWITCHGEAR)), (24.0, Gap::Window)],
+        &[(10.0, door(zones::TURBINE_HALL, zones::SWITCHGEAR_ROOM, DOOR_PRICE_TURBINE_HALL_SWITCHGEAR)), (24.0, Gap::Window)],
     );
     b.wall(v(10.0, -40.0), v(26.0, -40.0), FOOT, H, &[]);
     b.wall(v(10.0, -52.0), v(26.0, -52.0), FOOT, H, &[]);
@@ -530,13 +510,13 @@ fn build(b: &mut Builder) {
         FOOT,
         H,
         &[
-            (38.0, door(TurbineHall, DrainageGallery, DOOR_PRICE_TURBINE_HALL_DRAINAGE)),
-            (79.0, door(SpillwayStair, DrainageGallery, DOOR_PRICE_SPILLWAY_STAIR_DRAINAGE)),
+            (38.0, door(zones::TURBINE_HALL, zones::DRAINAGE_GALLERY, DOOR_PRICE_TURBINE_HALL_DRAINAGE)),
+            (79.0, door(zones::SPILLWAY_STAIR, zones::DRAINAGE_GALLERY, DOOR_PRICE_SPILLWAY_STAIR_DRAINAGE)),
         ],
     );
     b.wall(v(-38.0, -56.0), v(44.0, -56.0), GALLERY, H, &[]);
     // Sump grates in its floor.
-    let grate = palette(Some(DrainageGallery)).trim;
+    let grate = palette(MapId::Dam, Some(zones::DRAINAGE_GALLERY)).trim;
     for x in [-4.0, 14.0, 34.0] {
         b.block(Vec3::new(1.2, 0.02, 1.2), at(x, 0.01, -59.0), grate);
     }
@@ -549,26 +529,26 @@ fn build(b: &mut Builder) {
         let tall = slope.rise / 2.0 - 0.4;
         let middle = slope.foot + along * slope.run * 0.75 + Vec3::Y * tall / 2.0;
         let size = across * slope.width + along.abs() * slope.run / 2.0 + Vec3::Y * tall;
-        b.block_in(size, middle, slope.colour, materials(Some(slope.zone)).map(|set| set.floor));
+        b.block_in(size, middle, slope.colour, materials(MapId::Dam, Some(slope.zone)).map(|set| set.floor));
     }
 
     // The ceilings over every Zone but the Crest Road.
     for (zone, min, max, y) in [
-        (TowerHead, v(-46.0, 18.0), v(-30.0, 32.0), CREST + STOREY),
-        (SpillwayGatehouse, v(30.0, 18.0), v(46.0, 32.0), CREST + STOREY),
-        (GateShaft, v(-44.0, 2.0), v(-38.0, 18.0), CREST + STOREY),
-        (IntakeGallery, v(-44.0, -56.0), v(-10.0, 2.0), CREST),
-        (SpillwayGallery, v(38.0, 2.0), v(44.0, 18.0), CREST + STOREY),
-        (ControlRoom, v(-10.0, -6.0), v(10.0, 8.0), CREST),
-        (PenstockTunnel, v(-3.0, -28.0), v(3.0, -6.0), CREST),
-        (TurbineHall, v(-10.0, -56.0), v(10.0, -28.0), CREST),
-        (SwitchgearRoom, v(10.0, -52.0), v(26.0, -40.0), GALLERY),
-        (SpillwayStair, v(38.0, -56.0), v(44.0, -32.0), CREST),
-        (DrainageGallery, v(-44.0, -62.0), v(44.0, -56.0), CREST),
+        (zones::TOWER_HEAD, v(-46.0, 18.0), v(-30.0, 32.0), CREST + STOREY),
+        (zones::SPILLWAY_GATEHOUSE, v(30.0, 18.0), v(46.0, 32.0), CREST + STOREY),
+        (zones::GATE_SHAFT, v(-44.0, 2.0), v(-38.0, 18.0), CREST + STOREY),
+        (zones::INTAKE_GALLERY, v(-44.0, -56.0), v(-10.0, 2.0), CREST),
+        (zones::SPILLWAY_GALLERY, v(38.0, 2.0), v(44.0, 18.0), CREST + STOREY),
+        (zones::CONTROL_ROOM, v(-10.0, -6.0), v(10.0, 8.0), CREST),
+        (zones::PENSTOCK_TUNNEL, v(-3.0, -28.0), v(3.0, -6.0), CREST),
+        (zones::TURBINE_HALL, v(-10.0, -56.0), v(10.0, -28.0), CREST),
+        (zones::SWITCHGEAR_ROOM, v(10.0, -52.0), v(26.0, -40.0), GALLERY),
+        (zones::SPILLWAY_STAIR, v(38.0, -56.0), v(44.0, -32.0), CREST),
+        (zones::DRAINAGE_GALLERY, v(-44.0, -62.0), v(44.0, -56.0), CREST),
     ] {
         let (size, mid) = (max - min, (min + max) / 2.0);
-        let material = materials(Some(zone)).map(|set| set.wall);
-        b.block_in(Vec3::new(size.x, 0.3, size.y), Vec3::new(mid.x, y + 0.15, mid.y), palette(Some(zone)).trim, material);
+        let material = materials(MapId::Dam, Some(zone)).map(|set| set.wall);
+        b.block_in(Vec3::new(size.x, 0.3, size.y), Vec3::new(mid.x, y + 0.15, mid.y), palette(MapId::Dam, Some(zone)).trim, material);
     }
 
     // A pocket of floor outside every window, walled in, where Zombies gather.
@@ -771,7 +751,6 @@ const OPEN: Gate = Gate::Open;
 
 /// The edges, by node name. Barrier edges run from the first node to the second.
 const EDGES: &[(&str, &str, Gate)] = {
-    use ZoneId::*;
     &[
         // The Crest Road
         ("cr_w", "cr_a", OPEN),
@@ -788,8 +767,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w1_out", "w1_in", barrier(1)),
         ("w2_out", "w2_in", barrier(2)),
         ("w3_out", "w3_in", barrier(3)),
-        ("cr_w", "th_e", Gate::Door(CrestRoad, TowerHead)),
-        ("cr_east", "sg_w", Gate::Door(CrestRoad, SpillwayGatehouse)),
+        ("cr_w", "th_e", Gate::Door(zones::CREST_ROAD, zones::TOWER_HEAD)),
+        ("cr_east", "sg_w", Gate::Door(zones::CREST_ROAD, zones::SPILLWAY_GATEHOUSE)),
         // The Tower Head
         ("th_e", "th_ne", OPEN),
         ("th_e", "th_se", OPEN),
@@ -801,7 +780,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("th_nw", "w4_in", OPEN),
         ("th_nw", "th_ne", OPEN),
         ("w4_out", "w4_in", barrier(4)),
-        ("th_s", "gs_top", Gate::Door(TowerHead, GateShaft)),
+        ("th_s", "gs_top", Gate::Door(zones::TOWER_HEAD, zones::GATE_SHAFT)),
         // The Spillway Gatehouse
         ("sg_w", "sg_nw", OPEN),
         ("sg_w", "sg_sw", OPEN),
@@ -813,13 +792,13 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("sg_ne", "w5_in", OPEN),
         ("sg_ne", "sg_nw", OPEN),
         ("w5_out", "w5_in", barrier(5)),
-        ("sg_s", "sp_top", Gate::Door(SpillwayGatehouse, SpillwayGallery)),
+        ("sg_s", "sp_top", Gate::Door(zones::SPILLWAY_GATEHOUSE, zones::SPILLWAY_GALLERY)),
         // The Gate Shaft
         ("gs_top", "gs_mid", OPEN),
         ("gs_mid", "gs_bot", OPEN),
         ("gs_bot", "w6_in", OPEN),
         ("w6_out", "w6_in", barrier(6)),
-        ("gs_bot", "ig_j", Gate::Door(GateShaft, IntakeGallery)),
+        ("gs_bot", "ig_j", Gate::Door(zones::GATE_SHAFT, zones::INTAKE_GALLERY)),
         // The Intake Gallery
         ("ig_j", "ig_a", OPEN),
         ("ig_a", "ig_b", OPEN),
@@ -835,8 +814,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ig_s3", "ig_s4", OPEN),
         ("ig_s4", "ig_s5", OPEN),
         ("ig_s5", "ig_bot", OPEN),
-        ("ig_e", "ct_w", Gate::Door(IntakeGallery, ControlRoom)),
-        ("ig_bot", "dg_top", Gate::Door(DrainageGallery, IntakeGallery)),
+        ("ig_e", "ct_w", Gate::Door(zones::INTAKE_GALLERY, zones::CONTROL_ROOM)),
+        ("ig_bot", "dg_top", Gate::Door(zones::DRAINAGE_GALLERY, zones::INTAKE_GALLERY)),
         // The Spillway Gallery
         ("sp_w", "sp_a", OPEN),
         ("sp_a", "sp_b", OPEN),
@@ -851,8 +830,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w9_out", "w9_in", barrier(9)),
         ("sp_s2", "sp_s3", OPEN),
         ("sp_s3", "sp_s4", OPEN),
-        ("sp_w", "ct_e", Gate::Door(SpillwayGallery, ControlRoom)),
-        ("sp_s4", "ss_top", Gate::Door(SpillwayGallery, SpillwayStair)),
+        ("sp_w", "ct_e", Gate::Door(zones::SPILLWAY_GALLERY, zones::CONTROL_ROOM)),
+        ("sp_s4", "ss_top", Gate::Door(zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR)),
         // The Control Room
         ("ct_w", "ct_sw", OPEN),
         ("ct_w", "ct_nw", OPEN),
@@ -871,7 +850,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ct_se_in", "ct_ne_in", OPEN),
         ("ct_n", "ct_dais", OPEN),
         ("w10_out", "w10_in", barrier(10)),
-        ("ct_s", "pt_top", Gate::Door(ControlRoom, PenstockTunnel)),
+        ("ct_s", "pt_top", Gate::Door(zones::CONTROL_ROOM, zones::PENSTOCK_TUNNEL)),
         // The Penstock Tunnel
         ("pt_top", "pt_mid", OPEN),
         ("pt_mid", "pt_foot", OPEN),
@@ -879,7 +858,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("pt_foot", "pt_bot", OPEN),
         ("w11_in", "pt_bot", OPEN),
         ("w11_out", "w11_in", barrier(11)),
-        ("pt_bot", "tu_n", Gate::Door(PenstockTunnel, TurbineHall)),
+        ("pt_bot", "tu_n", Gate::Door(zones::PENSTOCK_TUNNEL, zones::TURBINE_HALL)),
         // The Turbine Hall
         ("tu_n", "tu_nw", OPEN),
         ("tu_n", "tu_ne", OPEN),
@@ -908,8 +887,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w13_out", "w13_in", barrier(13)),
         ("w14_out", "w14_in", barrier(14)),
         ("w15_out", "w15_in", barrier(15)),
-        ("tu_e2", "sw_w", Gate::Door(TurbineHall, SwitchgearRoom)),
-        ("tu_s", "dg_c", Gate::Door(TurbineHall, DrainageGallery)),
+        ("tu_e2", "sw_w", Gate::Door(zones::TURBINE_HALL, zones::SWITCHGEAR_ROOM)),
+        ("tu_s", "dg_c", Gate::Door(zones::TURBINE_HALL, zones::DRAINAGE_GALLERY)),
         // The Switchgear Room
         ("sw_w", "sw_nw", OPEN),
         ("sw_w", "sw_sw", OPEN),
@@ -929,7 +908,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ss_foot", "ss_bot", OPEN),
         ("w17_in", "ss_bot", OPEN),
         ("w17_out", "w17_in", barrier(17)),
-        ("ss_bot", "dg_g", Gate::Door(SpillwayStair, DrainageGallery)),
+        ("ss_bot", "dg_g", Gate::Door(zones::SPILLWAY_STAIR, zones::DRAINAGE_GALLERY)),
         // The Drainage Gallery
         ("dg_top", "dg_edge", OPEN),
         ("dg_edge", "dg_mid", OPEN),
@@ -953,9 +932,8 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::maps::map::{MapId, WINDOWS as ALL_WINDOWS};
+    use crate::maps::map::MapId;
     use crate::tuning::LAMP_REACH;
-    use ZoneId::*;
 
     fn dam() -> &'static Layout {
         MapId::Dam.layout()
@@ -965,19 +943,19 @@ mod tests {
     /// crest.
     #[test]
     fn the_dam_is_twelve_zones_on_three_levels_starting_on_the_crest_road() {
-        let zones = dam().zones;
+        let zones = dam().ids();
         assert_eq!(zones.len(), 12);
-        assert_eq!(dam().start_zone(), CrestRoad);
-        let level = |zone: ZoneId| zone.floor();
-        assert_eq!(level(CrestRoad), 2.0 * STOREY);
-        for zone in [TowerHead, SpillwayGatehouse] {
-            assert_eq!(level(zone), 2.0 * STOREY, "{} is on the crest", zone.name());
+        assert_eq!(dam().start_zone(), zones::CREST_ROAD);
+        let level = |zone: ZoneId| crate::maps::map::MapId::Dam.layout().floor(zone);
+        assert_eq!(level(zones::CREST_ROAD), 2.0 * STOREY);
+        for zone in [zones::TOWER_HEAD, zones::SPILLWAY_GATEHOUSE] {
+            assert_eq!(level(zone), 2.0 * STOREY, "{} is on the crest", crate::maps::map::MapId::Dam.layout().zone_name(zone));
         }
-        for zone in [IntakeGallery, SpillwayGallery, ControlRoom, GateShaft] {
-            assert_eq!(level(zone), STOREY, "{} is in the gallery", zone.name());
+        for zone in [zones::INTAKE_GALLERY, zones::SPILLWAY_GALLERY, zones::CONTROL_ROOM, zones::GATE_SHAFT] {
+            assert_eq!(level(zone), STOREY, "{} is in the gallery", crate::maps::map::MapId::Dam.layout().zone_name(zone));
         }
-        for zone in [TurbineHall, SwitchgearRoom, DrainageGallery, PenstockTunnel, SpillwayStair] {
-            assert_eq!(level(zone), 0.0, "{} is at the foot", zone.name());
+        for zone in [zones::TURBINE_HALL, zones::SWITCHGEAR_ROOM, zones::DRAINAGE_GALLERY, zones::PENSTOCK_TUNNEL, zones::SPILLWAY_STAIR] {
+            assert_eq!(level(zone), 0.0, "{} is at the foot", crate::maps::map::MapId::Dam.layout().zone_name(zone));
         }
     }
 
@@ -1012,7 +990,7 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .unwrap();
-        assert!(open.iter().all(|(_, zone)| *zone == Some(CrestRoad)), "open to the sky: {open:?}");
+        assert!(open.iter().all(|(_, zone)| *zone == Some(zones::CREST_ROAD)), "open to the sky: {open:?}");
         assert!(open.len() >= 7, "the Crest Road is open to the sky");
     }
 
@@ -1020,19 +998,19 @@ mod tests {
     /// rectangles in x and z about the origin. (The Zones' volumes are boxes round the galleries' bends,
     /// the dam's solid body included.)
     const WALKABLE: [(ZoneId, (f32, f32), (f32, f32)); 13] = [
-        (TowerHead, (-45.0, -31.0), (19.0, 31.0)),
-        (SpillwayGatehouse, (31.0, 45.0), (19.0, 31.0)),
-        (GateShaft, (-43.0, -39.0), (3.0, 17.0)),
-        (IntakeGallery, (-43.0, -11.0), (-3.0, 1.0)),
-        (IntakeGallery, (-43.0, -39.0), (-55.0, 1.0)),
-        (ControlRoom, (-9.0, 9.0), (-5.0, 7.0)),
-        (SpillwayGallery, (11.0, 43.0), (-3.0, 1.0)),
-        (SpillwayGallery, (39.0, 43.0), (-31.0, 17.0)),
-        (PenstockTunnel, (-2.0, 2.0), (-27.0, -7.0)),
-        (TurbineHall, (-9.0, 9.0), (-55.0, -29.0)),
-        (SwitchgearRoom, (11.0, 25.0), (-51.0, -41.0)),
-        (SpillwayStair, (39.0, 43.0), (-55.0, -33.0)),
-        (DrainageGallery, (-43.0, 43.0), (-61.0, -57.0)),
+        (zones::TOWER_HEAD, (-45.0, -31.0), (19.0, 31.0)),
+        (zones::SPILLWAY_GATEHOUSE, (31.0, 45.0), (19.0, 31.0)),
+        (zones::GATE_SHAFT, (-43.0, -39.0), (3.0, 17.0)),
+        (zones::INTAKE_GALLERY, (-43.0, -11.0), (-3.0, 1.0)),
+        (zones::INTAKE_GALLERY, (-43.0, -39.0), (-55.0, 1.0)),
+        (zones::CONTROL_ROOM, (-9.0, 9.0), (-5.0, 7.0)),
+        (zones::SPILLWAY_GALLERY, (11.0, 43.0), (-3.0, 1.0)),
+        (zones::SPILLWAY_GALLERY, (39.0, 43.0), (-31.0, 17.0)),
+        (zones::PENSTOCK_TUNNEL, (-2.0, 2.0), (-27.0, -7.0)),
+        (zones::TURBINE_HALL, (-9.0, 9.0), (-55.0, -29.0)),
+        (zones::SWITCHGEAR_ROOM, (11.0, 25.0), (-51.0, -41.0)),
+        (zones::SPILLWAY_STAIR, (39.0, 43.0), (-55.0, -33.0)),
+        (zones::DRAINAGE_GALLERY, (-43.0, 43.0), (-61.0, -57.0)),
     ];
 
     /// Every point of an indoor Zone's floor is within `LAMP_REACH` of a lamp in that Zone, so the
@@ -1061,9 +1039,9 @@ mod tests {
     fn the_dam_is_roofed_dressed_and_under_its_own_night_sky() {
         let layout = dam();
         assert!(layout.roofed && layout.darkness);
-        assert_eq!(layout.outdoor, &[CrestRoad]);
-        for &zone in layout.zones {
-            assert!(materials(Some(zone)).is_some(), "{zone:?} has no Material Set");
+        assert_eq!(layout.outdoor, &[zones::CREST_ROAD]);
+        for &zone in layout.ids() {
+            assert!(materials(MapId::Dam, Some(zone)).is_some(), "{zone:?} has no Material Set");
         }
         assert!(layout.look.sky_map.is_some());
         assert_eq!(layout.look.ambient(layout.darkness), 0.0);
@@ -1078,20 +1056,20 @@ mod tests {
         use crate::maps::door::Door;
 
         let prices: HashMap<(ZoneId, ZoneId), u64> = HashMap::from([
-            ((CrestRoad, TowerHead), 750),
-            ((CrestRoad, SpillwayGatehouse), 750),
-            ((TowerHead, GateShaft), 1000),
-            ((GateShaft, IntakeGallery), 1000),
-            ((SpillwayGatehouse, SpillwayGallery), 1000),
-            ((SpillwayGallery, SpillwayStair), 1000),
-            ((IntakeGallery, ControlRoom), 1250),
-            ((SpillwayGallery, ControlRoom), 1250),
-            ((ControlRoom, PenstockTunnel), 1000),
-            ((PenstockTunnel, TurbineHall), 1250),
-            ((TurbineHall, SwitchgearRoom), 1000),
-            ((TurbineHall, DrainageGallery), 1000),
-            ((DrainageGallery, IntakeGallery), 1250),
-            ((SpillwayStair, DrainageGallery), 1000),
+            ((zones::CREST_ROAD, zones::TOWER_HEAD), 750),
+            ((zones::CREST_ROAD, zones::SPILLWAY_GATEHOUSE), 750),
+            ((zones::TOWER_HEAD, zones::GATE_SHAFT), 1000),
+            ((zones::GATE_SHAFT, zones::INTAKE_GALLERY), 1000),
+            ((zones::SPILLWAY_GATEHOUSE, zones::SPILLWAY_GALLERY), 1000),
+            ((zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR), 1000),
+            ((zones::INTAKE_GALLERY, zones::CONTROL_ROOM), 1250),
+            ((zones::SPILLWAY_GALLERY, zones::CONTROL_ROOM), 1250),
+            ((zones::CONTROL_ROOM, zones::PENSTOCK_TUNNEL), 1000),
+            ((zones::PENSTOCK_TUNNEL, zones::TURBINE_HALL), 1250),
+            ((zones::TURBINE_HALL, zones::SWITCHGEAR_ROOM), 1000),
+            ((zones::TURBINE_HALL, zones::DRAINAGE_GALLERY), 1000),
+            ((zones::DRAINAGE_GALLERY, zones::INTAKE_GALLERY), 1250),
+            ((zones::SPILLWAY_STAIR, zones::DRAINAGE_GALLERY), 1000),
         ]);
         let mut sim = Sim::on(MapId::Dam, 60.0, |_| {});
         let doors: Vec<(Option<(ZoneId, ZoneId)>, Option<u64>)> = sim
@@ -1102,7 +1080,7 @@ mod tests {
         for (joins, price) in doors {
             let (a, b) = joins.expect("every Door joins two Zones");
             let want = prices.get(&(a, b)).or_else(|| prices.get(&(b, a)));
-            assert_eq!(price, want.copied(), "the Door between {} and {}", a.name(), b.name());
+            assert_eq!(price, want.copied(), "the Door between {} and {}", crate::maps::map::MapId::Dam.layout().zone_name(a), crate::maps::map::MapId::Dam.layout().zone_name(b));
         }
     }
 
@@ -1126,14 +1104,14 @@ mod tests {
     /// Stair, along the Drainage Gallery, up through the Turbine Hall and the Penstock Tunnel.
     #[test]
     fn the_foot_ring_closes_both_loops_round_the_control_room() {
-        let off_the_crest: Vec<_> = joins().into_iter().filter(|&(a, b)| a == CrestRoad || b == CrestRoad).collect();
+        let off_the_crest: Vec<_> = joins().into_iter().filter(|&(a, b)| a == zones::CREST_ROAD || b == zones::CREST_ROAD).collect();
         assert_eq!(off_the_crest.len(), 2);
-        let west = [ControlRoom, IntakeGallery, DrainageGallery, TurbineHall, PenstockTunnel];
-        let east = [ControlRoom, SpillwayGallery, SpillwayStair, DrainageGallery, TurbineHall, PenstockTunnel];
+        let west = [zones::CONTROL_ROOM, zones::INTAKE_GALLERY, zones::DRAINAGE_GALLERY, zones::TURBINE_HALL, zones::PENSTOCK_TUNNEL];
+        let east = [zones::CONTROL_ROOM, zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR, zones::DRAINAGE_GALLERY, zones::TURBINE_HALL, zones::PENSTOCK_TUNNEL];
         for ring in [&west[..], &east[..]] {
             for i in 0..ring.len() {
                 let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                assert!(joined(a, b), "no Door between {} and {}", a.name(), b.name());
+                assert!(joined(a, b), "no Door between {} and {}", crate::maps::map::MapId::Dam.layout().zone_name(a), crate::maps::map::MapId::Dam.layout().zone_name(b));
             }
         }
     }
@@ -1144,14 +1122,14 @@ mod tests {
     fn barriers_only_four_on_the_crest_road() {
         assert!(dam().risers.is_empty());
         assert!(dam().vents.is_empty());
-        for &zone in dam().zones {
-            let count = MapId::Dam.barriers().filter(|barrier| ALL_WINDOWS[barrier.0 as usize].0 == zone).count();
+        for &zone in dam().ids() {
+            let count = MapId::Dam.barriers().filter(|barrier| MapId::Dam.layout().windows[usize::from(barrier.0)].0 == zone).count();
             let want = match zone {
-                CrestRoad => 4..=4,
-                TurbineHall => 3..=4,
+                zones::CREST_ROAD => 4..=4,
+                zones::TURBINE_HALL => 3..=4,
                 _ => 1..=2,
             };
-            assert!(want.contains(&count), "{} has {count} Barriers", zone.name());
+            assert!(want.contains(&count), "{} has {count} Barriers", crate::maps::map::MapId::Dam.layout().zone_name(zone));
         }
     }
 
@@ -1161,8 +1139,8 @@ mod tests {
     fn specials_rise_on_the_crest_road_in_the_turbine_hall_and_in_the_drainage_gallery() {
         let mut zones: Vec<ZoneId> = dam().special_spawns.iter().map(|&(zone, _)| zone).collect();
         zones.dedup();
-        assert_eq!(zones, [CrestRoad, TurbineHall, DrainageGallery]);
-        for zone in [CrestRoad, TurbineHall, DrainageGallery] {
+        assert_eq!(zones, [zones::CREST_ROAD, zones::TURBINE_HALL, zones::DRAINAGE_GALLERY]);
+        for zone in [zones::CREST_ROAD, zones::TURBINE_HALL, zones::DRAINAGE_GALLERY] {
             assert_eq!(dam().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), 2);
         }
     }
@@ -1171,7 +1149,7 @@ mod tests {
     #[test]
     fn six_box_locations_starting_in_the_gate_shaft() {
         let zones: Vec<ZoneId> = MapId::Dam.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
-        assert_eq!(zones, [GateShaft, SpillwayGallery, SpillwayStair, TurbineHall, DrainageGallery, SwitchgearRoom]);
+        assert_eq!(zones, [zones::GATE_SHAFT, zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR, zones::TURBINE_HALL, zones::DRAINAGE_GALLERY, zones::SWITCHGEAR_ROOM]);
     }
 
     /// The Dam's ways round: along the crest, down the Gate Shaft and along the Intake Gallery,
