@@ -114,7 +114,7 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
             emissive: LinearRgba::BLACK,
             ..default()
         });
-        let height = at.y - zone.floor();
+        let height = at.y - layout.floor(zone);
         commands.spawn((
             crate::state::InRun,
             FloodLight { index, zone, at, glow: glow.clone(), on: false, applied: f32::NAN },
@@ -136,7 +136,7 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
         commands.spawn((
             crate::state::InRun,
             FloodMast { index, top: height },
-            Transform::from_translation(Vec3::new(at.x, zone.floor(), at.z)),
+            Transform::from_translation(Vec3::new(at.x, layout.floor(zone), at.z)),
             Visibility::default(),
             children![(
                 FloodStandIn,

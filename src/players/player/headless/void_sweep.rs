@@ -18,14 +18,14 @@ enum Out {
 }
 
 fn zones(map: MapId) -> Vec<ZoneId> {
-    ZoneId::ALL.into_iter().filter(|z| z.map() == map).collect()
+    map.layout().zone_ids().collect()
 }
 
 fn classify(map: MapId, feet: Vec3) -> Option<(Out, Option<ZoneId>)> {
     let inside: Vec<ZoneId> = zones(map)
         .into_iter()
         .filter(|z| {
-            let (lo, hi) = z.volume();
+            let (lo, hi) = map.layout().volume(*z);
             feet.cmpge(lo - Vec3::Y * 0.05).all() && feet.cmple(hi).all()
         })
         .collect();
@@ -34,7 +34,7 @@ fn classify(map: MapId, feet: Vec3) -> Option<(Out, Option<ZoneId>)> {
     }
     // Perched if above every containing Zone's floor by more than a crate (and not on a ramp:
     // ramp Zones are tall, so only flag above floor + a storey's worth for those).
-    let low = inside.iter().all(|z| feet.y > z.floor() + 1.35);
+    let low = inside.iter().all(|&z| feet.y > map.layout().floor(z) + 1.35);
     let on_slope = map.layout().slopes.iter().any(|s| {
         let along = Vec2::new(s.up.x, s.up.y);
         let rel = Vec2::new(feet.x - s.foot.x, feet.z - s.foot.z);
@@ -70,12 +70,12 @@ fn starts(map: MapId) -> Vec<(String, Vec3)> {
         return out;
     }
     for zone in zones(map) {
-        let (lo, hi) = zone.volume();
+        let (lo, hi) = map.layout().volume(zone);
         let mut x = lo.x + 1.2;
         while x < hi.x - 1.0 {
             let mut z = lo.z + 1.2;
             while z < hi.z - 1.0 {
-                out.push((format!("grid {}", zone.name()), Vec3::new(x, zone.floor(), z)));
+                out.push((format!("grid {}", map.layout().zone_name(zone)), Vec3::new(x, map.layout().floor(zone), z)));
                 z += 3.0;
             }
             x += 3.0;

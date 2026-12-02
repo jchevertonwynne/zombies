@@ -2,6 +2,8 @@
 //! one up to a higher floor. The throw is part of the movement step, so a client replaying its
 //! inputs throws the same way the Host does. Zombies never use them.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::maps::map::MapId;
@@ -79,7 +81,7 @@ mod tests {
 
     #[test]
     fn a_player_stands_on_the_plate_only_within_its_rim() {
-        let pad = JumpPad { zone: ZoneId::QuarryFloor, at: Vec3::new(10.0, 0.0, 10.0), to: Vec3::new(10.0, 4.0, 20.0) };
+        let pad = JumpPad { zone: zones::quarry::QUARRY_FLOOR, at: Vec3::new(10.0, 0.0, 10.0), to: Vec3::new(10.0, 4.0, 20.0) };
         assert!(pad.under(Vec3::new(10.0, JUMP_PAD_PLATE, 10.0)));
         assert!(pad.under(Vec3::new(10.0 + JUMP_PAD_RADIUS * 0.9, JUMP_PAD_PLATE, 10.0)));
         assert!(!pad.under(Vec3::new(10.0 + JUMP_PAD_RADIUS + 0.1, 0.0, 10.0)), "beside it");

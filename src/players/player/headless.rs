@@ -1,6 +1,7 @@
 //! A headless Player on the real Map, for measuring how movement looks frame by frame: the
 //! physics, the fixed-step movement, the interpolation and mouse look, with no window.
 
+use crate::maps::map::zones;
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
@@ -443,7 +444,7 @@ fn feet(sample: &Sample) -> Vec3 {
 /// from, and low enough to jump back up.
 #[test]
 fn the_player_walks_up_the_dais_steps_hops_off_its_edge_and_jumps_back_up() {
-    let dais = raised_floor_in(crate::maps::zone::ZoneId::EastHall);
+    let dais = raised_floor_in(zones::greybox::EAST_HALL);
     let middle = (dais.min + dais.max) / 2.0;
     let mut sim = Sim::new(144.0);
 
@@ -476,12 +477,12 @@ fn the_player_walks_up_the_dais_steps_hops_off_its_edge_and_jumps_back_up() {
 /// walking up its ramp, or clambering its edge with a running jump.
 #[test]
 fn the_player_walks_up_the_loading_dock_ramp_or_clambers_its_edge() {
-    let dock = raised_floor_in(crate::maps::zone::ZoneId::Workshop);
+    let dock = raised_floor_in(zones::greybox::WORKSHOP);
     let x = (dock.min.x + dock.max.x) / 2.0;
     let mut sim = Sim::new(144.0);
 
     // Up the ramp at its west end, from the floor beyond its foot.
-    let slope = *crate::maps::map::MapId::Greybox.layout().slopes.iter().find(|slope| slope.zone == crate::maps::zone::ZoneId::Workshop).unwrap();
+    let slope = *crate::maps::map::MapId::Greybox.layout().slopes.iter().find(|slope| slope.zone == zones::greybox::WORKSHOP).unwrap();
     sim.place(slope.foot - Vec3::X * 0.8, EAST);
     sim.hold(&[KeyCode::KeyW]);
     let up = sim.run_secs(1.2);
@@ -520,7 +521,7 @@ fn yard_prop_at(at: Vec2) -> crate::maps::map::Prop {
     *crate::maps::map::MapId::Greybox.layout().props
         .iter()
         .find(|prop| {
-            prop.zone == crate::maps::zone::ZoneId::Yard
+            prop.zone == zones::greybox::YARD
                 && (Vec2::new(prop.at.x, prop.at.z) - at).abs().cmple(Vec2::new(prop.size.x, prop.size.z) / 2.0).all()
         })
         .unwrap()
@@ -1660,7 +1661,7 @@ const FACING_WINDOW_0: f32 = std::f32::consts::PI;
 /// Start Room: not out of the window, and not perched on its Sill.
 #[test]
 fn the_player_cannot_leave_through_a_window_or_stand_on_its_sill() {
-    let (_, centre, out) = crate::maps::map::WINDOWS[0];
+    let (_, centre, out) = crate::maps::map::MapId::Greybox.layout().windows[0];
     assert_eq!(out, Vec2::Y, "window 0 no longer faces +Z");
     let window = centre;
     // How close the Player's centre can come to the wall line from inside.
@@ -1691,7 +1692,7 @@ fn the_player_cannot_leave_through_a_window_or_stand_on_its_sill() {
         let last = samples.last().unwrap();
         let feet = last.pos.y - sim.stance().half_height();
         assert!(last.grounded && (feet - floor).abs() < 0.05, "{name}: came to rest {} m up", feet - floor);
-        assert_eq!(crate::enemies::nav::zone_at(crate::maps::map::MapId::Greybox, last.pos), Some(crate::maps::zone::ZoneId::StartRoom), "{name}");
+        assert_eq!(crate::enemies::nav::zone_at(crate::maps::map::MapId::Greybox, last.pos), Some(zones::greybox::START_ROOM), "{name}");
     }
 }
 
@@ -1818,7 +1819,7 @@ mod wading {
 impl Sim {
     /// Every Zone is open, so every Zipline works.
     pub fn open_all_zones(&mut self) {
-        self.app.world_mut().resource_mut::<crate::maps::zipline::OpenZones>().0 = crate::maps::zone::ZoneId::ALL.into_iter().collect();
+        self.app.world_mut().resource_mut::<crate::maps::zipline::OpenZones>().0 = crate::maps::zone::ZoneSet::everything();
     }
 
     /// Whether the Player is wearing the marker that lowers their Weapon for a ride.

@@ -2,6 +2,7 @@
 //! Door is open and the Power is on. A running Trap kills every Zombie that walks into it, Unpaid,
 //! and Downs a Player without Juggernog. Zombies plan their routes as if Traps weren't there.
 
+use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::authority::HostSimulation;
@@ -28,22 +29,22 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
     match map {
         MapId::Greybox => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 2] = [
-                ((ZoneId::WestHall, ZoneId::DiningRoom), Vec3::new(-20.0, 0.0, -14.0), -17.8),
-                ((ZoneId::EastHall, ZoneId::PowerRoom), Vec3::new(20.0, 0.0, -14.0), 17.8),
+                ((zones::greybox::WEST_HALL, zones::greybox::DINING_ROOM), Vec3::new(-20.0, 0.0, -14.0), -17.8),
+                ((zones::greybox::EAST_HALL, zones::greybox::POWER_ROOM), Vec3::new(20.0, 0.0, -14.0), 17.8),
             ];
             &SPOTS
         }
         // The Pump House's Door out to the pit floor.
         MapId::Quarry => {
-            const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 1] = [((ZoneId::PumpHouse, ZoneId::QuarryFloor), Vec3::new(0.0, 0.0, -20.0), 2.2)];
+            const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 1] = [((zones::quarry::PUMP_HOUSE, zones::quarry::QUARRY_FLOOR), Vec3::new(0.0, 0.0, -20.0), 2.2)];
             &SPOTS
         }
         // The Doors off the High Street into the Smithy and the Schoolhouse, the cut-throughs to
         // the lanes nearest the Market.
         MapId::Village => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 2] = [
-                ((ZoneId::WestEnd, ZoneId::Smithy), Vec3::new(-32.0, 0.0, 6.0), -29.8),
-                ((ZoneId::EastEnd, ZoneId::Schoolhouse), Vec3::new(32.0, 0.0, 6.0), 34.2),
+                ((zones::village::WEST_END, zones::village::SMITHY), Vec3::new(-32.0, 0.0, 6.0), -29.8),
+                ((zones::village::EAST_END, zones::village::SCHOOLHOUSE), Vec3::new(32.0, 0.0, 6.0), 34.2),
             ];
             &SPOTS
         }
@@ -52,9 +53,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // Drainage Gallery: one in each Section.
         MapId::Dam => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::GateShaft, ZoneId::IntakeGallery), Vec3::new(-41.0, STOREY, 2.0), -38.8),
-                ((ZoneId::SpillwayGallery, ZoneId::SpillwayStair), Vec3::new(41.0, STOREY, -32.0), 38.8),
-                ((ZoneId::TurbineHall, ZoneId::DrainageGallery), Vec3::new(0.0, 0.0, -56.0), 2.2),
+                ((zones::dam::GATE_SHAFT, zones::dam::INTAKE_GALLERY), Vec3::new(-41.0, STOREY, 2.0), -38.8),
+                ((zones::dam::SPILLWAY_GALLERY, zones::dam::SPILLWAY_STAIR), Vec3::new(41.0, STOREY, -32.0), 38.8),
+                ((zones::dam::TURBINE_HALL, zones::dam::DRAINAGE_GALLERY), Vec3::new(0.0, 0.0, -56.0), 2.2),
             ];
             &SPOTS
         }
@@ -62,9 +63,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // before its stairs begin, where the switches are.
         MapId::Cove => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::Washhouse, ZoneId::Chapel), Vec3::new(-50.0, STOREY, 24.0), -47.8),
-                ((ZoneId::FishMarket, ZoneId::Piazza), Vec3::new(-12.0, STOREY, 24.0), -9.8),
-                ((ZoneId::UpperLane, ZoneId::Battery), Vec3::new(12.0, 2.0 * STOREY, 44.0), 14.2),
+                ((zones::cove::WASHHOUSE, zones::cove::CHAPEL), Vec3::new(-50.0, STOREY, 24.0), -47.8),
+                ((zones::cove::FISH_MARKET, zones::cove::PIAZZA), Vec3::new(-12.0, STOREY, 24.0), -9.8),
+                ((zones::cove::UPPER_LANE, zones::cove::BATTERY), Vec3::new(12.0, 2.0 * STOREY, 44.0), 14.2),
             ];
             &SPOTS
         }
@@ -72,9 +73,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // the Coal Stair, all in walls along x.
         MapId::Polder => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::TownSquare, ZoneId::AlmshouseCourt), Vec3::new(-6.0, 0.0, -40.0), -3.8),
-                ((ZoneId::HerringQuay, ZoneId::DykeRoad), Vec3::new(-20.0, 0.0, 48.0), -17.8),
-                ((ZoneId::CoalYard, ZoneId::PumpingStation), Vec3::new(68.0, 0.0, 48.0), 70.2),
+                ((zones::polder::TOWN_SQUARE, zones::polder::ALMSHOUSE_COURT), Vec3::new(-6.0, 0.0, -40.0), -3.8),
+                ((zones::polder::HERRING_QUAY, zones::polder::DYKE_ROAD), Vec3::new(-20.0, 0.0, 48.0), -17.8),
+                ((zones::polder::COAL_YARD, zones::polder::PUMPING_STATION), Vec3::new(68.0, 0.0, 48.0), 70.2),
             ];
             &SPOTS
         }
@@ -82,9 +83,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // into the Refectory, all in walls along x.
         MapId::Sanatorium => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::EntranceHall, ZoneId::Forecourt), Vec3::new(0.0, 0.0, 0.0), -2.2),
-                ((ZoneId::WestCorridor, ZoneId::GardenCourt), Vec3::new(-18.0, 0.0, 14.0), -15.8),
-                ((ZoneId::GardenCourt, ZoneId::Refectory), Vec3::new(0.0, 0.0, 42.0), 2.2),
+                ((zones::sanatorium::ENTRANCE_HALL, zones::sanatorium::FORECOURT), Vec3::new(0.0, 0.0, 0.0), -2.2),
+                ((zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::GARDEN_COURT), Vec3::new(-18.0, 0.0, 14.0), -15.8),
+                ((zones::sanatorium::GARDEN_COURT, zones::sanatorium::REFECTORY), Vec3::new(0.0, 0.0, 42.0), 2.2),
             ];
             &SPOTS
         }
@@ -92,9 +93,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // Strong Room (PD), all in walls along x. None is at a Range, because a Range is never a Trap.
         MapId::Archive => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::LectureTheatre, ZoneId::Bindery), Vec3::new(26.0, STOREY, 24.0), 28.2),
-                ((ZoneId::FloodedCellar, ZoneId::Undercroft), Vec3::new(-10.0, 0.0, 20.0), -7.8),
-                ((ZoneId::FloodedCellar, ZoneId::StrongRoom), Vec3::new(10.0, 0.0, 20.0), 12.2),
+                ((zones::archive::LECTURE_THEATRE, zones::archive::BINDERY), Vec3::new(26.0, STOREY, 24.0), 28.2),
+                ((zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT), Vec3::new(-10.0, 0.0, 20.0), -7.8),
+                ((zones::archive::FLOODED_CELLAR, zones::archive::STRONG_ROOM), Vec3::new(10.0, 0.0, 20.0), 12.2),
             ];
             &SPOTS
         }
@@ -102,9 +103,9 @@ pub(crate) fn traps(map: MapId) -> &'static [((ZoneId, ZoneId), Vec3, f32)] {
         // Substation (D10), all in fire walls along x. None is at a Blaze, and a Valve is not a Trap.
         MapId::Refinery => {
             const SPOTS: [((ZoneId, ZoneId), Vec3, f32); 3] = [
-                ((ZoneId::Gatehouse, ZoneId::RackRoad), Vec3::new(-10.5, 0.0, 20.0), -8.3),
-                ((ZoneId::RackRoad, ZoneId::ColumnYard), Vec3::new(11.5, 0.0, 60.0), 13.7),
-                ((ZoneId::CompressorHouse, ZoneId::Substation), Vec3::new(40.0, 0.0, 60.0), 42.2),
+                ((zones::refinery::GATEHOUSE, zones::refinery::RACK_ROAD), Vec3::new(-10.5, 0.0, 20.0), -8.3),
+                ((zones::refinery::RACK_ROAD, zones::refinery::COLUMN_YARD), Vec3::new(11.5, 0.0, 60.0), 13.7),
+                ((zones::refinery::COMPRESSOR_HOUSE, zones::refinery::SUBSTATION), Vec3::new(40.0, 0.0, 60.0), 42.2),
             ];
             &SPOTS
         }
@@ -787,12 +788,12 @@ mod tests {
 
     #[test]
     fn each_trap_has_a_switch_in_both_zones_its_door_joins() {
-        for &((a, b), doorway, switch_x) in MapId::ALL.iter().flat_map(|&map| traps(map)) {
+        for (map, &((a, b), doorway, switch_x)) in MapId::ALL.iter().flat_map(|&map| traps(map).iter().map(move |trap| (map, trap))) {
             let sides: Vec<_> = [WALL_FACE + 0.1, -WALL_FACE - 0.1]
                 .into_iter()
-                .map(|out| zone_at(a.map(), Vec3::new(switch_x, doorway.y + SWITCH_HEIGHT, doorway.z + out)))
+                .map(|out| zone_at(map, Vec3::new(switch_x, doorway.y + SWITCH_HEIGHT, doorway.z + out)))
                 .collect();
-            assert!(sides.contains(&Some(a)) && sides.contains(&Some(b)), "{} - {}", a.name(), b.name());
+            assert!(sides.contains(&Some(a)) && sides.contains(&Some(b)), "{} - {}", map.layout().zone_name(a), map.layout().zone_name(b));
             // Clear of the field, so throwing it doesn't touch it.
             assert!((switch_x - doorway.x).abs() - TRAP_SIZE.x / 2.0 > PLAYER_RADIUS);
         }
@@ -822,7 +823,7 @@ mod two_player_tests {
         let trap = sim
             .world_mut()
             .spawn((
-                Trap { joins: (ZoneId::StartRoom, ZoneId::StartRoom), phase: TrapPhase::Idle, activator: None },
+                Trap { joins: (zones::greybox::START_ROOM, zones::greybox::START_ROOM), phase: TrapPhase::Idle, activator: None },
                 Transform::from_xyz(0.0, TRAP_SIZE.y / 2.0, 0.0),
             ))
             .id();
@@ -919,7 +920,7 @@ mod two_player_tests {
         generators.hold(turbine);
         sim.world_mut().insert_resource(generators);
         let mut running = sim.world_mut().get_mut::<Trap>(trap).unwrap();
-        running.joins = (ZoneId::TurbineHall, ZoneId::DrainageGallery);
+        running.joins = (zones::dam::TURBINE_HALL, zones::dam::DRAINAGE_GALLERY);
         running.phase = TrapPhase::Running(0.0);
         sim.run(sim.frames(1.0));
         assert!(sim.world_mut().get::<Trap>(trap).unwrap().running(), "Powered, it runs on");

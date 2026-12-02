@@ -867,8 +867,8 @@ fn tell_doors(
     }
 }
 
-fn tell_planks(mut tell: Tell, mut mirror: ResMut<Mirror>, barriers: Res<Barriers>) {
-    for barrier in 0..crate::maps::map::WINDOWS.len() as u8 {
+fn tell_planks(mut tell: Tell, mut mirror: ResMut<Mirror>, barriers: Res<Barriers>, map: Res<crate::maps::map::MapId>) {
+    for barrier in map.barriers().map(|barrier| barrier.0) {
         let planks = barriers.planks(BarrierId(barrier));
         let told = mirror.planks.get(&barrier).copied().unwrap_or(BARRIER_PLANKS);
         if planks != told {
@@ -1530,6 +1530,7 @@ fn catch_up_world(
     (drops, restores, ids): (Query<(Entity, &Dropped)>, Query<(&NetId, &Restore, &Transform)>, Query<&NetId>),
     pieces: Query<&PieceState>,
     lines: Option<Res<FuelLines>>,
+    map: Res<crate::maps::map::MapId>,
 ) {
     for &SeatReturned { seat } in returned.read() {
         let Some(&(peer, _)) = tell.roster.0.iter().find(|&&(_, held)| held == seat.0) else { continue };
@@ -1552,7 +1553,7 @@ fn catch_up_world(
                 say(WorldEvent::Generator { index: index as u8, state });
             }
         }
-        for barrier in 0..crate::maps::map::WINDOWS.len() as u8 {
+        for barrier in map.barriers().map(|barrier| barrier.0) {
             let planks = barriers.planks(BarrierId(barrier));
             if planks != BARRIER_PLANKS {
                 say(WorldEvent::Planks { barrier, planks });
@@ -1913,12 +1914,13 @@ fn hear_planks(
     mut barriers: ResMut<Barriers>,
     mut torn: MessageWriter<PlankTorn>,
     mut rebuilt: MessageWriter<PlankRebuilt>,
+    map: Res<crate::maps::map::MapId>,
 ) {
     for Heard(event) in heard.read() {
         let WorldEvent::Planks { barrier, planks } = *event else { continue };
         let barrier = BarrierId(barrier);
         let way = barriers.show(barrier, planks);
-        let (tore, rebuilds) = plank_news(barrier, way, planks);
+        let (tore, rebuilds) = plank_news(*map, barrier, way, planks);
         if let Some(tore) = tore {
             torn.write(tore);
         }

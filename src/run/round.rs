@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::maps::map::zones;
 use std::ops::RangeInclusive;
 
 use bevy::prelude::*;
@@ -481,6 +483,7 @@ fn spawn_horde(
     }
 
     // Windows and Risers, and the Wading Points whose water is Shallow at this Tide.
+    let here = map.as_deref().copied().unwrap_or_default();
     let points = horde_points(
         spawn_points.iter().map(|(t, point)| (point.zone, t, point.kind)),
         map.map(|map| map.layout()),
@@ -492,7 +495,7 @@ fn spawn_horde(
         return;
     }
     let (point, kind) = points[rand::random_range(0..points.len())];
-    let zombie = spawn_normal_zombie(&mut commands, &assets, round.number, &modifiers.0, point.translation, kind);
+    let zombie = spawn_normal_zombie(&mut commands, &assets, here, round.number, &modifiers.0, point.translation, kind);
     if kind == SpawnKind::Wading {
         face_nearest(&mut commands, zombie, point.translation, &anchors);
     }
@@ -556,6 +559,7 @@ pub fn rise_secs(kind: SpawnKind) -> Option<f32> {
 pub fn spawn_normal_zombie(
     commands: &mut Commands,
     assets: &ZombieAssetsParam,
+    map: MapId,
     number: u32,
     player: &[Modifier],
     at: Vec3,
@@ -573,7 +577,7 @@ pub fn spawn_normal_zombie(
         rise_secs(kind),
     );
     if let SpawnKind::Window(barrier) = kind {
-        commands.entity(zombie).insert(Entering::new(barrier));
+        commands.entity(zombie).insert(Entering::new(map, barrier));
     }
     zombie
 }
@@ -722,11 +726,10 @@ mod tests {
 
     #[test]
     fn zombies_spawn_only_in_active_zones() {
-        use ZoneId::*;
-        let points = [(StartRoom, 0), (StartRoom, 1), (WestHall, 2), (Yard, 3), (Balcony, 4)];
-        let active = ZoneSet::from_iter([StartRoom, Yard]);
+        let points = [(zones::greybox::START_ROOM, 0), (zones::greybox::START_ROOM, 1), (zones::greybox::WEST_HALL, 2), (zones::greybox::YARD, 3), (zones::greybox::BALCONY, 4)];
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM, zones::greybox::YARD]);
         assert_eq!(spawn_candidates(points, active), vec![0, 1, 3]);
-        assert!(spawn_candidates(points, ZoneSet::from_iter([DiningRoom])).is_empty());
+        assert!(spawn_candidates(points, ZoneSet::from_iter([zones::greybox::DINING_ROOM])).is_empty());
     }
 
     /// On a long Map an Active Zone can reach far past the cleanup distance: a Zombie only comes
@@ -743,10 +746,10 @@ mod tests {
 
     /// The Cove's Spawn Points as the pass sees them: its Windows, and its eight Wading Points.
     fn cove_points() -> Vec<(ZoneId, Transform, SpawnKind)> {
-        use crate::maps::map::{WINDOWS, window_spawn};
+        use crate::maps::map::window_spawn;
         let windows = MapId::Cove
             .barriers()
-            .map(|barrier| (WINDOWS[barrier.0 as usize].0, Transform::from_translation(window_spawn(barrier)), SpawnKind::Window(barrier)));
+            .map(|barrier| (MapId::Cove.layout().windows[usize::from(barrier.0)].0, Transform::from_translation(window_spawn(crate::maps::map::MapId::Cove, barrier)), SpawnKind::Window(barrier)));
         let wading = MapId::Cove.layout().wading.iter().map(|&(zone, at)| (zone, Transform::from_translation(at), SpawnKind::Wading));
         windows.chain(wading).collect()
     }
@@ -755,7 +758,6 @@ mod tests {
     /// Strand's four come in while it's Active, and the Sea Cave's one only while the Sea Cave is.
     #[test]
     fn the_spawn_pass_picks_wading_points_only_in_active_zones() {
-        use ZoneId::*;
         let points = cove_points();
         let pick = |zones: &[ZoneId], players: &[Vec3]| {
             let active = ZoneSet::from_iter(zones.iter().copied());
@@ -764,15 +766,15 @@ mod tests {
         let wading = |picked: &[(&Transform, SpawnKind)]| picked.iter().filter(|(_, kind)| *kind == SpawnKind::Wading).count();
         // Players spread along the shore, so every point is near enough one of them.
         let middle: Vec<Vec3> = [-45.0, -20.0, 0.0, 27.0].iter().map(|x| Vec3::new(*x, 0.0, -4.0)).collect();
-        assert_eq!(wading(&pick(&[Strand], &middle)), 4);
-        assert_eq!(wading(&pick(&[Strand, SeaCave], &middle)), 5);
-        assert_eq!(wading(&pick(&[Strand, Shingle, SeaCave, Boathouse], &middle)), 8);
+        assert_eq!(wading(&pick(&[zones::cove::STRAND], &middle)), 4);
+        assert_eq!(wading(&pick(&[zones::cove::STRAND, zones::cove::SEA_CAVE], &middle)), 5);
+        assert_eq!(wading(&pick(&[zones::cove::STRAND, zones::cove::SHINGLE, zones::cove::SEA_CAVE, zones::cove::BOATHOUSE], &middle)), 8);
         // Not in a Zone with none, nor a Zone that isn't Active.
-        assert_eq!(wading(&pick(&[Taverna], &middle)), 0);
+        assert_eq!(wading(&pick(&[zones::cove::TAVERNA], &middle)), 0);
         assert!(pick(&[], &middle).is_empty());
         // Near enough: a Player at the far east end is out of reach of the western points.
         let east = [Vec3::new(30.0, 0.0, -8.0)];
-        let near = pick(&[Strand, Shingle, SeaCave, Boathouse], &east);
+        let near = pick(&[zones::cove::STRAND, zones::cove::SHINGLE, zones::cove::SEA_CAVE, zones::cove::BOATHOUSE], &east);
         assert!(near.iter().all(|(t, _)| t.translation.distance(east[0]) <= ZOMBIE_SPAWN_MAX_DIST));
         assert!(wading(&near) > 0 && wading(&near) < 8);
     }

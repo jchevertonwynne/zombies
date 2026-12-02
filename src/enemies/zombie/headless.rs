@@ -4,6 +4,7 @@
 //! from `Update` is undone whenever the next frame runs a physics step. Other modules' tests use
 //! this too, adding their own systems to the `App`.
 
+use crate::maps::map::zones;
 use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
@@ -383,13 +384,12 @@ fn arrives(sim: &mut Sim, zombie: Entity, secs: f32, there: impl Fn(Vec3) -> boo
 /// a Player up on it, goes round by the steps or the ramp instead of pushing at the edge.
 #[test]
 fn a_zombie_goes_round_by_the_steps_to_a_player_on_a_raised_floor() {
-    use crate::maps::zone::ZoneId::*;
     // The Raised Floor, where the Zombie starts on the floor facing its edge, and where the
     // Player stands up on it across that edge.
     for (zone, zombie_at, player_at) in [
-        (EastHall, Vec2::new(20.6, 13.3), Vec2::new(24.3, 13.3)),
-        (PowerRoom, Vec2::new(24.5, -15.6), Vec2::new(24.5, -18.2)),
-        (Workshop, Vec2::new(-21.0, -42.2), Vec2::new(-21.0, -39.4)),
+        (zones::greybox::EAST_HALL, Vec2::new(20.6, 13.3), Vec2::new(24.3, 13.3)),
+        (zones::greybox::POWER_ROOM, Vec2::new(24.5, -15.6), Vec2::new(24.5, -18.2)),
+        (zones::greybox::WORKSHOP, Vec2::new(-21.0, -42.2), Vec2::new(-21.0, -39.4)),
     ] {
         let raised = raised_floor_in(zone);
         let on = |at: Vec2| at.cmpgt(raised.min).all() && at.cmplt(raised.max).all();
@@ -417,7 +417,7 @@ fn prop_at(kind: crate::maps::map::PropKind, zone: crate::maps::zone::ZoneId, at
 #[test]
 fn a_zombie_goes_round_a_dining_table_to_the_player() {
     use crate::maps::map::PropKind;
-    let table = prop_at(PropKind::Table, crate::maps::zone::ZoneId::DiningRoom, Vec2::new(-9.0, -17.9));
+    let table = prop_at(PropKind::Table, zones::greybox::DINING_ROOM, Vec2::new(-9.0, -17.9));
     let (north, south) = (table.at.z + table.size.z / 2.0, table.at.z - table.size.z / 2.0);
     let mut sim = Sim::new(60.0, |_| {});
     let player = Vec3::new(table.at.x, 0.0, south - 2.0);
@@ -431,7 +431,7 @@ fn a_zombie_goes_round_a_dining_table_to_the_player() {
 /// Player just over the Ledge, climbs out by the steps.
 #[test]
 fn a_zombie_climbs_out_of_the_sunken_garden_by_its_steps() {
-    let garden = *crate::maps::map::MapId::Greybox.layout().sunken.iter().find(|sunken| sunken.zone == crate::maps::zone::ZoneId::Yard).unwrap();
+    let garden = *crate::maps::map::MapId::Greybox.layout().sunken.iter().find(|sunken| sunken.zone == zones::greybox::YARD).unwrap();
     let x = (garden.min.x + garden.max.x) / 2.0;
     let mut sim = Sim::new(60.0, |_| {});
     let player = Vec3::new(x, 0.0, garden.max.y + 1.1);
@@ -447,7 +447,7 @@ fn a_zombie_climbs_out_of_the_sunken_garden_by_its_steps() {
 /// up: Zombies come to it and swipe the Player on top from beside it.
 #[test]
 fn a_zombie_swipes_a_player_up_on_the_yard_sandbags() {
-    let sandbags = prop_at(crate::maps::map::PropKind::Sandbags, crate::maps::zone::ZoneId::Yard, Vec2::new(-2.0, -12.5));
+    let sandbags = prop_at(crate::maps::map::PropKind::Sandbags, zones::greybox::YARD, Vec2::new(-2.0, -12.5));
     let mut sim = Sim::new(60.0, |_| {});
     put_player(&mut sim, sandbags.at + Vec3::Y * sandbags.size.y);
     sim.spawn(Vec3::new(sandbags.at.x, 0.0, sandbags.at.z + 5.0), None);
@@ -562,7 +562,7 @@ fn a_solo_run_stands_still_while_paused() {
 #[test]
 fn zombies_that_vault_a_window_together_land_apart_and_move_on() {
     use crate::maps::barrier::{Barriers, Entering, PlankTorn, enter_through_windows};
-    use crate::maps::map::{BarrierId, WINDOWS, window_spawn};
+    use crate::maps::map::{BarrierId, MapId, window_spawn};
 
     let barrier = BarrierId(0);
     let mut sim = Sim::new(60.0, |app| {
@@ -575,14 +575,14 @@ fn zombies_that_vault_a_window_together_land_apart_and_move_on() {
     for _ in 0..crate::tuning::BARRIER_PLANKS {
         sim.world_mut().resource_mut::<Barriers>().tear(barrier);
     }
-    let centre = WINDOWS[barrier.0 as usize].1.xz();
-    let spawn = window_spawn(barrier);
+    let centre = MapId::Greybox.layout().windows[usize::from(barrier.0)].1.xz();
+    let spawn = window_spawn(MapId::Greybox, barrier);
     let zombies: Vec<Entity> = [-0.55, 0.0, 0.55]
         .into_iter()
         .map(|along| {
             // The window faces +Z, so along the wall is X.
             let zombie = sim.spawn(spawn + Vec3::X * along, None);
-            sim.world_mut().entity_mut(zombie).insert(Entering::new(barrier));
+            sim.world_mut().entity_mut(zombie).insert(Entering::new(MapId::Greybox, barrier));
             zombie
         })
         .collect();
@@ -608,7 +608,7 @@ fn zombies_that_vault_a_window_together_land_apart_and_move_on() {
 /// out.
 fn vault_window(map: MapId, barrier: crate::maps::map::BarrierId, crawler: bool) -> (f32, Vec<Vec3>, Vec3, Vec3) {
     use crate::maps::barrier::{Barriers, Entering, PlankTorn, enter_through_windows};
-    use crate::maps::map::{WINDOWS, window_centre, window_spawn};
+    use crate::maps::map::{window_centre, window_spawn};
 
     let mut sim = Sim::on(map, 60.0, |app| {
         app.add_message::<PlankTorn>()
@@ -619,23 +619,22 @@ fn vault_window(map: MapId, barrier: crate::maps::map::BarrierId, crawler: bool)
     for _ in 0..crate::tuning::BARRIER_PLANKS {
         sim.world_mut().resource_mut::<Barriers>().tear(barrier);
     }
-    let zombie = sim.spawn(window_spawn(barrier), None);
+    let zombie = sim.spawn(window_spawn(map, barrier), None);
     sim.run(sim.frames(0.5));
     if crawler {
         sim.send(Gibbed { zombie });
         sim.run(sim.frames(0.5));
     }
     let standing = sim.world_mut().get::<Transform>(zombie).unwrap().translation.y;
-    sim.world_mut().entity_mut(zombie).insert(Entering::new(barrier));
+    sim.world_mut().entity_mut(zombie).insert(Entering::new(map, barrier));
     let path = sim.track(zombie, sim.frames(6.0)).into_iter().map(|sample| sample.pos).collect();
-    let (_, _, out) = WINDOWS[barrier.0 as usize];
-    (standing, path, window_centre(barrier), Vec3::new(out.x, 0.0, out.y))
+    let (_, _, out) = map.layout().windows[usize::from(barrier.0)];
+    (standing, path, window_centre(map, barrier), Vec3::new(out.x, 0.0, out.y))
 }
 
 /// A Zombie, and a Crawler, get in over `barrier`'s Sill into `zone`: never through it, and on
 /// into the room.
-fn climbs_in_over_the_sill(barrier: crate::maps::map::BarrierId, zone: crate::maps::zone::ZoneId) {
-    let map = zone.map();
+fn climbs_in_over_the_sill(map: MapId, barrier: crate::maps::map::BarrierId, zone: crate::maps::zone::ZoneId) {
     for crawler in [false, true] {
         let (standing, path, centre, out) = vault_window(map, barrier, crawler);
         // Within this far of the wall line, the body is over the Sill.
@@ -663,29 +662,27 @@ fn climbs_in_over_the_sill(barrier: crate::maps::map::BarrierId, zone: crate::ma
 /// A Zombie, and a Crawler, get in over the Sill: never through it, and on into the room.
 #[test]
 fn zombies_and_crawlers_climb_in_over_the_window_sill() {
-    climbs_in_over_the_sill(crate::maps::map::BarrierId(0), crate::maps::zone::ZoneId::StartRoom);
+    climbs_in_over_the_sill(MapId::Greybox, crate::maps::map::BarrierId(0), zones::greybox::START_ROOM);
 }
 
 /// The Balcony has a window of its own, up at the first storey: Zombies gather on the roof outside
 /// it and climb in onto the Balcony, not down to the ground.
 #[test]
 fn zombies_climb_in_through_the_balcony_window_onto_the_balcony() {
-    use crate::maps::map::{BarrierId, WINDOWS};
-    use crate::maps::zone::ZoneId;
+    use crate::maps::map::BarrierId;
 
-    let i = WINDOWS.iter().position(|(zone, ..)| *zone == ZoneId::Balcony).expect("the Balcony has a window");
-    climbs_in_over_the_sill(BarrierId(i as u8), ZoneId::Balcony);
+    let i = MapId::Greybox.layout().windows.iter().position(|(zone, ..)| *zone == zones::greybox::BALCONY).expect("the Balcony has a window");
+    climbs_in_over_the_sill(MapId::Greybox, BarrierId(i as u8), zones::greybox::BALCONY);
 }
 
 /// The Headframe's deck has a window of its own, onto the lip of the pit: Zombies gather up there
 /// and climb in onto the deck, by Pack-a-Punch.
 #[test]
 fn zombies_climb_in_through_the_deck_window_onto_the_headframe_deck() {
-    use crate::maps::map::{BarrierId, WINDOWS};
-    use crate::maps::zone::ZoneId;
+    use crate::maps::map::BarrierId;
 
-    let i = WINDOWS.iter().position(|(zone, ..)| *zone == ZoneId::Headframe).expect("the Headframe has a window");
-    climbs_in_over_the_sill(BarrierId(i as u8), ZoneId::Headframe);
+    let i = MapId::Quarry.layout().windows.iter().position(|(zone, ..)| *zone == zones::quarry::HEADFRAME).expect("the Headframe has a window");
+    climbs_in_over_the_sill(MapId::Quarry, BarrierId(i as u8), zones::quarry::HEADFRAME);
 }
 
 /// Every spot on every Zone's floors that a Zombie fits on has a path node near it that it can
@@ -710,11 +707,11 @@ fn every_open_floor_spot_walks_to_and_from_a_path_node_on(map_id: MapId) {
             let body = Collider::capsule(ZOMBIE_RADIUS, ZOMBIE_CAPSULE_LENGTH);
             let mut cut_off = Vec::new();
             let mut seen = std::collections::HashSet::new();
-            for &zone in layout.zones {
-                let (lo, hi) = zone.volume();
+            for &zone in layout.ids() {
+                let (lo, hi) = layout.volume(zone);
                 // The Zone's own floor, and a storey up where it's tall enough to have a landing
                 // or a deck there.
-                let ground = zone.floor();
+                let ground = layout.floor(zone);
                 let upper = (hi.y > ground + crate::maps::map::STOREY + 1.0).then_some(ground + crate::maps::map::STOREY);
                 let floors: Vec<f32> = [ground]
                     .into_iter()
@@ -748,7 +745,7 @@ fn every_open_floor_spot_walks_to_and_from_a_path_node_on(map_id: MapId) {
                             let out = graph.nearest_where(feet, |node| walk(centre, node.at + Vec3::Y * half));
                             let back = graph.nearest_where(feet, |node| walk(node.at + Vec3::Y * half, centre));
                             if out.is_none() || back.is_none() {
-                                cut_off.push(format!("{} {feet} (out {}, back {})", zone.name(), out.is_some(), back.is_some()));
+                                cut_off.push(format!("{} {feet} (out {}, back {})", map_id.layout().zone_name(zone), out.is_some(), back.is_some()));
                             }
                         }
                         z += 1.5;
@@ -1013,7 +1010,7 @@ fn a_zombie_walks_off_the_rack_walk_ledge() {
     let (arrived, last) = drops_after_with(MapId::Refinery, top, bottom, bottom.y + 1.0, ZOMBIE_CLEANUP_SECS - 3.0, true);
     assert!(arrived, "stalled at the Ledge once S1 is bought: last seen at {last}");
     // The edge is gated on S1: the drop runs beside that Door and doesn't join its Zones on its own.
-    assert!(layout.nav_edges.iter().any(|&(a, b, gate)| (a, b) == ("rw_drop", "rr_drop") && gate == crate::enemies::nav::Gate::DoorDrop(crate::maps::zone::ZoneId::RackRoad, crate::maps::zone::ZoneId::RackWalk)));
+    assert!(layout.nav_edges.iter().any(|&(a, b, gate)| (a, b) == ("rw_drop", "rr_drop") && gate == crate::enemies::nav::Gate::DoorDrop(zones::refinery::RACK_ROAD, zones::refinery::RACK_WALK)));
 }
 
 /// Three Zombies crossing the Greybox to a Player in the Start Room, every Door open: their

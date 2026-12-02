@@ -25,6 +25,7 @@
 //! the parts are drawn from code when they are not, so headless runs need no asset files. With no sprites on disk the cards are left
 //! out and the rest still builds.
 
+use crate::maps::map::zones;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -33,9 +34,9 @@ use bevy::prelude::*;
 
 use super::fire::{FireClock, FireShown, FuelLine, FuelLineId, FuelLines, LinePhase, blaze_at};
 use super::map::MapId;
+use super::zone::ZoneId;
 use super::map::decals::{Decal, DecalPiece};
 use super::map::textures::{Material, Shape, Textured, box_uv_mesh, on_disk};
-use super::zone::ZoneId;
 use crate::enemies::zombie::{Dying, Zombie, burns_in_a_blaze};
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::state::{InRun, world_runs};
@@ -589,8 +590,13 @@ fn pipe_mesh(radius: f32, length: f32, tile: f32) -> Mesh {
     mesh.with_generated_tangents().expect("a cylinder has everything tangents need")
 }
 
+/// Whether a Blaze in `zone` of `map` is the Furnace's, which burns under the Column Platform's grating.
+fn under_the_grating(map: MapId, zone: ZoneId) -> bool {
+    map == MapId::Refinery && zone == zones::refinery::COLUMN_YARD
+}
+
 /// A line's Blazes (each with its bed, kerb, glow quad, nozzles and light) and its feed pipe.
-pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kit: &FireKit, id: FuelLineId, line: &FuelLine) {
+pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kit: &FireKit, map: MapId, id: FuelLineId, line: &FuelLine) {
     let rust = materials.add(StandardMaterial { base_color: Color::srgb(0.2, 0.17, 0.15), perceptual_roughness: 0.7, metallic: 0.5, ..default() });
     let soot = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.045, 0.04), perceptual_roughness: 1.0, ..default() });
     let nozzle_mesh = meshes.add(Cylinder::new(0.05, NOZZLE_HEIGHT));
@@ -659,7 +665,7 @@ pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials:
             ));
         }
         // The Furnace Blaze burns under the Column Platform's grating: its glow strip is on the grating's underside.
-        if blaze.zone == ZoneId::ColumnYard {
+        if under_the_grating(map, blaze.zone) {
             commands.spawn((
                 InRun,
                 Name::new("Grating glow"),
@@ -679,7 +685,7 @@ pub fn spawn_line(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials:
             ));
         }
         // The light: the entity is kept, and its intensity is set.
-        let light_height = if blaze.zone == ZoneId::ColumnYard { FURNACE_LIGHT_HEIGHT } else { LIGHT_HEIGHT };
+        let light_height = if under_the_grating(map, blaze.zone) { FURNACE_LIGHT_HEIGHT } else { LIGHT_HEIGHT };
         commands.spawn((
             InRun,
             Name::new(format!("Blaze light of the {}", line.name)),

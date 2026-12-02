@@ -5,6 +5,8 @@
 //! The Round decides when hounds spawn (see `round.rs`); this module holds their rules, their
 //! bodies, the lightning, the fog, and `SpawnHellhounds` for anything that calls hounds in.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use avian3d::prelude::*;
@@ -312,14 +314,14 @@ fn return_out_of_bounds(
         let points = || {
             spawn_points
                 .iter()
-                .filter(|(_, point)| point.kind == SpawnKind::Hellhound && point.zone.map() == *map)
+                .filter(|(_, point)| point.kind == SpawnKind::Hellhound)
                 .map(|(t, point)| (point.zone, t.translation))
         };
         let anchors: Vec<Vec3> = players.spawn_anchors().iter().map(|spot| spot.centre).collect();
         let active = active.as_ref().map_or(ZoneSet::default(), |active| active.0);
         let mut candidates = hellhound_spawn_candidates(points(), active, &anchors);
         if candidates.is_empty() {
-            candidates = hellhound_spawn_candidates(points(), ZoneId::ALL.into_iter().collect(), &anchors);
+            candidates = hellhound_spawn_candidates(points(), map.layout().zone_ids().collect(), &anchors);
         }
         let Some(&at) = candidates.get(rand::random_range(0..candidates.len().max(1))) else {
             continue;
@@ -665,13 +667,12 @@ mod tests {
 
     #[test]
     fn hounds_spawn_clear_of_every_player_and_near_one() {
-        use ZoneId::*;
         let points = [
-            (StartRoom, Vec3::new(12.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(-20.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(60.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(12.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(-20.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(60.0, 0.0, 0.0)),
         ];
-        let active = ZoneSet::from_iter([StartRoom]);
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM]);
         // Only 3 m from the second Player, the first point is out; the far one is in reach of neither.
         let players = [Vec3::ZERO, Vec3::new(15.0, 0.0, 0.0), Vec3::new(-20.0, 0.0, 15.0)];
         assert_eq!(hellhound_spawn_candidates(points, active, &players), [Vec3::new(-20.0, 0.0, 0.0)]);
@@ -717,16 +718,15 @@ mod tests {
 
     #[test]
     fn hounds_spawn_in_active_zones_ten_to_twenty_five_metres_out() {
-        use ZoneId::*;
         let player = Vec3::ZERO;
         let points = [
-            (StartRoom, Vec3::new(5.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(12.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(0.0, 0.0, -24.0)),
-            (Yard, Vec3::new(30.0, 0.0, 0.0)),
-            (WestHall, Vec3::new(15.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(5.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(12.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(0.0, 0.0, -24.0)),
+            (zones::greybox::YARD, Vec3::new(30.0, 0.0, 0.0)),
+            (zones::greybox::WEST_HALL, Vec3::new(15.0, 0.0, 0.0)),
         ];
-        let active = ZoneSet::from_iter([StartRoom, Yard]);
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM, zones::greybox::YARD]);
         assert_eq!(
             hellhound_spawn_candidates(points, active, &[player]),
             [Vec3::new(12.0, 0.0, 0.0), Vec3::new(0.0, 0.0, -24.0)]
@@ -735,13 +735,12 @@ mod tests {
 
     #[test]
     fn with_no_point_in_range_the_nearest_to_it_is_used() {
-        use ZoneId::*;
         let points = [
-            (StartRoom, Vec3::new(3.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(8.0, 0.0, 0.0)),
-            (Yard, Vec3::new(12.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(3.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(8.0, 0.0, 0.0)),
+            (zones::greybox::YARD, Vec3::new(12.0, 0.0, 0.0)),
         ];
-        let active = ZoneSet::from_iter([StartRoom]);
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM]);
         assert_eq!(
             hellhound_spawn_candidates(points, active, &[Vec3::ZERO]),
             [Vec3::new(8.0, 0.0, 0.0)]
@@ -801,7 +800,7 @@ mod tests {
         let out = Vec3::new(min.x - 2.0, 0.0, 0.0);
         for fps in [144.0, 60.0, 90.0] {
             let mut sim = Sim::new(fps, |app| {
-                app.add_plugins(HellhoundPlugin).insert_resource(ActiveZones(ZoneId::ALL.into_iter().collect()));
+                app.add_plugins(HellhoundPlugin).insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()));
             });
             let world = sim.world_mut();
             let points: Vec<Vec3> = world
@@ -831,7 +830,7 @@ mod tests {
         use crate::enemies::hellhound_rig::HoundRig;
         use crate::enemies::zombie::headless::Sim;
         let mut sim = Sim::new(60.0, |app| {
-            app.add_plugins(HellhoundPlugin).insert_resource(ActiveZones(ZoneId::ALL.into_iter().collect()));
+            app.add_plugins(HellhoundPlugin).insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()));
         });
         let world = sim.world_mut();
         let hound = world

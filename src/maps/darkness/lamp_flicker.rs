@@ -12,6 +12,7 @@
 //! shows, so a client and a late joiner see what the Host does. The idle flicker's timing is local
 //! (its phase isn't synced) and is no gameplay fact.
 
+use crate::maps::map::{MapId, zones};
 use bevy::prelude::*;
 
 use crate::maps::quarantine::Stage;
@@ -107,13 +108,13 @@ pub fn position_hash(at: Vec3) -> u32 {
 }
 
 impl LampFlicker {
-    pub fn new(zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
+    pub fn new(map: MapId, zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
         let hash = position_hash(at);
         Self {
             zone,
             at,
             stutters: (hash >> 8).is_multiple_of(3),
-            bursts: hash.is_multiple_of(6) && zone != ZoneId::OperatingTheatre,
+            bursts: hash.is_multiple_of(6) && !(map == MapId::Sanatorium && zone == zones::sanatorium::OPERATING_THEATRE),
             dormant: DORMANT_LEVEL,
             burst: Burst::Waiting { until: 0.0 },
             powered: None,
@@ -126,15 +127,15 @@ impl LampFlicker {
     /// An Archive cellar lamp (#535): steady at `CELLAR_DORMANT_LEVEL` before the Power, never
     /// stuttering, then full once it is on, but for one lamp in eight (picked by a hash of its
     /// position, so the same lamps on every machine) that gives the same bursts as a Tube.
-    pub fn cellar(zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
+    pub fn cellar(map: MapId, zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
         let hash = position_hash(at);
-        Self { stutters: false, bursts: hash.is_multiple_of(8), dormant: CELLAR_DORMANT_LEVEL, ..Self::new(zone, at, glow) }
+        Self { stutters: false, bursts: hash.is_multiple_of(8), dormant: CELLAR_DORMANT_LEVEL, ..Self::new(map, zone, at, glow) }
     }
 
     /// A Refinery Control House tube (#568): steady at `CELLAR_DORMANT_LEVEL` (0.5) before the Power and full after it, and never stuttering or
     /// bursting. The Refinery has no idle flicker; only its Blazes and the flare move.
-    pub fn steady(zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
-        Self { stutters: false, bursts: false, dormant: CELLAR_DORMANT_LEVEL, ..Self::new(zone, at, glow) }
+    pub fn steady(map: MapId, zone: ZoneId, at: Vec3, glow: Option<(Handle<StandardMaterial>, LinearRgba)>) -> Self {
+        Self { stutters: false, bursts: false, dormant: CELLAR_DORMANT_LEVEL, ..Self::new(map, zone, at, glow) }
     }
 
     #[cfg(test)]

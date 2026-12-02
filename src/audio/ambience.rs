@@ -26,6 +26,7 @@
 //! squeaks and the lamp bursts' timing are local and cosmetic by design. The pure rules are here
 //! and tested without an `App`.
 
+use crate::maps::map::zones;
 use std::ops::RangeInclusive;
 
 use bevy::audio::Volume;
@@ -51,7 +52,7 @@ pub const LAMP_FLICKER_GAP_SECS: f32 = 1.5;
 pub const SQUEAK_EVERY_SECS: RangeInclusive<f32> = 30.0..=90.0;
 /// The Zones a phantom trolley squeaks in, and how high above a lamp's floor it sounds.
 const SQUEAK_ZONES: [ZoneId; 5] =
-    [ZoneId::WestCorridor, ZoneId::EastCorridor, ZoneId::LongWard, ZoneId::IsolationWard, ZoneId::ChildrensWard];
+    [zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::EAST_CORRIDOR, zones::sanatorium::LONG_WARD, zones::sanatorium::ISOLATION_WARD, zones::sanatorium::CHILDRENS_WARD];
 const SQUEAK_HEIGHT: f32 = 0.6;
 /// A lamp hangs this far over its floor.
 const LAMP_HEIGHT: f32 = 3.85;
@@ -65,7 +66,7 @@ pub const FALL_EVERY: RangeInclusive<f32> = 120.0..=300.0;
 pub const GROAN_EVERY: RangeInclusive<f32> = 20.0..=60.0;
 pub const CLANK_EVERY: RangeInclusive<f32> = 30.0..=90.0;
 /// The catwalk Zones a phantom groan sounds in, over their lamps.
-const GROAN_ZONES: [ZoneId; 5] = [ZoneId::RackWalk, ZoneId::TankWalk, ZoneId::PipeBridge, ZoneId::ColumnPlatform, ZoneId::TowerDeck];
+const GROAN_ZONES: [ZoneId; 5] = [zones::refinery::RACK_WALK, zones::refinery::TANK_WALK, zones::refinery::PIPE_BRIDGE, zones::refinery::COLUMN_PLATFORM, zones::refinery::TOWER_DECK];
 /// Where a phantom clank sounds off the pipe rack: along the Rack Road's middle, at the height of the rack's runs under the Rack Walk.
 const RACK_CLANK_AT: [f32; 6] = [23.0, 29.0, 35.0, 41.0, 47.0, 53.0];
 const RACK_CLANK_HEIGHT: f32 = 3.0;
@@ -73,12 +74,12 @@ const RACK_CLANK_HEIGHT: f32 = 3.0;
 const FAN_HEIGHT: f32 = 2.5;
 const FAN_ENDS: [f32; 2] = [0.25, 0.75];
 /// The Zones a phantom page turn sounds in: the four stack halls and the Reading Room.
-const RUSTLE_ZONES: [ZoneId; 5] = [ZoneId::OldStacks, ZoneId::FolioStacks, ZoneId::PeriodicalStacks, ZoneId::NewStacks, ZoneId::ReadingRoom];
+const RUSTLE_ZONES: [ZoneId; 5] = [zones::archive::OLD_STACKS, zones::archive::FOLIO_STACKS, zones::archive::PERIODICAL_STACKS, zones::archive::NEW_STACKS, zones::archive::READING_ROOM];
 /// How high above a floor a phantom page turn sounds, and how high up a fixed stack its creak or fallen book does (a share of its height).
 const RUSTLE_HEIGHT: f32 = 1.4;
 const STACK_HEIGHT_SHARE: f32 = 0.5;
 /// The five Zones below the stacks: the cellar, where the bed plays in place of the tone.
-const CELLAR_ZONES: [ZoneId; 5] = [ZoneId::WellStair, ZoneId::FloodedCellar, ZoneId::Undercroft, ZoneId::StrongRoom, ZoneId::PumpRoom];
+const CELLAR_ZONES: [ZoneId; 5] = [zones::archive::WELL_STAIR, zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT, zones::archive::STRONG_ROOM, zones::archive::PUMP_ROOM];
 
 /// Whether `zone` is one of the Archive's five cellar Zones.
 pub fn cellar(zone: ZoneId) -> bool {
@@ -181,14 +182,12 @@ pub fn emitters(map: MapId) -> Emitters {
             };
             Emitters {
                 hums: layout
-                    .zones
-                    .iter()
-                    .copied()
+                    .zone_ids()
                     .filter(|&zone| layout.indoor(zone))
                     .filter_map(|zone| layout.lamps.iter().find(|(lamp_zone, _)| *lamp_zone == zone).map(|&(_, at)| (zone, at)))
                     .collect(),
-                boilers: machines(ZoneId::BoilerHouse),
-                monitors: machines(ZoneId::TreatmentRoom),
+                boilers: machines(zones::sanatorium::BOILER_HOUSE),
+                monitors: machines(zones::sanatorium::TREATMENT_ROOM),
                 squeaks: layout
                     .lamps
                     .iter()
@@ -199,12 +198,12 @@ pub fn emitters(map: MapId) -> Emitters {
             }
         }
         MapId::Archive => Emitters {
-            boilers: layout.pump_engines().collect(),
+            boilers: map.pump_engines().collect(),
             rustles: layout
                 .lamps
                 .iter()
                 .filter(|(zone, _)| RUSTLE_ZONES.contains(zone))
-                .map(|&(zone, at)| Vec3::new(at.x, zone.floor() + RUSTLE_HEIGHT, at.z))
+                .map(|&(zone, at)| Vec3::new(at.x, layout.floor(zone) + RUSTLE_HEIGHT, at.z))
                 .collect(),
             stacks: layout
                 .props
@@ -215,15 +214,15 @@ pub fn emitters(map: MapId) -> Emitters {
             ..default()
         },
         MapId::Refinery => {
-            let (low, high) = ZoneId::ControlHouse.volume();
-            let floor = ZoneId::ControlHouse.floor();
-            let (rack_low, rack_high) = ZoneId::RackRoad.volume();
+            let (low, high) = layout.volume(zones::refinery::CONTROL_HOUSE);
+            let floor = layout.floor(zones::refinery::CONTROL_HOUSE);
+            let (rack_low, rack_high) = layout.volume(zones::refinery::RACK_ROAD);
             Emitters {
                 flares: vec![crate::maps::map::refinery::sky::FLARE_LIGHT_AT],
-                pumps: layout.pump_sets().collect(),
+                pumps: map.pump_sets().collect(),
                 fans: FAN_ENDS
                     .iter()
-                    .map(|&share| (ZoneId::ControlHouse, Vec3::new(low.x + (high.x - low.x) * share, floor + FAN_HEIGHT, (low.z + high.z) / 2.0)))
+                    .map(|&share| (zones::refinery::CONTROL_HOUSE, Vec3::new(low.x + (high.x - low.x) * share, floor + FAN_HEIGHT, (low.z + high.z) / 2.0)))
                     .collect(),
                 groans: layout.lamps.iter().filter(|(zone, _)| GROAN_ZONES.contains(zone)).map(|&(_, at)| at).collect(),
                 clanks: RACK_CLANK_AT.iter().map(|&z| Vec3::new((rack_low.x + rack_high.x) / 2.0, RACK_CLANK_HEIGHT, z)).collect(),
@@ -245,7 +244,7 @@ pub fn wanted_loops(emitters: &Emitters, eye: Option<Vec3>, power_on: bool) -> V
     }
     wanted.extend(emitters.flares.iter().enumerate().map(|(i, &at)| (Cue::FlareRoar, i, at)));
     if let Some(eye) = eye {
-        wanted.extend(emitters.fans.iter().enumerate().filter(|(_, (zone, _))| zone.has(eye)).map(|(i, &(_, at))| (Cue::ControlFans, i, at)));
+        wanted.extend(emitters.fans.iter().enumerate().filter(|(_, (zone, _))| MapId::Refinery.layout().has(*zone, eye)).map(|(i, &(_, at))| (Cue::ControlFans, i, at)));
     }
     if power_on {
         wanted.extend(emitters.pumps.iter().enumerate().map(|(i, &at)| (Cue::PumpDrone, i, at)));
@@ -448,9 +447,9 @@ mod tests {
         assert_eq!(ambience_target(Cue::FogWind, true), 0.0);
         // By Zone: the Hall is indoors, the Forecourt and the Sun Roof are not.
         let layout = MapId::Sanatorium.layout();
-        assert!(layout.indoor(ZoneId::EntranceHall));
-        assert!(!layout.indoor(ZoneId::Forecourt));
-        assert!(!layout.indoor(ZoneId::SunRoof));
+        assert!(layout.indoor(zones::sanatorium::ENTRANCE_HALL));
+        assert!(!layout.indoor(zones::sanatorium::FORECOURT));
+        assert!(!layout.indoor(zones::sanatorium::SUN_ROOF));
     }
 
     #[test]
@@ -577,7 +576,7 @@ mod tests {
     fn archive_tone_and_cellar_bed_split_by_level() {
         let layout = MapId::Archive.layout();
         let mut cellar_zones = Vec::new();
-        for &zone in layout.zones {
+        for &zone in layout.ids() {
             let (tone, bed) = (zone_target(Cue::ArchiveTone, layout, zone), zone_target(Cue::CellarBed, layout, zone));
             assert_eq!(tone + bed, 1.0, "{zone:?}: one plays, not both, not neither");
             if bed == 1.0 {
@@ -585,19 +584,19 @@ mod tests {
             }
         }
         cellar_zones.sort_by_key(|zone| format!("{zone:?}"));
-        let mut want = vec![ZoneId::WellStair, ZoneId::FloodedCellar, ZoneId::Undercroft, ZoneId::StrongRoom, ZoneId::PumpRoom];
+        let mut want = vec![zones::archive::WELL_STAIR, zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT, zones::archive::STRONG_ROOM, zones::archive::PUMP_ROOM];
         want.sort_by_key(|zone| format!("{zone:?}"));
         assert_eq!(cellar_zones, want, "the five cellar Zones");
         for zone in [
-            ZoneId::CatalogueHall,
-            ZoneId::ReadingRoom,
-            ZoneId::MapRoom,
-            ZoneId::LectureTheatre,
-            ZoneId::OldStacks,
-            ZoneId::FolioStacks,
-            ZoneId::PeriodicalStacks,
-            ZoneId::NewStacks,
-            ZoneId::Bindery,
+            zones::archive::CATALOGUE_HALL,
+            zones::archive::READING_ROOM,
+            zones::archive::MAP_ROOM,
+            zones::archive::LECTURE_THEATRE,
+            zones::archive::OLD_STACKS,
+            zones::archive::FOLIO_STACKS,
+            zones::archive::PERIODICAL_STACKS,
+            zones::archive::NEW_STACKS,
+            zones::archive::BINDERY,
         ] {
             assert_eq!(zone_target(Cue::ArchiveTone, layout, zone), 1.0, "{zone:?} is a reading or stack Zone");
         }
@@ -609,14 +608,14 @@ mod tests {
         let mut level = 0.0;
         let mut secs = 0.0;
         while level < 1.0 {
-            level = fade_toward(level, zone_target(Cue::CellarBed, layout, ZoneId::FloodedCellar), 1.0 / 60.0);
+            level = fade_toward(level, zone_target(Cue::CellarBed, layout, zones::archive::FLOODED_CELLAR), 1.0 / 60.0);
             secs += 1.0 / 60.0;
         }
         assert!((secs - AMBIENCE_FADE_SECS).abs() < 0.05, "{secs}");
         // The Sanatorium's pair still goes by indoors and out.
         let sanatorium = MapId::Sanatorium.layout();
-        assert_eq!(zone_target(Cue::RoomTone, sanatorium, ZoneId::EntranceHall), 1.0);
-        assert_eq!(zone_target(Cue::FogWind, sanatorium, ZoneId::Forecourt), 1.0);
+        assert_eq!(zone_target(Cue::RoomTone, sanatorium, zones::sanatorium::ENTRANCE_HALL), 1.0);
+        assert_eq!(zone_target(Cue::FogWind, sanatorium, zones::sanatorium::FORECOURT), 1.0);
     }
 
     #[test]
@@ -640,7 +639,7 @@ mod tests {
     #[test]
     fn boiler_drone_plays_only_with_the_power_on_the_archive() {
         let emitters = archive();
-        let engines: Vec<Vec3> = MapId::Archive.layout().pump_engines().collect();
+        let engines: Vec<Vec3> = MapId::Archive.pump_engines().collect();
         assert_eq!(engines.len(), 2, "the Pump Room's two engines");
         assert_eq!(emitters.boilers, engines);
         let eye = Some(Vec3::new(0.0, 2.0, 10.0));
@@ -650,7 +649,7 @@ mod tests {
         assert_eq!(with.len(), 2);
         assert!(with.iter().all(|(cue, _, at)| *cue == Cue::BoilerDrone && engines.contains(at)), "{with:?}");
         // They are the Pump Room's.
-        let (low, high) = ZoneId::PumpRoom.volume();
+        let (low, high) = crate::maps::map::MapId::Archive.layout().volume(zones::archive::PUMP_ROOM);
         assert!(engines.iter().all(|at| low.x <= at.x && at.x <= high.x && low.z <= at.z && at.z <= high.z), "{engines:?}");
     }
 
@@ -679,9 +678,9 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(super::super::cues::AUDIO_DIR);
         let files = super::super::slots::list_files(&dir);
         let mut heard = std::collections::HashSet::new();
-        for &zone in MapId::Archive.layout().zones {
-            let (low, high) = zone.volume();
-            let feet = Vec3::new((low.x + high.x) / 2.0, zone.floor(), (low.z + high.z) / 2.0);
+        for &zone in MapId::Archive.layout().ids() {
+            let (low, high) = crate::maps::map::MapId::Archive.layout().volume(zone);
+            let feet = Vec3::new((low.x + high.x) / 2.0, crate::maps::map::MapId::Archive.layout().floor(zone), (low.z + high.z) / 2.0);
             let family = crate::maps::map::floor_family(MapId::Archive, feet).unwrap_or_else(|| panic!("{zone:?} has no floor at {feet}"));
             let slot = super::super::slots::variants(family.slot(), &files).unwrap_or_else(|error| panic!("{zone:?}: {error}"));
             assert!(!slot.is_empty(), "{zone:?} steps on {family:?}, which has no files");
@@ -733,7 +732,7 @@ mod tests {
         assert_eq!(ambient_cues(MapId::Refinery), Some(&[Cue::RefineryHum][..]));
         assert_eq!(Cue::RefineryHum.spec().mix, super::super::cues::Mix::Flat);
         assert_eq!(Cue::RefineryHum.spec().gain, 0.2);
-        for &zone in layout.zones {
+        for &zone in layout.ids() {
             assert_eq!(zone_target(Cue::RefineryHum, layout, zone), 1.0, "{zone:?}");
         }
         for map in [MapId::Greybox, MapId::Quarry, MapId::Village, MapId::Dam, MapId::Cove, MapId::Polder] {
@@ -744,7 +743,7 @@ mod tests {
     #[test]
     fn pump_drone_plays_only_with_the_power() {
         let emitters = refinery();
-        let sets: Vec<Vec3> = MapId::Refinery.layout().pump_sets().collect();
+        let sets: Vec<Vec3> = MapId::Refinery.pump_sets().collect();
         assert_eq!(sets.len(), 4, "the Compressor House's four pump sets");
         assert_eq!(emitters.pumps, sets);
         let eye = Some(Vec3::new(40.0, 1.6, 40.0));
@@ -752,7 +751,7 @@ mod tests {
         assert!(drones(false).is_empty(), "no drone before the Power");
         let with = drones(true);
         assert_eq!(with.len(), 4);
-        assert!(with.iter().all(|(_, _, at)| sets.contains(at) && ZoneId::CompressorHouse.has(*at)), "{with:?}");
+        assert!(with.iter().all(|(_, _, at)| sets.contains(at) && crate::maps::map::MapId::Refinery.layout().has(zones::refinery::COMPRESSOR_HOUSE, *at)), "{with:?}");
         // Nothing of the Sanatorium's or the Archive's comes with it.
         assert!(wanted_loops(&emitters, eye, true).iter().all(|(cue, ..)| matches!(cue, Cue::PumpDrone | Cue::FlareRoar)));
     }
@@ -761,18 +760,18 @@ mod tests {
     fn control_fans_play_only_in_the_control_house() {
         let emitters = refinery();
         assert_eq!(emitters.fans.len(), 2, "one at each end of the room");
-        assert!(emitters.fans.iter().all(|&(zone, at)| zone == ZoneId::ControlHouse && ZoneId::ControlHouse.has(at)), "{:?}", emitters.fans);
+        assert!(emitters.fans.iter().all(|&(zone, at)| zone == zones::refinery::CONTROL_HOUSE && crate::maps::map::MapId::Refinery.layout().has(zones::refinery::CONTROL_HOUSE, at)), "{:?}", emitters.fans);
         let fans = |eye: Vec3| wanted_loops(&emitters, Some(eye), true).into_iter().filter(|(cue, ..)| *cue == Cue::ControlFans).count();
         // With the eye in the Control House (on its floor, the Power on or off) both play...
-        let house = Vec3::new(40.0, ZoneId::ControlHouse.floor() + 1.6, 74.0);
-        assert!(ZoneId::ControlHouse.has(house));
+        let house = Vec3::new(40.0, crate::maps::map::MapId::Refinery.layout().floor(zones::refinery::CONTROL_HOUSE) + 1.6, 74.0);
+        assert!(crate::maps::map::MapId::Refinery.layout().has(zones::refinery::CONTROL_HOUSE, house));
         assert_eq!(fans(house), 2);
         assert_eq!(wanted_loops(&refinery(), Some(house), false).iter().filter(|(cue, ..)| *cue == Cue::ControlFans).count(), 2, "they do not wait for the Power");
         // ...and from the eye in every other Zone, none do.
         let layout = MapId::Refinery.layout();
-        for &zone in layout.zones.iter().filter(|&&zone| zone != ZoneId::ControlHouse) {
-            let (low, high) = zone.volume();
-            let eye = Vec3::new((low.x + high.x) / 2.0, zone.floor() + 1.6, (low.z + high.z) / 2.0);
+        for &zone in layout.ids().iter().filter(|&&zone| zone != zones::refinery::CONTROL_HOUSE) {
+            let (low, high) = crate::maps::map::MapId::Refinery.layout().volume(zone);
+            let eye = Vec3::new((low.x + high.x) / 2.0, crate::maps::map::MapId::Refinery.layout().floor(zone) + 1.6, (low.z + high.z) / 2.0);
             assert_eq!(fans(eye), 0, "{zone:?}");
         }
     }
@@ -798,7 +797,7 @@ mod tests {
         assert!(emitters.groans.len() >= 15, "{}", emitters.groans.len());
         assert!(emitters.groans.iter().all(|at| at.y > 4.0), "over a catwalk's deck: {:?}", emitters.groans);
         assert_eq!(emitters.clanks.len(), 6);
-        assert!(emitters.clanks.iter().all(|&at| ZoneId::RackRoad.has(at) && at.y > 2.4 && at.y < 3.6), "{:?}", emitters.clanks);
+        assert!(emitters.clanks.iter().all(|&at| crate::maps::map::MapId::Refinery.layout().has(zones::refinery::RACK_ROAD, at) && at.y > 2.4 && at.y < 3.6), "{:?}", emitters.clanks);
         let kinds = phantoms(&emitters);
         let secs: Vec<_> = kinds.iter().map(|(cue, every, points)| (*cue, *every.start(), *every.end(), !points.is_empty())).collect();
         assert_eq!(secs[4], (Cue::SteelGroan, 20.0, 60.0, true));
@@ -818,24 +817,24 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(super::super::cues::AUDIO_DIR);
         let files = super::super::slots::list_files(&dir);
         let mut heard = std::collections::HashMap::new();
-        for &zone in MapId::Refinery.layout().zones {
+        for &zone in MapId::Refinery.layout().ids() {
             // Under a lamp of the Zone (the middle of a catwalk's box can be a gap in it).
             let lamp = MapId::Refinery.layout().lamps.iter().find(|(lamp_zone, _)| *lamp_zone == zone).map(|&(_, at)| at);
-            let (low, high) = zone.volume();
+            let (low, high) = crate::maps::map::MapId::Refinery.layout().volume(zone);
             let middle = lamp.map_or(Vec3::new((low.x + high.x) / 2.0, 0.0, (low.z + high.z) / 2.0), |at| at);
-            let feet = Vec3::new(middle.x, zone.floor(), middle.z);
+            let feet = Vec3::new(middle.x, crate::maps::map::MapId::Refinery.layout().floor(zone), middle.z);
             let family = crate::maps::map::floor_family(MapId::Refinery, feet).unwrap_or_else(|| panic!("{zone:?} has no floor at {feet}"));
             let slot = super::super::slots::variants(family.slot(), &files).unwrap_or_else(|error| panic!("{zone:?}: {error}"));
             assert!(!slot.is_empty(), "{zone:?} steps on {family:?}, which has no files");
             heard.insert(zone, family);
         }
-        for zone in [ZoneId::RackWalk, ZoneId::TankWalk, ZoneId::PipeBridge, ZoneId::ColumnPlatform, ZoneId::TowerDeck] {
+        for zone in [zones::refinery::RACK_WALK, zones::refinery::TANK_WALK, zones::refinery::PIPE_BRIDGE, zones::refinery::COLUMN_PLATFORM, zones::refinery::TOWER_DECK] {
             assert_eq!(heard[&zone], FloorFamily::Metal, "{zone:?} is steel underfoot");
         }
-        for zone in [ZoneId::TankerDock, ZoneId::RackRoad, ZoneId::FlareYard, ZoneId::Substation] {
+        for zone in [zones::refinery::TANKER_DOCK, zones::refinery::RACK_ROAD, zones::refinery::FLARE_YARD, zones::refinery::SUBSTATION] {
             assert_eq!(heard[&zone], FloorFamily::Dirt, "{zone:?} is a gravel yard");
         }
-        for zone in [ZoneId::Gatehouse, ZoneId::TankFarm, ZoneId::ColumnYard] {
+        for zone in [zones::refinery::GATEHOUSE, zones::refinery::TANK_FARM, zones::refinery::COLUMN_YARD] {
             assert_eq!(heard[&zone], FloorFamily::Concrete, "{zone:?}");
         }
     }

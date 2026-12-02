@@ -3,6 +3,8 @@
 //! its plate, and once it's Held its Section is Powered. Sections and Generators are `Layout` data,
 //! so any Map can have them; only the Dam does.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use serde::{Deserialize, Serialize};
 
 use bevy::prelude::*;
@@ -506,7 +508,7 @@ mod tests {
     fn a_map_without_generators_has_none_and_powers_everything_in_its_zones() {
         let generators = Generators::for_map(MapId::Greybox);
         assert!(!generators.on_map());
-        assert!(generators.powers(Some(ZoneId::PowerRoom)));
+        assert!(generators.powers(Some(zones::greybox::POWER_ROOM)));
     }
 
     #[test]
@@ -515,7 +517,7 @@ mod tests {
         assert!(generators.on_map());
         assert_eq!(generators.states().len(), 3);
         assert!(generators.states().iter().all(|&state| state == GeneratorState::Unclaimed));
-        assert!(!generators.powers(Some(ZoneId::IntakeGallery)));
+        assert!(!generators.powers(Some(zones::dam::INTAKE_GALLERY)));
         assert!(!generators.all_held());
         assert!(!generators.ever_held());
     }
@@ -525,15 +527,15 @@ mod tests {
     #[test]
     fn a_held_generator_powers_its_own_section_and_nothing_waits_outside_every_section() {
         let mut generators = dam();
-        assert!(generators.powers(Some(ZoneId::CrestRoad)));
-        assert!(generators.powers(Some(ZoneId::ControlRoom)));
+        assert!(generators.powers(Some(zones::dam::CREST_ROAD)));
+        assert!(generators.powers(Some(zones::dam::CONTROL_ROOM)));
         assert!(generators.powers(None));
         generators.hold(of(SectionId::TurbineHall));
         assert!(generators.section_powered(SectionId::TurbineHall));
-        assert!(generators.powers(Some(ZoneId::SwitchgearRoom)));
-        assert!(generators.powers(Some(ZoneId::DrainageGallery)));
-        assert!(!generators.powers(Some(ZoneId::TowerHead)));
-        assert!(!generators.powers(Some(ZoneId::SpillwayGatehouse)));
+        assert!(generators.powers(Some(zones::dam::SWITCHGEAR_ROOM)));
+        assert!(generators.powers(Some(zones::dam::DRAINAGE_GALLERY)));
+        assert!(!generators.powers(Some(zones::dam::TOWER_HEAD)));
+        assert!(!generators.powers(Some(zones::dam::SPILLWAY_GATEHOUSE)));
     }
 
     #[test]
@@ -608,8 +610,8 @@ mod tests {
         assert!(generators.lose(turbine));
         assert_eq!(generators.states()[turbine], GeneratorState::Lost);
         assert!(!generators.section_powered(SectionId::TurbineHall));
-        assert!(!generators.powers(Some(ZoneId::SwitchgearRoom)));
-        assert!(generators.powers(Some(ZoneId::TowerHead)), "the other Sections keep theirs");
+        assert!(!generators.powers(Some(zones::dam::SWITCHGEAR_ROOM)));
+        assert!(generators.powers(Some(zones::dam::TOWER_HEAD)), "the other Sections keep theirs");
         assert!(!generators.all_held(), "Pack-a-Punch goes off");
         assert!(generators.ever_held());
         assert!(!generators.lose(turbine), "Lost once");
@@ -654,23 +656,22 @@ mod tests {
     #[test]
     fn the_dams_zones_are_in_its_three_sections_but_the_crest_road_and_the_control_room() {
         use SectionId::{IntakeTower, SpillwayGallery};
-        use ZoneId::*;
         let dam = MapId::Dam.layout();
         for (zone, section) in [
-            (TowerHead, Some(IntakeTower)),
-            (GateShaft, Some(IntakeTower)),
-            (IntakeGallery, Some(IntakeTower)),
-            (SpillwayGatehouse, Some(SpillwayGallery)),
-            (ZoneId::SpillwayGallery, Some(SectionId::SpillwayGallery)),
-            (SpillwayStair, Some(SectionId::SpillwayGallery)),
-            (PenstockTunnel, Some(SectionId::TurbineHall)),
-            (ZoneId::TurbineHall, Some(SectionId::TurbineHall)),
-            (SwitchgearRoom, Some(SectionId::TurbineHall)),
-            (DrainageGallery, Some(SectionId::TurbineHall)),
-            (CrestRoad, None),
-            (ControlRoom, None),
+            (zones::dam::TOWER_HEAD, Some(IntakeTower)),
+            (zones::dam::GATE_SHAFT, Some(IntakeTower)),
+            (zones::dam::INTAKE_GALLERY, Some(IntakeTower)),
+            (zones::dam::SPILLWAY_GATEHOUSE, Some(SpillwayGallery)),
+            (zones::dam::SPILLWAY_GALLERY, Some(SpillwayGallery)),
+            (zones::dam::SPILLWAY_STAIR, Some(SpillwayGallery)),
+            (zones::dam::PENSTOCK_TUNNEL, Some(SectionId::TurbineHall)),
+            (zones::dam::TURBINE_HALL, Some(SectionId::TurbineHall)),
+            (zones::dam::SWITCHGEAR_ROOM, Some(SectionId::TurbineHall)),
+            (zones::dam::DRAINAGE_GALLERY, Some(SectionId::TurbineHall)),
+            (zones::dam::CREST_ROAD, None),
+            (zones::dam::CONTROL_ROOM, None),
         ] {
-            assert_eq!(dam.section_of(zone), section, "the {}", zone.name());
+            assert_eq!(dam.section_of(zone), section, "the {}", crate::maps::map::MapId::Dam.layout().zone_name(zone));
         }
     }
 
@@ -687,9 +688,9 @@ mod tests {
         assert_eq!(
             found,
             [
-                (SectionId::IntakeTower, ZoneId::IntakeGallery, 1500),
-                (SectionId::SpillwayGallery, ZoneId::SpillwayGallery, 1500),
-                (SectionId::TurbineHall, ZoneId::TurbineHall, 2000),
+                (SectionId::IntakeTower, zones::dam::INTAKE_GALLERY, 1500),
+                (SectionId::SpillwayGallery, zones::dam::SPILLWAY_GALLERY, 1500),
+                (SectionId::TurbineHall, zones::dam::TURBINE_HALL, 2000),
             ]
         );
     }
@@ -699,7 +700,7 @@ mod tests {
         for map in [MapId::Greybox, MapId::Quarry, MapId::Village] {
             let layout = map.layout();
             assert!(layout.sections.is_empty() && layout.generators.is_empty(), "the {}", map.name());
-            assert!(layout.zones.iter().all(|&zone| layout.section_of(zone).is_none()));
+            assert!(layout.ids().iter().all(|&zone| layout.section_of(zone).is_none()));
         }
     }
 }

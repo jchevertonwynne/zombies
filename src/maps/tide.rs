@@ -4,6 +4,7 @@
 //! change once, when the Tide lands. Only the Polder has Canals; on any other Map the Tide stays
 //! Low and never turns.
 
+use crate::maps::map::zones;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +13,6 @@ use crate::audio::cues::Cue;
 use crate::authority::HostSimulation;
 use crate::maps::map::{Layout, MapId};
 use crate::maps::water::{Canal, CanalId, Level, TideLevel};
-use crate::maps::zone::ZoneId;
 use crate::run::round::{Round, RoundEnded, RoundStarted};
 use crate::state::{GameState, world_runs};
 use crate::tuning::*;
@@ -178,9 +178,9 @@ fn land(tide: &mut Tide, phase: TidePhase, landed: &mut MessageWriter<TideLanded
 }
 
 /// Where the Pumping Station's bell tolls: its centre, if the Map has one.
-pub fn bell_at(layout: &Layout) -> Option<Vec3> {
-    layout.zones.contains(&ZoneId::PumpingStation).then(|| {
-        let (lo, hi) = ZoneId::PumpingStation.volume();
+pub fn bell_at(map: MapId) -> Option<Vec3> {
+    (map == MapId::Polder).then(|| {
+        let (lo, hi) = map.layout().volume(zones::polder::PUMPING_STATION);
         (lo + hi) / 2.0
     })
 }
@@ -272,7 +272,8 @@ fn tide_cues(
     mut last: Local<(u8, i32)>,
     mut cues: MessageWriter<PlayCue>,
 ) {
-    let Some(layout) = map.map(|map| map.layout()).filter(|layout| !layout.canals.is_empty()) else { return };
+    let Some(map) = map.map(|map| *map).filter(|map| !map.layout().canals.is_empty()) else { return };
+    let layout = map.layout();
     let kind = tide.turn.kind();
     if kind != last.0 {
         *last = (kind, -1);
@@ -287,7 +288,7 @@ fn tide_cues(
         let toll = elapsed.floor() as i32;
         if toll > last.1 && toll < TIDE_BELL_SECS as i32 {
             last.1 = toll;
-            cues.write(PlayCue::new(Cue::TideBell, bell_at(layout)));
+            cues.write(PlayCue::new(Cue::TideBell, bell_at(map)));
         }
     }
 }
@@ -471,7 +472,7 @@ mod tests {
                     assert!(!deep(seat), "a Seat on the {} is in Deep Water at {level:?}", map.name());
                 }
                 for &(zone, at) in layout.risers.iter().chain(layout.hellhound_spawns).chain(layout.special_spawns) {
-                    assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water at {level:?}", zone.name(), map.name());
+                    assert!(!deep(at), "a Spawn Point in {} on the {} is in Deep Water at {level:?}", map.layout().zone_name(zone), map.name());
                 }
             }
         }
@@ -487,7 +488,7 @@ mod tests {
                     let touch = a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y;
                     if touch && a.bed == b.bed {
                         for level in TideLevel::ALL {
-                            assert_eq!(a.surface(layout.canals, level), b.surface(layout.canals, level), "{} and {} touch at {level:?}", a.zone.name(), b.zone.name());
+                            assert_eq!(a.surface(layout.canals, level), b.surface(layout.canals, level), "{} and {} touch at {level:?}", map.layout().zone_name(a.zone), map.layout().zone_name(b.zone));
                         }
                     }
                 }
@@ -504,7 +505,7 @@ mod tests {
         let (mut channel, mut berm) = (0, 0);
         for &(zone, at) in layout.wading {
             let table = wading_levels(layout, at);
-            assert!(table.iter().any(|&on| on), "the Wading Point at {at} in {} is never active", zone.name());
+            assert!(table.iter().any(|&on| on), "the Wading Point at {at} in {} is never active", crate::maps::map::MapId::Polder.layout().zone_name(zone));
             if at.y < -2.0 {
                 channel += 1;
                 assert_eq!(table, [true, false, false], "channel point at {at}");
@@ -512,7 +513,7 @@ mod tests {
                 berm += 1;
                 assert_eq!(table, [false, true, false], "berm point at {at}");
                 // On its own Zone's side of the Canal, not the far one.
-                let own_south = matches!(zone, ZoneId::WeighHouse | ZoneId::CheeseMarket);
+                let own_south = matches!(zone, zones::polder::WEIGH_HOUSE | zones::polder::CHEESE_MARKET);
                 assert!(if own_south { at.z < -6.0 } else { at.z > 30.0 }, "the berm point at {at} is on a far berm");
             }
         }
@@ -527,9 +528,9 @@ mod tests {
             let layout = map.layout();
             for &(zone, _) in layout.wading {
                 for level in TideLevel::ALL {
-                    let windows = map.barriers().filter(|&barrier| crate::maps::map::WINDOWS[barrier.0 as usize].0 == zone).count();
+                    let windows = map.barriers().filter(|&barrier| map.layout().windows[barrier.0 as usize].0 == zone).count();
                     let points = layout.wading.iter().filter(|&&(z, at)| z == zone && wading_levels(layout, at)[level.index()]).count();
-                    assert!(windows + points > 0, "{} has nowhere to spawn from at {level:?}", zone.name());
+                    assert!(windows + points > 0, "{} has nowhere to spawn from at {level:?}", map.layout().zone_name(zone));
                 }
             }
         }
@@ -538,10 +539,11 @@ mod tests {
     /// The round spawn pass takes channel Wading Points only at Low and berm ones only at Mid.
     #[test]
     fn the_spawn_pass_uses_channel_points_at_low_and_berm_points_at_mid() {
+        use crate::maps::zone::ZoneId;
         let layout = MapId::Polder.layout();
         let spots: Vec<(ZoneId, Transform, SpawnKind)> =
             layout.wading.iter().map(|&(zone, at)| (zone, Transform::from_translation(at), SpawnKind::Wading)).collect();
-        let every_zone: crate::maps::zone::ZoneSet = ZoneId::ALL.into_iter().collect();
+        let every_zone = crate::maps::zone::ZoneSet::everything();
         let picked = |level| {
             let points = horde_points(spots.iter().map(|(zone, t, kind)| (*zone, t, *kind)), Some(layout), level, every_zone, &[]);
             points.into_iter().map(|(t, _)| t.translation.y).collect::<Vec<_>>()
@@ -588,7 +590,7 @@ mod tests {
                 }
             }
             let mut zones: Vec<_> = seen.iter().filter_map(|&i| graph.nodes[i].zone).collect();
-            zones.sort_by_key(|zone| *zone as u16);
+            zones.sort_by_key(|zone| zone.0);
             zones.dedup();
             (zones, seen.len())
         };
@@ -618,8 +620,8 @@ mod tests {
         let in_the_channel = Vec3::new(-47.0, -2.2, -6.0);
         assert!(layout.out_of_bounds(TideLevel::Mid, in_the_channel));
         assert!(!layout.out_of_bounds(TideLevel::Low, in_the_channel));
-        let to = washed_up_target(&graph, layout, TideLevel::Mid, in_the_channel, Some(ZoneId::WeighHouse), None, Default::default()).unwrap();
-        assert_eq!(crate::enemies::nav::zone_at(MapId::Polder, to + Vec3::Y * 0.1), Some(ZoneId::WeighHouse));
+        let to = washed_up_target(&graph, layout, TideLevel::Mid, in_the_channel, Some(zones::polder::WEIGH_HOUSE), None, Default::default()).unwrap();
+        assert_eq!(crate::enemies::nav::zone_at(MapId::Polder, to + Vec3::Y * 0.1), Some(zones::polder::WEIGH_HOUSE));
     }
 
     // ---- The Turn, headless ----
@@ -629,7 +631,7 @@ mod tests {
 
     fn polder_sim() -> Sim {
         Sim::on(MapId::Polder, 60.0, |app| {
-            app.add_plugins(TidePlugin).insert_resource(Round::in_progress(1)).insert_resource(crate::maps::zone::ActiveZones(ZoneId::ALL.into_iter().collect()));
+            app.add_plugins(TidePlugin).insert_resource(Round::in_progress(1)).insert_resource(crate::maps::zone::ActiveZones(crate::maps::zone::ZoneSet::everything()));
         })
     }
 
@@ -684,7 +686,7 @@ mod tests {
             let mut sim = Sim::on(MapId::Polder, 60.0, |app| {
                 app.add_plugins((TidePlugin, OutOfBoundsPlugin))
                     .insert_resource(Round::in_progress(1))
-                    .insert_resource(crate::maps::zone::ActiveZones(ZoneId::ALL.into_iter().collect()));
+                    .insert_resource(crate::maps::zone::ActiveZones(crate::maps::zone::ZoneSet::everything()));
             });
             let layout = MapId::Polder.layout();
             let half = crate::tuning::PLAYER_RADIUS + crate::tuning::PLAYER_CAPSULE_LENGTH / 2.0;
@@ -725,7 +727,7 @@ mod tests {
             let mut sim = Sim::on(MapId::Polder, 60.0, |app| {
                 app.add_plugins((TidePlugin, OutOfBoundsPlugin))
                     .insert_resource(Round::in_progress(1))
-                    .insert_resource(crate::maps::zone::ActiveZones(ZoneId::ALL.into_iter().collect()));
+                    .insert_resource(crate::maps::zone::ActiveZones(crate::maps::zone::ZoneSet::everything()));
             });
             let layout = MapId::Polder.layout();
             let half = crate::tuning::PLAYER_RADIUS + crate::tuning::PLAYER_CAPSULE_LENGTH / 2.0;

@@ -776,7 +776,7 @@ fn a_walk_through_shallow_water_replays_to_the_same_place() {
 fn a_zipline_ride_replays_to_the_same_place_on_the_host() {
     let line = crate::maps::map::MapId::Cove.layout().ziplines[1];
     let open = |app: &mut App| {
-        app.insert_resource(crate::maps::zipline::OpenZones(crate::maps::zone::ZoneId::ALL.into_iter().collect()));
+        app.insert_resource(crate::maps::zipline::OpenZones(crate::maps::zone::ZoneSet::everything()));
     };
     let mut run = Run::on(crate::maps::map::MapId::Cove, 2, 3, 0.0, 0, &open);
     // Stand seat 1 on the top, on every machine.
@@ -955,7 +955,7 @@ fn a_host_that_does_not_allow_noclip_ignores_the_bit() {
 fn a_zipline_grab_held_up_on_the_way_still_rides() {
     let line = crate::maps::map::MapId::Cove.layout().ziplines[1];
     let open = |app: &mut App| {
-        app.insert_resource(crate::maps::zipline::OpenZones(crate::maps::zone::ZoneId::ALL.into_iter().collect()));
+        app.insert_resource(crate::maps::zipline::OpenZones(crate::maps::zone::ZoneSet::everything()));
     };
     // The Run starts 20 ticks in; the grab is pressed at tick 40, and everything sent from then
     // until tick 48 is held up until 48, long after the Host has had to step tick 40.

@@ -116,11 +116,21 @@ mod tests {
         assert_eq!(why, Refusal::Version);
     }
 
+    /// Barriers became each Map's own numbers (#546), so the number in `WorldEvent::Planks` means another
+    /// window than it did on the version before, 23, which is refused.
+    #[test]
+    fn a_player_on_the_version_before_barriers_were_numbered_per_map_is_refused() {
+        assert_eq!(PROTOCOL, 24);
+        let ToPlayer::Refused(why) = join_with(23) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
     /// The Fuel Lines' `WorldEvent` (and the Developer step's `Cheat`) broke the wire format again (#560), so a game on the version
     /// before it, 22, is refused.
     #[test]
     fn a_player_on_the_version_before_the_fuel_lines_is_refused() {
-        assert_eq!(PROTOCOL, 23);
         let ToPlayer::Refused(why) = join_with(22) else {
             panic!("expected a refusal");
         };

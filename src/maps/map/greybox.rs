@@ -5,6 +5,8 @@
 //! at the wing's far corners, and Linking both opens the Gazebo in the Yard, with Pack-a-Punch
 //! inside: the Power alone doesn't, so Pack-a-Punch is earned with a trip round the south wing.
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::weapons::arsenal::WeaponId;
@@ -27,15 +29,13 @@ pub const PLAYER_START: Vec3 = Vec3::new(0.0, 0.0, 20.0);
 const CHALK: f32 = 1.5;
 
 pub(super) const GREYBOX: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [StartRoom, WestHall, Balcony, EastHall, DiningRoom, PowerRoom, Yard, Passage, Workshop, Storeroom, GeneratorRoom, Tunnel]
-    },
+    zones: zones::ZONES,
     // Seats beside the first, in the Start Room clear of the Box, the Wall Weapons and the Yard
     // Door.
     seats: [PLAYER_START, Vec3::new(-3.0, 0.0, 20.0), Vec3::new(3.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 17.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &RISERS,
     wading: &[],
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -62,7 +62,7 @@ pub(super) const GREYBOX: Layout = Layout {
     sections: &[],
     generators: &[],
     darkness: false,
-    outdoor: &[ZoneId::Yard, ZoneId::Balcony],
+    outdoor: &[zones::YARD, zones::BALCONY],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::AsphaltFloor, wall: super::textures::Material::ConcreteWall006 }),
     sun: Vec3::new(-1.0, -3.0, -2.0),
@@ -78,56 +78,56 @@ pub(super) const GREYBOX: Layout = Layout {
 /// sits, and which way that face looks.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
     // Either side of the Start Room's Yard Door, facing the Player at the start.
-    (WeaponId::M14, ZoneId::StartRoom, Vec3::new(-5.0, CHALK, 14.2), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::StartRoom, Vec3::new(5.0, CHALK, 14.2), Vec2::Y),
+    (WeaponId::M14, zones::START_ROOM, Vec3::new(-5.0, CHALK, 14.2), Vec2::Y),
+    (WeaponId::Olympia, zones::START_ROOM, Vec3::new(5.0, CHALK, 14.2), Vec2::Y),
     // On the outer wall, between two windows and clear of Juggernog.
-    (WeaponId::Mp40, ZoneId::WestHall, Vec3::new(-25.8, CHALK, -2.0), Vec2::X),
+    (WeaponId::Mp40, zones::WEST_HALL, Vec3::new(-25.8, CHALK, -2.0), Vec2::X),
     // On the wall to the Yard.
-    (WeaponId::TrenchGun, ZoneId::EastHall, Vec3::new(14.2, CHALK, 4.0), Vec2::X),
+    (WeaponId::TrenchGun, zones::EAST_HALL, Vec3::new(14.2, CHALK, 4.0), Vec2::X),
     // On the solid Yard–Power Room wall, past the Gazebo.
-    (WeaponId::Ak74u, ZoneId::Yard, Vec3::new(11.0, CHALK, -13.8), Vec2::Y),
+    (WeaponId::Ak74u, zones::YARD, Vec3::new(11.0, CHALK, -13.8), Vec2::Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Dining Room, two
 /// Doors from the Start Room.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 5] = [
     // On the Dining Room's north wall, between the West Hall and Yard Doors.
-    (ZoneId::DiningRoom, Vec3::new(-13.5, 0.0, -14.65), Vec2::NEG_Y),
+    (zones::DINING_ROOM, Vec3::new(-13.5, 0.0, -14.65), Vec2::NEG_Y),
     // Against West Hall's north wall, just through the Door from the Start Room.
-    (ZoneId::WestHall, Vec3::new(-19.0, 0.0, 25.35), Vec2::NEG_Y),
+    (zones::WEST_HALL, Vec3::new(-19.0, 0.0, 25.35), Vec2::NEG_Y),
     // On the wall to the Yard, south of the Trench Gun.
-    (ZoneId::EastHall, Vec3::new(14.65, 0.0, -6.0), Vec2::X),
+    (zones::EAST_HALL, Vec3::new(14.65, 0.0, -6.0), Vec2::X),
     // Against the East Hall wall.
-    (ZoneId::Yard, Vec3::new(13.35, 0.0, -2.0), Vec2::NEG_X),
+    (zones::YARD, Vec3::new(13.35, 0.0, -2.0), Vec2::NEG_X),
     // Against the Storeroom's north wall, between the wing's two halves.
-    (ZoneId::Storeroom, Vec3::new(0.0, 0.0, -38.65), Vec2::NEG_Y),
+    (zones::STOREROOM, Vec3::new(0.0, 0.0, -38.65), Vec2::NEG_Y),
 ];
 
 /// The 21 windows in the outer walls.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 21] = [
-    (ZoneId::StartRoom, Vec3::new(-7.0, 0.0, 26.0), Vec2::Y),
-    (ZoneId::StartRoom, Vec3::new(7.0, 0.0, 26.0), Vec2::Y),
-    (ZoneId::WestHall, Vec3::new(-26.0, 0.0, 18.0), Vec2::NEG_X),
-    (ZoneId::WestHall, Vec3::new(-26.0, 0.0, 4.0), Vec2::NEG_X),
-    (ZoneId::WestHall, Vec3::new(-26.0, 0.0, -8.0), Vec2::NEG_X),
-    (ZoneId::EastHall, Vec3::new(26.0, 0.0, 18.0), Vec2::X),
-    (ZoneId::EastHall, Vec3::new(26.0, 0.0, 4.0), Vec2::X),
-    (ZoneId::EastHall, Vec3::new(26.0, 0.0, -8.0), Vec2::X),
-    (ZoneId::DiningRoom, Vec3::new(-18.0, 0.0, -26.0), Vec2::NEG_Y),
-    (ZoneId::DiningRoom, Vec3::new(-6.0, 0.0, -26.0), Vec2::NEG_Y),
-    (ZoneId::DiningRoom, Vec3::new(-26.0, 0.0, -20.0), Vec2::NEG_X),
-    (ZoneId::PowerRoom, Vec3::new(8.0, 0.0, -26.0), Vec2::NEG_Y),
-    (ZoneId::PowerRoom, Vec3::new(20.0, 0.0, -26.0), Vec2::NEG_Y),
+    (zones::START_ROOM, Vec3::new(-7.0, 0.0, 26.0), Vec2::Y),
+    (zones::START_ROOM, Vec3::new(7.0, 0.0, 26.0), Vec2::Y),
+    (zones::WEST_HALL, Vec3::new(-26.0, 0.0, 18.0), Vec2::NEG_X),
+    (zones::WEST_HALL, Vec3::new(-26.0, 0.0, 4.0), Vec2::NEG_X),
+    (zones::WEST_HALL, Vec3::new(-26.0, 0.0, -8.0), Vec2::NEG_X),
+    (zones::EAST_HALL, Vec3::new(26.0, 0.0, 18.0), Vec2::X),
+    (zones::EAST_HALL, Vec3::new(26.0, 0.0, 4.0), Vec2::X),
+    (zones::EAST_HALL, Vec3::new(26.0, 0.0, -8.0), Vec2::X),
+    (zones::DINING_ROOM, Vec3::new(-18.0, 0.0, -26.0), Vec2::NEG_Y),
+    (zones::DINING_ROOM, Vec3::new(-6.0, 0.0, -26.0), Vec2::NEG_Y),
+    (zones::DINING_ROOM, Vec3::new(-26.0, 0.0, -20.0), Vec2::NEG_X),
+    (zones::POWER_ROOM, Vec3::new(8.0, 0.0, -26.0), Vec2::NEG_Y),
+    (zones::POWER_ROOM, Vec3::new(20.0, 0.0, -26.0), Vec2::NEG_Y),
     // The south wing.
-    (ZoneId::Workshop, Vec3::new(-28.0, 0.0, -50.0), Vec2::NEG_Y),
-    (ZoneId::Workshop, Vec3::new(-16.0, 0.0, -50.0), Vec2::NEG_Y),
-    (ZoneId::Workshop, Vec3::new(-34.0, 0.0, -44.0), Vec2::NEG_X),
-    (ZoneId::Storeroom, Vec3::new(0.0, 0.0, -50.0), Vec2::NEG_Y),
-    (ZoneId::GeneratorRoom, Vec3::new(16.0, 0.0, -50.0), Vec2::NEG_Y),
-    (ZoneId::GeneratorRoom, Vec3::new(28.0, 0.0, -50.0), Vec2::NEG_Y),
-    (ZoneId::GeneratorRoom, Vec3::new(34.0, 0.0, -44.0), Vec2::X),
+    (zones::WORKSHOP, Vec3::new(-28.0, 0.0, -50.0), Vec2::NEG_Y),
+    (zones::WORKSHOP, Vec3::new(-16.0, 0.0, -50.0), Vec2::NEG_Y),
+    (zones::WORKSHOP, Vec3::new(-34.0, 0.0, -44.0), Vec2::NEG_X),
+    (zones::STOREROOM, Vec3::new(0.0, 0.0, -50.0), Vec2::NEG_Y),
+    (zones::GENERATOR_ROOM, Vec3::new(16.0, 0.0, -50.0), Vec2::NEG_Y),
+    (zones::GENERATOR_ROOM, Vec3::new(28.0, 0.0, -50.0), Vec2::NEG_Y),
+    (zones::GENERATOR_ROOM, Vec3::new(34.0, 0.0, -44.0), Vec2::X),
     // Up at the first storey, in the Balcony's south end, onto the roof over the Dining Room.
-    (ZoneId::Balcony, Vec3::new(-12.0, STOREY, -14.0), Vec2::NEG_Y),
+    (zones::BALCONY, Vec3::new(-12.0, STOREY, -14.0), Vec2::NEG_Y),
 ];
 
 /// The flat roof outside the Balcony's window, up at the first storey over the Dining Room: its
@@ -138,79 +138,79 @@ const BALCONY_ROOF: (Vec2, Vec2) = (Vec2::new(-14.5, -18.5), Vec2::new(-9.5, -14
 /// The Yard's Risers, where Zombies climb out of the ground, on open ground clear of the sunken
 /// garden.
 const RISERS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::Yard, Vec3::new(-10.5, 0.0, 12.0)),
-    (ZoneId::Yard, Vec3::new(10.0, 0.0, 10.0)),
-    (ZoneId::Yard, Vec3::new(-4.0, 0.0, -11.0)),
-    (ZoneId::Yard, Vec3::new(11.0, 0.0, -10.0)),
+    (zones::YARD, Vec3::new(-10.5, 0.0, 12.0)),
+    (zones::YARD, Vec3::new(10.0, 0.0, 10.0)),
+    (zones::YARD, Vec3::new(-4.0, 0.0, -11.0)),
+    (zones::YARD, Vec3::new(11.0, 0.0, -10.0)),
 ];
 
 /// The Hellhound Spawn Points, spread through every Zone, clear of walls, machines and cover, so
 /// a spot 10–25 m from the Player is almost always open.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 28] = [
-    (ZoneId::StartRoom, Vec3::new(-11.0, 0.0, 20.0)),
-    (ZoneId::StartRoom, Vec3::new(11.0, 0.0, 20.0)),
-    (ZoneId::StartRoom, Vec3::new(-6.0, 0.0, 16.5)),
-    (ZoneId::StartRoom, Vec3::new(6.0, 0.0, 23.0)),
-    (ZoneId::WestHall, Vec3::new(-20.0, 0.0, 20.0)),
-    (ZoneId::WestHall, Vec3::new(-21.0, 0.0, 4.0)),
-    (ZoneId::WestHall, Vec3::new(-21.0, 0.0, -9.0)),
-    (ZoneId::Balcony, Vec3::new(-12.0, STOREY, -8.0)),
-    (ZoneId::Balcony, Vec3::new(-12.0, STOREY, 4.0)),
-    (ZoneId::EastHall, Vec3::new(20.0, 0.0, 20.0)),
-    (ZoneId::EastHall, Vec3::new(20.0, 0.0, 20.0)),
-    (ZoneId::EastHall, Vec3::new(20.0, 0.0, -8.0)),
-    (ZoneId::DiningRoom, Vec3::new(-20.0, 0.0, -20.0)),
-    (ZoneId::DiningRoom, Vec3::new(-8.0, 0.0, -20.0)),
-    (ZoneId::PowerRoom, Vec3::new(6.0, 0.0, -20.0)),
-    (ZoneId::PowerRoom, Vec3::new(18.0, 0.0, -20.0)),
-    (ZoneId::Yard, Vec3::new(-9.0, 0.0, 0.0)),
-    (ZoneId::Yard, Vec3::new(0.0, 0.0, 0.0)),
-    (ZoneId::Yard, Vec3::new(9.0, 0.0, 9.0)),
-    (ZoneId::Yard, Vec3::new(-9.0, 0.0, -10.0)),
-    (ZoneId::Yard, Vec3::new(10.0, 0.0, -12.0)),
-    (ZoneId::Passage, Vec3::new(-12.4, 0.0, -36.8)),
-    (ZoneId::Workshop, Vec3::new(-19.0, 0.0, -42.0)),
-    (ZoneId::Workshop, Vec3::new(-8.0, 0.0, -46.0)),
-    (ZoneId::Storeroom, Vec3::new(0.0, 0.0, -45.0)),
-    (ZoneId::GeneratorRoom, Vec3::new(18.5, 0.0, -41.2)),
-    (ZoneId::GeneratorRoom, Vec3::new(8.0, 0.0, -46.0)),
-    (ZoneId::Tunnel, Vec3::new(14.0, -0.5, -32.0)),
+    (zones::START_ROOM, Vec3::new(-11.0, 0.0, 20.0)),
+    (zones::START_ROOM, Vec3::new(11.0, 0.0, 20.0)),
+    (zones::START_ROOM, Vec3::new(-6.0, 0.0, 16.5)),
+    (zones::START_ROOM, Vec3::new(6.0, 0.0, 23.0)),
+    (zones::WEST_HALL, Vec3::new(-20.0, 0.0, 20.0)),
+    (zones::WEST_HALL, Vec3::new(-21.0, 0.0, 4.0)),
+    (zones::WEST_HALL, Vec3::new(-21.0, 0.0, -9.0)),
+    (zones::BALCONY, Vec3::new(-12.0, STOREY, -8.0)),
+    (zones::BALCONY, Vec3::new(-12.0, STOREY, 4.0)),
+    (zones::EAST_HALL, Vec3::new(20.0, 0.0, 20.0)),
+    (zones::EAST_HALL, Vec3::new(20.0, 0.0, 20.0)),
+    (zones::EAST_HALL, Vec3::new(20.0, 0.0, -8.0)),
+    (zones::DINING_ROOM, Vec3::new(-20.0, 0.0, -20.0)),
+    (zones::DINING_ROOM, Vec3::new(-8.0, 0.0, -20.0)),
+    (zones::POWER_ROOM, Vec3::new(6.0, 0.0, -20.0)),
+    (zones::POWER_ROOM, Vec3::new(18.0, 0.0, -20.0)),
+    (zones::YARD, Vec3::new(-9.0, 0.0, 0.0)),
+    (zones::YARD, Vec3::new(0.0, 0.0, 0.0)),
+    (zones::YARD, Vec3::new(9.0, 0.0, 9.0)),
+    (zones::YARD, Vec3::new(-9.0, 0.0, -10.0)),
+    (zones::YARD, Vec3::new(10.0, 0.0, -12.0)),
+    (zones::PASSAGE, Vec3::new(-12.4, 0.0, -36.8)),
+    (zones::WORKSHOP, Vec3::new(-19.0, 0.0, -42.0)),
+    (zones::WORKSHOP, Vec3::new(-8.0, 0.0, -46.0)),
+    (zones::STOREROOM, Vec3::new(0.0, 0.0, -45.0)),
+    (zones::GENERATOR_ROOM, Vec3::new(18.5, 0.0, -41.2)),
+    (zones::GENERATOR_ROOM, Vec3::new(8.0, 0.0, -46.0)),
+    (zones::TUNNEL, Vec3::new(14.0, -0.5, -32.0)),
 ];
 
 /// The Special Spawn Points, where a Napalm or a Shrieker rises. One or two in each of the Start
 /// Room, West Hall, East Hall, Dining Room, Power Room, the Yard, the Workshop and the Generator
 /// Room, on open spots the hounds use, clear of the Vents.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 12] = [
-    (ZoneId::StartRoom, Vec3::new(-11.0, 0.0, 20.0)),
-    (ZoneId::StartRoom, Vec3::new(11.0, 0.0, 20.0)),
-    (ZoneId::WestHall, Vec3::new(-20.0, 0.0, 20.0)),
-    (ZoneId::WestHall, Vec3::new(-21.0, 0.0, -9.0)),
-    (ZoneId::EastHall, Vec3::new(20.0, 0.0, 20.0)),
-    (ZoneId::EastHall, Vec3::new(20.0, 0.0, -8.0)),
-    (ZoneId::DiningRoom, Vec3::new(-20.0, 0.0, -20.0)),
-    (ZoneId::PowerRoom, Vec3::new(18.0, 0.0, -20.0)),
-    (ZoneId::Yard, Vec3::new(-9.0, 0.0, 0.0)),
-    (ZoneId::Yard, Vec3::new(9.0, 0.0, 9.0)),
-    (ZoneId::Workshop, Vec3::new(-19.0, 0.0, -42.0)),
-    (ZoneId::GeneratorRoom, Vec3::new(18.5, 0.0, -41.2)),
+    (zones::START_ROOM, Vec3::new(-11.0, 0.0, 20.0)),
+    (zones::START_ROOM, Vec3::new(11.0, 0.0, 20.0)),
+    (zones::WEST_HALL, Vec3::new(-20.0, 0.0, 20.0)),
+    (zones::WEST_HALL, Vec3::new(-21.0, 0.0, -9.0)),
+    (zones::EAST_HALL, Vec3::new(20.0, 0.0, 20.0)),
+    (zones::EAST_HALL, Vec3::new(20.0, 0.0, -8.0)),
+    (zones::DINING_ROOM, Vec3::new(-20.0, 0.0, -20.0)),
+    (zones::POWER_ROOM, Vec3::new(18.0, 0.0, -20.0)),
+    (zones::YARD, Vec3::new(-9.0, 0.0, 0.0)),
+    (zones::YARD, Vec3::new(9.0, 0.0, 9.0)),
+    (zones::WORKSHOP, Vec3::new(-19.0, 0.0, -42.0)),
+    (zones::GENERATOR_ROOM, Vec3::new(18.5, 0.0, -41.2)),
 ];
 
 /// The Vents Nova Crawlers drop from, in West Hall, East Hall, the Dining Room and the Power Room.
 const VENTS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::WestHall, Vec3::new(-21.0, 0.0, 4.0)),
-    (ZoneId::EastHall, Vec3::new(21.0, 0.0, 4.0)),
-    (ZoneId::DiningRoom, Vec3::new(-13.0, 0.0, -20.0)),
-    (ZoneId::PowerRoom, Vec3::new(13.0, 0.0, -20.0)),
+    (zones::WEST_HALL, Vec3::new(-21.0, 0.0, 4.0)),
+    (zones::EAST_HALL, Vec3::new(21.0, 0.0, 4.0)),
+    (zones::DINING_ROOM, Vec3::new(-13.0, 0.0, -20.0)),
+    (zones::POWER_ROOM, Vec3::new(13.0, 0.0, -20.0)),
 ];
 
 /// Joins that never close: the ramp from West Hall up to the Balcony, the drop from the Balcony
 /// into the Yard, and the open ends of the Passage and the Tunnel into the south wing. The drop is
 /// one-way to walk but counts both ways for activation.
 const FIXED_JOINS: [(ZoneId, ZoneId); 4] = [
-    (ZoneId::WestHall, ZoneId::Balcony),
-    (ZoneId::Balcony, ZoneId::Yard),
-    (ZoneId::Passage, ZoneId::Workshop),
-    (ZoneId::Tunnel, ZoneId::GeneratorRoom),
+    (zones::WEST_HALL, zones::BALCONY),
+    (zones::BALCONY, zones::YARD),
+    (zones::PASSAGE, zones::WORKSHOP),
+    (zones::TUNNEL, zones::GENERATOR_ROOM),
 ];
 
 /// The Pack-a-Punch Gazebo's own look, inside and out.
@@ -219,43 +219,42 @@ const GAZEBO: Palette = paints((0.2, 0.18, 0.22), (0.3, 0.22, 0.36), (0.66, 0.54
 /// The lamps: the Zone whose tint each takes, and where it hangs. Every point of an indoor
 /// floor, clear of the walls, is within `LAMP_REACH` of one in its Zone (a test checks).
 const LAMPS: [(ZoneId, Vec3); 34] = {
-    use ZoneId::*;
     [
-        (StartRoom, Vec3::new(-9.8, STOREY - 0.5, 20.0)),
-        (StartRoom, Vec3::new(-3.2, STOREY - 0.5, 20.0)),
-        (StartRoom, Vec3::new(3.2, STOREY - 0.5, 20.0)),
-        (StartRoom, Vec3::new(9.8, STOREY - 0.5, 20.0)),
-        (WestHall, Vec3::new(-20.0, STOREY - 0.5, -9.2)),
-        (WestHall, Vec3::new(-20.0, STOREY - 0.5, -1.6)),
-        (WestHall, Vec3::new(-20.0, STOREY - 0.5, 6.0)),
-        (WestHall, Vec3::new(-20.0, STOREY - 0.5, 13.6)),
-        (WestHall, Vec3::new(-20.0, STOREY - 0.5, 21.2)),
-        (EastHall, Vec3::new(20.0, STOREY - 0.5, -9.2)),
-        (EastHall, Vec3::new(20.0, STOREY - 0.5, -1.6)),
-        (EastHall, Vec3::new(20.0, STOREY - 0.5, 6.0)),
-        (EastHall, Vec3::new(20.0, STOREY - 0.5, 13.6)),
-        (EastHall, Vec3::new(20.0, STOREY - 0.5, 21.2)),
-        (DiningRoom, Vec3::new(-21.0, STOREY - 0.5, -20.0)),
-        (DiningRoom, Vec3::new(-13.0, STOREY - 0.5, -20.0)),
-        (DiningRoom, Vec3::new(-5.0, STOREY - 0.5, -20.0)),
-        (PowerRoom, Vec3::new(5.0, STOREY - 0.5, -20.0)),
-        (PowerRoom, Vec3::new(13.0, STOREY - 0.5, -20.0)),
-        (PowerRoom, Vec3::new(21.0, STOREY - 0.5, -20.0)),
-        (Passage, Vec3::new(-12.0, STOREY - 0.5, -32.0)),
-        (Workshop, Vec3::new(-29.5, STOREY - 0.5, -44.0)),
-        (Workshop, Vec3::new(-22.5, STOREY - 0.5, -44.0)),
-        (Workshop, Vec3::new(-15.5, STOREY - 0.5, -44.0)),
-        (Workshop, Vec3::new(-8.5, STOREY - 0.5, -44.0)),
-        (Storeroom, Vec3::new(0.0, STOREY - 0.5, -44.0)),
-        (GeneratorRoom, Vec3::new(8.5, STOREY - 0.5, -44.0)),
-        (GeneratorRoom, Vec3::new(15.5, STOREY - 0.5, -44.0)),
-        (GeneratorRoom, Vec3::new(22.5, STOREY - 0.5, -44.0)),
-        (GeneratorRoom, Vec3::new(29.5, STOREY - 0.5, -44.0)),
-        (Tunnel, Vec3::new(14.0, STOREY - 0.5, -32.0)),
+        (zones::START_ROOM, Vec3::new(-9.8, STOREY - 0.5, 20.0)),
+        (zones::START_ROOM, Vec3::new(-3.2, STOREY - 0.5, 20.0)),
+        (zones::START_ROOM, Vec3::new(3.2, STOREY - 0.5, 20.0)),
+        (zones::START_ROOM, Vec3::new(9.8, STOREY - 0.5, 20.0)),
+        (zones::WEST_HALL, Vec3::new(-20.0, STOREY - 0.5, -9.2)),
+        (zones::WEST_HALL, Vec3::new(-20.0, STOREY - 0.5, -1.6)),
+        (zones::WEST_HALL, Vec3::new(-20.0, STOREY - 0.5, 6.0)),
+        (zones::WEST_HALL, Vec3::new(-20.0, STOREY - 0.5, 13.6)),
+        (zones::WEST_HALL, Vec3::new(-20.0, STOREY - 0.5, 21.2)),
+        (zones::EAST_HALL, Vec3::new(20.0, STOREY - 0.5, -9.2)),
+        (zones::EAST_HALL, Vec3::new(20.0, STOREY - 0.5, -1.6)),
+        (zones::EAST_HALL, Vec3::new(20.0, STOREY - 0.5, 6.0)),
+        (zones::EAST_HALL, Vec3::new(20.0, STOREY - 0.5, 13.6)),
+        (zones::EAST_HALL, Vec3::new(20.0, STOREY - 0.5, 21.2)),
+        (zones::DINING_ROOM, Vec3::new(-21.0, STOREY - 0.5, -20.0)),
+        (zones::DINING_ROOM, Vec3::new(-13.0, STOREY - 0.5, -20.0)),
+        (zones::DINING_ROOM, Vec3::new(-5.0, STOREY - 0.5, -20.0)),
+        (zones::POWER_ROOM, Vec3::new(5.0, STOREY - 0.5, -20.0)),
+        (zones::POWER_ROOM, Vec3::new(13.0, STOREY - 0.5, -20.0)),
+        (zones::POWER_ROOM, Vec3::new(21.0, STOREY - 0.5, -20.0)),
+        (zones::PASSAGE, Vec3::new(-12.0, STOREY - 0.5, -32.0)),
+        (zones::WORKSHOP, Vec3::new(-29.5, STOREY - 0.5, -44.0)),
+        (zones::WORKSHOP, Vec3::new(-22.5, STOREY - 0.5, -44.0)),
+        (zones::WORKSHOP, Vec3::new(-15.5, STOREY - 0.5, -44.0)),
+        (zones::WORKSHOP, Vec3::new(-8.5, STOREY - 0.5, -44.0)),
+        (zones::STOREROOM, Vec3::new(0.0, STOREY - 0.5, -44.0)),
+        (zones::GENERATOR_ROOM, Vec3::new(8.5, STOREY - 0.5, -44.0)),
+        (zones::GENERATOR_ROOM, Vec3::new(15.5, STOREY - 0.5, -44.0)),
+        (zones::GENERATOR_ROOM, Vec3::new(22.5, STOREY - 0.5, -44.0)),
+        (zones::GENERATOR_ROOM, Vec3::new(29.5, STOREY - 0.5, -44.0)),
+        (zones::TUNNEL, Vec3::new(14.0, STOREY - 0.5, -32.0)),
         // West Hall's landing, up the ramp.
-        (WestHall, Vec3::new(-20.0, 2.0 * STOREY - 0.5, 0.0)),
-        (Balcony, Vec3::new(-12.0, 2.0 * STOREY - 0.5, -2.0)),
-        (Yard, Vec3::new(0.0, STOREY + 2.0, 0.0)),
+        (zones::WEST_HALL, Vec3::new(-20.0, 2.0 * STOREY - 0.5, 0.0)),
+        (zones::BALCONY, Vec3::new(-12.0, 2.0 * STOREY - 0.5, -2.0)),
+        (zones::YARD, Vec3::new(0.0, STOREY + 2.0, 0.0)),
     ]
 };
 
@@ -269,22 +268,22 @@ const CONCRETE: Color = Color::srgb(0.42, 0.41, 0.38);
 const GARDEN_STONE: Color = Color::srgb(0.5, 0.48, 0.42);
 
 /// The Yard's sunken garden, off to one side of its open middle.
-const GARDEN: Sunken = Sunken { zone: ZoneId::Yard, min: Vec2::new(-7.5, 4.5), max: Vec2::new(-0.5, 11.5), depth: 0.6, rim: true };
+const GARDEN: Sunken = Sunken { zone: zones::YARD, min: Vec2::new(-7.5, 4.5), max: Vec2::new(-0.5, 11.5), depth: 0.6, rim: true };
 /// The Tunnel's dip, wall to wall, between a ramp down and a ramp up.
-const DIP: Sunken = Sunken { zone: ZoneId::Tunnel, min: Vec2::new(12.5, -35.5), max: Vec2::new(15.5, -28.5), depth: 0.5, rim: false };
+const DIP: Sunken = Sunken { zone: zones::TUNNEL, min: Vec2::new(12.5, -35.5), max: Vec2::new(15.5, -28.5), depth: 0.5, rim: false };
 /// Wet concrete, for the Tunnel's ramps.
 const WET_CONCRETE: Color = Color::srgb(0.22, 0.23, 0.24);
 
 /// East Hall's altar dais, against the outer wall between two windows.
-const DAIS: RaisedFloor = RaisedFloor { zone: ZoneId::EastHall, min: Vec2::new(22.4, 8.0), max: Vec2::new(25.8, 14.0), height: 0.6, colour: DAIS_STONE };
+const DAIS: RaisedFloor = RaisedFloor { zone: zones::EAST_HALL, min: Vec2::new(22.4, 8.0), max: Vec2::new(25.8, 14.0), height: 0.6, colour: DAIS_STONE };
 
 /// The Workshop's loading dock along its north wall: too high to jump onto, so it's the ramp up,
 /// or a clamber, and a hop down anywhere along its edge.
-const DOCK: RaisedFloor = RaisedFloor { zone: ZoneId::Workshop, min: Vec2::new(-28.0, -40.6), max: Vec2::new(-16.0, -38.2), height: 1.1, colour: CONCRETE };
+const DOCK: RaisedFloor = RaisedFloor { zone: zones::WORKSHOP, min: Vec2::new(-28.0, -40.6), max: Vec2::new(-16.0, -38.2), height: 1.1, colour: CONCRETE };
 
 /// The Power Room's control platform, a few steps up at its east end, under the Power Switch.
 pub const CONTROL_PLATFORM: RaisedFloor =
-    RaisedFloor { zone: ZoneId::PowerRoom, min: Vec2::new(22.0, -22.6), max: Vec2::new(25.8, -17.4), height: 0.45, colour: STEEL_PLATE };
+    RaisedFloor { zone: zones::POWER_ROOM, min: Vec2::new(22.0, -22.6), max: Vec2::new(25.8, -17.4), height: 0.45, colour: STEEL_PLATE };
 
 /// The Raised Floors.
 const RAISED_FLOORS: [RaisedFloor; 3] = [DAIS, CONTROL_PLATFORM, DOCK];
@@ -292,39 +291,38 @@ const RAISED_FLOORS: [RaisedFloor; 3] = [DAIS, CONTROL_PLATFORM, DOCK];
 /// The Infills, one to three in each indoor Zone, so no two rooms share a shape. Each keeps clear
 /// of the Doors, windows, Buyables and Spawn Points, and of every path-node edge.
 const INFILLS: [Infill; 17] = {
-    use ZoneId::*;
     [
         // A chimney breast in the middle of the Start Room's north wall, between its windows.
-        infill(StartRoom, (-1.0, 25.2), (1.0, 26.0)),
+        infill(zones::START_ROOM, (-1.0, 25.2), (1.0, 26.0)),
         // A stair core boxed off in West Hall's north-east corner, both storeys high.
-        infill(WestHall, (-16.4, 23.6), (-14.0, 26.0)),
+        infill(zones::WEST_HALL, (-16.4, 23.6), (-14.0, 26.0)),
         // East Hall: a pier between the two southern windows, and a vestry cupboard in the north-east
         // corner behind the last column.
-        infill(EastHall, (25.2, -3.0), (26.0, -1.0)),
-        infill(EastHall, (24.0, 23.5), (26.0, 26.0)),
+        infill(zones::EAST_HALL, (25.2, -3.0), (26.0, -1.0)),
+        infill(zones::EAST_HALL, (24.0, 23.5), (26.0, 26.0)),
         // Two nibs out from the Dining Room's north wall, making a servery alcove round the Box.
-        infill(DiningRoom, (-16.6, -15.0), (-16.0, -14.0)),
-        infill(DiningRoom, (-9.4, -15.0), (-8.8, -14.0)),
+        infill(zones::DINING_ROOM, (-16.6, -15.0), (-16.0, -14.0)),
+        infill(zones::DINING_ROOM, (-9.4, -15.0), (-8.8, -14.0)),
         // A switch cupboard boxed off in the Power Room's north-east corner, over the platform.
-        infill(PowerRoom, (24.5, -15.8), (26.0, -14.0)),
+        infill(zones::POWER_ROOM, (24.5, -15.8), (26.0, -14.0)),
         // The Passage's dog-leg: a nib out from the west wall at its north end, and one from the
         // east wall at its south end, with the rubble between.
-        infill(Passage, (-13.5, -29.3), (-12.7, -27.9)),
-        infill(Passage, (-11.3, -38.0), (-10.5, -36.6)),
+        infill(zones::PASSAGE, (-13.5, -29.3), (-12.7, -27.9)),
+        infill(zones::PASSAGE, (-11.3, -38.0), (-10.5, -36.6)),
         // A buttress at the Tunnel's south end, on the west side.
-        infill(Tunnel, (12.5, -38.0), (13.2, -36.8)),
+        infill(zones::TUNNEL, (12.5, -38.0), (13.2, -36.8)),
         // The Workshop: a boxed-off chimney corner in the south-west, and a pier between the two
         // south windows.
-        infill(Workshop, (-34.0, -50.0), (-32.4, -48.4)),
-        infill(Workshop, (-22.5, -50.0), (-21.5, -49.3)),
+        infill(zones::WORKSHOP, (-34.0, -50.0), (-32.4, -48.4)),
+        infill(zones::WORKSHOP, (-22.5, -50.0), (-21.5, -49.3)),
         // Two flue ducts in the Storeroom's north corners, either side of the Box.
-        infill(Storeroom, (-4.0, -38.8), (-3.2, -38.0)),
-        infill(Storeroom, (3.2, -38.8), (4.0, -38.0)),
+        infill(zones::STOREROOM, (-4.0, -38.8), (-3.2, -38.0)),
+        infill(zones::STOREROOM, (3.2, -38.8), (4.0, -38.0)),
         // The Generator Room: a stair core in the north-west corner, a corner cupboard in the
         // north-east, and a pier between the two south windows.
-        infill(GeneratorRoom, (4.0, -39.6), (6.2, -38.0)),
-        infill(GeneratorRoom, (32.6, -40.0), (34.0, -38.0)),
-        infill(GeneratorRoom, (21.5, -50.0), (22.5, -49.3)),
+        infill(zones::GENERATOR_ROOM, (4.0, -39.6), (6.2, -38.0)),
+        infill(zones::GENERATOR_ROOM, (32.6, -40.0), (34.0, -38.0)),
+        infill(zones::GENERATOR_ROOM, (21.5, -50.0), (22.5, -49.3)),
     ]
 };
 
@@ -332,7 +330,7 @@ const INFILLS: [Infill; 17] = {
 const SLOPES: [Slope; 8] = [
     // West Hall's ramp up its inner wall, from the floor at z = 8 to the landing at z = 0.
     Slope {
-        zone: ZoneId::WestHall,
+        zone: zones::WEST_HALL,
         foot: Vec3::new(-15.7, 0.0, 8.0),
         up: Vec2::NEG_Y,
         run: 8.0,
@@ -342,10 +340,10 @@ const SLOPES: [Slope; 8] = [
         colour: Color::srgb(0.42, 0.32, 0.21),
     },
     // Up the front of the altar dais.
-    Slope { zone: ZoneId::EastHall, foot: Vec3::new(DAIS.min.x - 1.2, 0.0, 11.0), up: Vec2::X, run: 1.2, rise: DAIS.height, width: 3.0, steps: true, colour: DAIS_STONE },
+    Slope { zone: zones::EAST_HALL, foot: Vec3::new(DAIS.min.x - 1.2, 0.0, 11.0), up: Vec2::X, run: 1.2, rise: DAIS.height, width: 3.0, steps: true, colour: DAIS_STONE },
     // Up onto the control platform, facing the Power Switch.
     Slope {
-        zone: ZoneId::PowerRoom,
+        zone: zones::POWER_ROOM,
         foot: Vec3::new(CONTROL_PLATFORM.min.x - 0.9, 0.0, -20.0),
         up: Vec2::X,
         run: 0.9,
@@ -355,10 +353,10 @@ const SLOPES: [Slope; 8] = [
         colour: STEEL_PLATE,
     },
     // Up the west end of the loading dock.
-    Slope { zone: ZoneId::Workshop, foot: Vec3::new(DOCK.min.x - 3.6, 0.0, -39.4), up: Vec2::X, run: 3.6, rise: DOCK.height, width: 2.4, steps: false, colour: CONCRETE },
+    Slope { zone: zones::WORKSHOP, foot: Vec3::new(DOCK.min.x - 3.6, 0.0, -39.4), up: Vec2::X, run: 3.6, rise: DOCK.height, width: 2.4, steps: false, colour: CONCRETE },
     // Down into the sunken garden from the Yard's middle, on its east and south sides.
     Slope {
-        zone: ZoneId::Yard,
+        zone: zones::YARD,
         foot: Vec3::new(GARDEN.max.x - 1.2, -GARDEN.depth, 8.0),
         up: Vec2::X,
         run: 1.2,
@@ -368,7 +366,7 @@ const SLOPES: [Slope; 8] = [
         colour: GARDEN_STONE,
     },
     Slope {
-        zone: ZoneId::Yard,
+        zone: zones::YARD,
         foot: Vec3::new(-4.0, -GARDEN.depth, GARDEN.min.y + 1.2),
         up: Vec2::NEG_Y,
         run: 1.2,
@@ -379,7 +377,7 @@ const SLOPES: [Slope; 8] = [
     },
     // Down into the Tunnel's dip from each end.
     Slope {
-        zone: ZoneId::Tunnel,
+        zone: zones::TUNNEL,
         foot: Vec3::new(14.0, -DIP.depth, DIP.max.y - 2.0),
         up: Vec2::Y,
         run: 2.0,
@@ -389,7 +387,7 @@ const SLOPES: [Slope; 8] = [
         colour: WET_CONCRETE,
     },
     Slope {
-        zone: ZoneId::Tunnel,
+        zone: zones::TUNNEL,
         foot: Vec3::new(14.0, -DIP.depth, DIP.min.y + 2.0),
         up: Vec2::NEG_Y,
         run: 2.0,
@@ -407,82 +405,80 @@ const SUNKEN: [Sunken; 2] = [GARDEN, DIP];
 /// middle holds at most one island to run laps round.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Start Room: a reception desk, and a bench by the West Hall end of the south wall.
-        prop(Counter, StartRoom, (10.2, 0.0, 16.2), (3.6, 1.05, 0.8)),
-        prop(Bench, StartRoom, (-11.7, 0.0, 14.55), (2.6, 0.5, 0.5)),
+        prop(Counter, zones::START_ROOM, (10.2, 0.0, 16.2), (3.6, 1.05, 0.8)),
+        prop(Bench, zones::START_ROOM, (-11.7, 0.0, 14.55), (2.6, 0.5, 0.5)),
         // The Yard, round its edges: crates and drums under the Balcony, a sandbag wall by the
         // Dining Room Door, rubble in the north-east corner and a crate in the south-east.
-        prop(Crate, Yard, (-13.15, 0.0, -5.4), (1.1, 1.6, 1.1)),
-        prop(Crate, Yard, (-13.25, 0.0, -3.2), (0.9, 0.7, 0.9)),
-        prop(Barrel, Yard, (-13.25, 0.0, 2.3), (0.65, 0.95, 0.65)),
-        prop(Barrel, Yard, (-12.5, 0.0, 2.9), (0.65, 0.95, 0.65)),
-        prop(Sandbags, Yard, (-2.0, 0.0, -12.5), (3.2, 1.05, 0.8)),
-        prop(Rubble, Yard, (12.85, 0.0, 12.8), (1.5, 0.85, 1.6)),
-        prop(Crate, Yard, (13.1, 0.0, -13.0), (1.0, 0.7, 1.0)),
+        prop(Crate, zones::YARD, (-13.15, 0.0, -5.4), (1.1, 1.6, 1.1)),
+        prop(Crate, zones::YARD, (-13.25, 0.0, -3.2), (0.9, 0.7, 0.9)),
+        prop(Barrel, zones::YARD, (-13.25, 0.0, 2.3), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::YARD, (-12.5, 0.0, 2.9), (0.65, 0.95, 0.65)),
+        prop(Sandbags, zones::YARD, (-2.0, 0.0, -12.5), (3.2, 1.05, 0.8)),
+        prop(Rubble, zones::YARD, (12.85, 0.0, 12.8), (1.5, 0.85, 1.6)),
+        prop(Crate, zones::YARD, (13.1, 0.0, -13.0), (1.0, 0.7, 1.0)),
         // West Hall, a library: bookcases on the walls, a reading table, and crates stored under
         // the ramp's landing.
-        prop(Shelf, WestHall, (-25.5, 0.0, 13.6), (0.6, 2.4, 3.2)),
-        prop(Shelf, WestHall, (-25.5, 0.0, -12.1), (0.6, 2.4, 3.0)),
-        prop(Shelf, WestHall, (-23.1, 0.0, 25.5), (4.2, 2.4, 0.6)),
-        prop(Table, WestHall, (-22.7, 0.0, 14.5), (1.2, 0.74, 2.8)),
-        prop(Crate, WestHall, (-16.5, 0.0, -3.0), (1.2, 1.5, 1.2)),
-        prop(Crate, WestHall, (-15.0, 0.0, 0.5), (0.9, 0.7, 0.9)),
+        prop(Shelf, zones::WEST_HALL, (-25.5, 0.0, 13.6), (0.6, 2.4, 3.2)),
+        prop(Shelf, zones::WEST_HALL, (-25.5, 0.0, -12.1), (0.6, 2.4, 3.0)),
+        prop(Shelf, zones::WEST_HALL, (-23.1, 0.0, 25.5), (4.2, 2.4, 0.6)),
+        prop(Table, zones::WEST_HALL, (-22.7, 0.0, 14.5), (1.2, 0.74, 2.8)),
+        prop(Crate, zones::WEST_HALL, (-16.5, 0.0, -3.0), (1.2, 1.5, 1.2)),
+        prop(Crate, zones::WEST_HALL, (-15.0, 0.0, 0.5), (0.9, 0.7, 0.9)),
         // East Hall, a chapel: the altar up on its dais, two pews before it, and columns.
-        prop(Altar, EastHall, (25.1, DAIS.height, 11.0), (1.0, 1.0, 2.2)),
-        prop(Bench, EastHall, (18.7, 0.0, 8.3), (0.6, 0.5, 3.0)),
-        prop(Bench, EastHall, (18.7, 0.0, 13.7), (0.6, 0.5, 3.0)),
-        prop(Pillar, EastHall, (17.5, 0.0, -1.0), (0.8, STOREY, 0.8)),
-        prop(Pillar, EastHall, (22.5, 0.0, -1.0), (0.8, STOREY, 0.8)),
-        prop(Pillar, EastHall, (17.5, 0.0, 17.0), (0.8, STOREY, 0.8)),
-        prop(Pillar, EastHall, (22.5, 0.0, 22.0), (0.8, STOREY, 0.8)),
+        prop(Altar, zones::EAST_HALL, (25.1, DAIS.height, 11.0), (1.0, 1.0, 2.2)),
+        prop(Bench, zones::EAST_HALL, (18.7, 0.0, 8.3), (0.6, 0.5, 3.0)),
+        prop(Bench, zones::EAST_HALL, (18.7, 0.0, 13.7), (0.6, 0.5, 3.0)),
+        prop(Pillar, zones::EAST_HALL, (17.5, 0.0, -1.0), (0.8, STOREY, 0.8)),
+        prop(Pillar, zones::EAST_HALL, (22.5, 0.0, -1.0), (0.8, STOREY, 0.8)),
+        prop(Pillar, zones::EAST_HALL, (17.5, 0.0, 17.0), (0.8, STOREY, 0.8)),
+        prop(Pillar, zones::EAST_HALL, (22.5, 0.0, 22.0), (0.8, STOREY, 0.8)),
         // The Dining Room: two long tables each side of an aisle down the middle.
-        prop(Table, DiningRoom, (-17.0, 0.0, -17.9), (5.0, 0.74, 1.0)),
-        prop(Table, DiningRoom, (-9.0, 0.0, -17.9), (5.0, 0.74, 1.0)),
-        prop(Table, DiningRoom, (-17.0, 0.0, -22.1), (5.0, 0.74, 1.0)),
-        prop(Table, DiningRoom, (-9.0, 0.0, -22.1), (5.0, 0.74, 1.0)),
+        prop(Table, zones::DINING_ROOM, (-17.0, 0.0, -17.9), (5.0, 0.74, 1.0)),
+        prop(Table, zones::DINING_ROOM, (-9.0, 0.0, -17.9), (5.0, 0.74, 1.0)),
+        prop(Table, zones::DINING_ROOM, (-17.0, 0.0, -22.1), (5.0, 0.74, 1.0)),
+        prop(Table, zones::DINING_ROOM, (-9.0, 0.0, -22.1), (5.0, 0.74, 1.0)),
         // The Power Room: transformers along the north wall, and drums in the corner.
-        prop(Machine, PowerRoom, (10.3, 0.0, -14.8), (2.6, 2.2, 1.2)),
-        prop(Machine, PowerRoom, (14.7, 0.0, -14.8), (2.6, 2.2, 1.2)),
-        prop(Barrel, PowerRoom, (1.8, 0.0, -24.5), (0.65, 0.95, 0.65)),
-        prop(Barrel, PowerRoom, (2.6, 0.0, -25.1), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::POWER_ROOM, (10.3, 0.0, -14.8), (2.6, 2.2, 1.2)),
+        prop(Machine, zones::POWER_ROOM, (14.7, 0.0, -14.8), (2.6, 2.2, 1.2)),
+        prop(Barrel, zones::POWER_ROOM, (1.8, 0.0, -24.5), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::POWER_ROOM, (2.6, 0.0, -25.1), (0.65, 0.95, 0.65)),
         // The Passage, half fallen in: rubble against each wall in turn.
-        prop(Rubble, Passage, (-12.8, 0.0, -30.6), (1.0, 0.8, 2.0)),
-        prop(Rubble, Passage, (-11.2, 0.0, -34.3), (1.0, 0.7, 1.8)),
+        prop(Rubble, zones::PASSAGE, (-12.8, 0.0, -30.6), (1.0, 0.8, 2.0)),
+        prop(Rubble, zones::PASSAGE, (-11.2, 0.0, -34.3), (1.0, 0.7, 1.8)),
         // The Workshop: a workbench island to run round, a tool cabinet up on the dock, a tool rack
         // and crates.
-        prop(Table, Workshop, (-21.0, 0.0, -44.5), (7.0, 0.9, 1.4)),
-        prop(Shelf, Workshop, (-21.0, DOCK.height, -38.55), (3.0, 1.8, 0.6)),
-        prop(Shelf, Workshop, (-7.7, 0.0, -38.5), (3.4, 2.2, 0.6)),
-        prop(Crate, Workshop, (-5.2, 0.0, -48.9), (1.2, 1.5, 1.2)),
-        prop(Crate, Workshop, (-8.0, 0.0, -49.0), (0.9, 0.7, 0.9)),
+        prop(Table, zones::WORKSHOP, (-21.0, 0.0, -44.5), (7.0, 0.9, 1.4)),
+        prop(Shelf, zones::WORKSHOP, (-21.0, DOCK.height, -38.55), (3.0, 1.8, 0.6)),
+        prop(Shelf, zones::WORKSHOP, (-7.7, 0.0, -38.5), (3.4, 2.2, 0.6)),
+        prop(Crate, zones::WORKSHOP, (-5.2, 0.0, -48.9), (1.2, 1.5, 1.2)),
+        prop(Crate, zones::WORKSHOP, (-8.0, 0.0, -49.0), (0.9, 0.7, 0.9)),
         // The Storeroom: shelving down both side walls, either side of the Doors.
-        prop(Shelf, Storeroom, (-3.5, 0.0, -48.0), (0.6, 2.2, 3.0)),
-        prop(Shelf, Storeroom, (3.5, 0.0, -48.0), (0.6, 2.2, 3.0)),
-        prop(Shelf, Storeroom, (-3.5, 0.0, -40.4), (0.6, 2.2, 2.0)),
-        prop(Shelf, Storeroom, (3.5, 0.0, -40.4), (0.6, 2.2, 2.0)),
+        prop(Shelf, zones::STOREROOM, (-3.5, 0.0, -48.0), (0.6, 2.2, 3.0)),
+        prop(Shelf, zones::STOREROOM, (3.5, 0.0, -48.0), (0.6, 2.2, 3.0)),
+        prop(Shelf, zones::STOREROOM, (-3.5, 0.0, -40.4), (0.6, 2.2, 2.0)),
+        prop(Shelf, zones::STOREROOM, (3.5, 0.0, -40.4), (0.6, 2.2, 2.0)),
         // The Generator Room: the generator itself, an island to run round, with a workbench,
         // a crate and fuel drums by the walls.
-        prop(Machine, GeneratorRoom, (19.5, 0.0, -44.0), (7.0, 2.4, 2.4)),
-        prop(Table, GeneratorRoom, (22.0, 0.0, -38.7), (4.0, 0.9, 1.0)),
-        prop(Crate, GeneratorRoom, (30.5, 0.0, -38.9), (1.2, 1.1, 1.2)),
-        prop(Barrel, GeneratorRoom, (5.6, 0.0, -48.9), (0.7, 0.95, 0.7)),
-        prop(Barrel, GeneratorRoom, (6.5, 0.0, -49.3), (0.7, 0.95, 0.7)),
+        prop(Machine, zones::GENERATOR_ROOM, (19.5, 0.0, -44.0), (7.0, 2.4, 2.4)),
+        prop(Table, zones::GENERATOR_ROOM, (22.0, 0.0, -38.7), (4.0, 0.9, 1.0)),
+        prop(Crate, zones::GENERATOR_ROOM, (30.5, 0.0, -38.9), (1.2, 1.1, 1.2)),
+        prop(Barrel, zones::GENERATOR_ROOM, (5.6, 0.0, -48.9), (0.7, 0.95, 0.7)),
+        prop(Barrel, zones::GENERATOR_ROOM, (6.5, 0.0, -49.3), (0.7, 0.95, 0.7)),
         // The Balcony: sandbags at its north end, against the West Hall wall.
-        prop(Sandbags, Balcony, (-13.4, STOREY, 6.2), (0.8, 1.05, 2.8)),
+        prop(Sandbags, zones::BALCONY, (-13.4, STOREY, 6.2), (0.8, 1.05, 2.8)),
     ]
 };
 
 /// The walls, the Doors, the ground outside, the Balcony, its roof and the Gazebo.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
-    let floor = |zone: ZoneId| palette(Some(zone)).floor;
+    let floor = |zone: ZoneId| palette(MapId::Greybox, Some(zone)).floor;
 
     // The Balcony's floor and the ramp's landing, up at the first storey.
-    let balcony = materials(Some(Balcony)).map(|set| set.floor);
-    b.block_in(Vec3::new(4.0, 0.2, 24.0), Vec3::new(-12.0, STOREY - 0.1, -2.0), floor(Balcony), balcony);
-    b.block(Vec3::new(3.0, 0.2, 4.0), Vec3::new(-15.7, STOREY - 0.1, -2.0), floor(WestHall));
+    let balcony = materials(MapId::Greybox, Some(zones::BALCONY)).map(|set| set.floor);
+    b.block_in(Vec3::new(4.0, 0.2, 24.0), Vec3::new(-12.0, STOREY - 0.1, -2.0), floor(zones::BALCONY), balcony);
+    b.block(Vec3::new(3.0, 0.2, 4.0), Vec3::new(-15.7, STOREY - 0.1, -2.0), floor(zones::WEST_HALL));
 
     // The outside: asphalt underfoot, plain concrete on the outer walls' faces, a tar roof with
     // precast parapets.
@@ -512,9 +508,9 @@ fn build(b: &mut Builder) {
     b.outer_wall(v(-26.0, -26.0), v(-26.0, -14.0), 0.0, STOREY);
     // The south wall, with the Doors down to the Passage and the Tunnel.
     b.outer_wall(v(-26.0, -26.0), v(-13.5, -26.0), 0.0, STOREY);
-    b.wall(v(-13.5, -26.0), v(-10.5, -26.0), 0.0, STOREY, &[(1.5, door(DiningRoom, Passage, DOOR_PRICE_DINING_PASSAGE))]);
+    b.wall(v(-13.5, -26.0), v(-10.5, -26.0), 0.0, STOREY, &[(1.5, door(zones::DINING_ROOM, zones::PASSAGE, DOOR_PRICE_DINING_PASSAGE))]);
     b.outer_wall(v(-10.5, -26.0), v(12.5, -26.0), 0.0, STOREY);
-    b.wall(v(12.5, -26.0), v(15.5, -26.0), 0.0, STOREY, &[(1.5, door(PowerRoom, Tunnel, DOOR_PRICE_POWER_TUNNEL))]);
+    b.wall(v(12.5, -26.0), v(15.5, -26.0), 0.0, STOREY, &[(1.5, door(zones::POWER_ROOM, zones::TUNNEL, DOOR_PRICE_POWER_TUNNEL))]);
     b.outer_wall(v(15.5, -26.0), v(26.0, -26.0), 0.0, STOREY);
     b.outer_wall(v(26.0, -26.0), v(26.0, 26.0), 0.0, STOREY);
 
@@ -533,26 +529,26 @@ fn build(b: &mut Builder) {
     b.outer_wall(v(-34.0, -50.0), v(34.0, -50.0), 0.0, STOREY);
     b.outer_wall(v(-34.0, -50.0), v(-34.0, -38.0), 0.0, STOREY);
     b.outer_wall(v(34.0, -50.0), v(34.0, -38.0), 0.0, STOREY);
-    b.wall(v(-4.0, -50.0), v(-4.0, -38.0), 0.0, STOREY, &[(6.0, door(Workshop, Storeroom, DOOR_PRICE_WORKSHOP_STOREROOM))]);
-    b.wall(v(4.0, -50.0), v(4.0, -38.0), 0.0, STOREY, &[(6.0, door(Storeroom, GeneratorRoom, DOOR_PRICE_STOREROOM_GENERATOR))]);
+    b.wall(v(-4.0, -50.0), v(-4.0, -38.0), 0.0, STOREY, &[(6.0, door(zones::WORKSHOP, zones::STOREROOM, DOOR_PRICE_WORKSHOP_STOREROOM))]);
+    b.wall(v(4.0, -50.0), v(4.0, -38.0), 0.0, STOREY, &[(6.0, door(zones::STOREROOM, zones::GENERATOR_ROOM, DOOR_PRICE_STOREROOM_GENERATOR))]);
 
     // Start Room
-    b.wall(v(-14.0, 14.0), v(-14.0, 26.0), 0.0, tall, &[(6.0, door(StartRoom, WestHall, DOOR_PRICE_START_WEST))]);
-    b.wall(v(14.0, 14.0), v(14.0, 26.0), 0.0, STOREY, &[(6.0, door(StartRoom, EastHall, DOOR_PRICE_START_EAST))]);
-    b.wall(v(-14.0, 14.0), v(14.0, 14.0), 0.0, STOREY, &[(14.0, door(StartRoom, Yard, DOOR_PRICE_START_YARD))]);
+    b.wall(v(-14.0, 14.0), v(-14.0, 26.0), 0.0, tall, &[(6.0, door(zones::START_ROOM, zones::WEST_HALL, DOOR_PRICE_START_WEST))]);
+    b.wall(v(14.0, 14.0), v(14.0, 26.0), 0.0, STOREY, &[(6.0, door(zones::START_ROOM, zones::EAST_HALL, DOOR_PRICE_START_EAST))]);
+    b.wall(v(-14.0, 14.0), v(14.0, 14.0), 0.0, STOREY, &[(14.0, door(zones::START_ROOM, zones::YARD, DOOR_PRICE_START_YARD))]);
 
     // West Hall: solid to the Yard below, open to the Balcony above at the top of the ramp.
     b.wall(v(-14.0, -14.0), v(-14.0, 14.0), 0.0, STOREY, &[]);
     b.wall(v(-14.0, -14.0), v(-14.0, 14.0), STOREY, STOREY, &[(12.0, Gap::Open { width: 4.0, height: 3.0 })]);
-    b.wall(v(-26.0, -14.0), v(-14.0, -14.0), 0.0, tall, &[(6.0, door(WestHall, DiningRoom, DOOR_PRICE_WEST_DINING))]);
+    b.wall(v(-26.0, -14.0), v(-14.0, -14.0), 0.0, tall, &[(6.0, door(zones::WEST_HALL, zones::DINING_ROOM, DOOR_PRICE_WEST_DINING))]);
 
     // East Hall: solid to the Yard.
     b.wall(v(14.0, -14.0), v(14.0, 14.0), 0.0, STOREY, &[]);
-    b.wall(v(14.0, -14.0), v(26.0, -14.0), 0.0, STOREY, &[(6.0, door(EastHall, PowerRoom, DOOR_PRICE_EAST_POWER))]);
+    b.wall(v(14.0, -14.0), v(26.0, -14.0), 0.0, STOREY, &[(6.0, door(zones::EAST_HALL, zones::POWER_ROOM, DOOR_PRICE_EAST_POWER))]);
 
     // Dining Room and Power Room. The Yard–Power Room wall is solid.
-    b.wall(v(0.0, -26.0), v(0.0, -14.0), 0.0, STOREY, &[(6.0, door(DiningRoom, PowerRoom, DOOR_PRICE_DINING_POWER))]);
-    b.wall(v(-14.0, -14.0), v(0.0, -14.0), 0.0, STOREY, &[(7.0, door(Yard, DiningRoom, DOOR_PRICE_YARD_DINING))]);
+    b.wall(v(0.0, -26.0), v(0.0, -14.0), 0.0, STOREY, &[(6.0, door(zones::DINING_ROOM, zones::POWER_ROOM, DOOR_PRICE_DINING_POWER))]);
+    b.wall(v(-14.0, -14.0), v(0.0, -14.0), 0.0, STOREY, &[(7.0, door(zones::YARD, zones::DINING_ROOM, DOOR_PRICE_YARD_DINING))]);
     b.wall(v(0.0, -14.0), v(14.0, -14.0), 0.0, STOREY, &[]);
 
     // Balcony: a full wall at the south end (so no one walks onto the Dining wall) with its window,
@@ -561,7 +557,7 @@ fn build(b: &mut Builder) {
     b.wall(v(-10.0, -14.0), v(-10.0, 10.0), STOREY, RAIL_HEIGHT, &[(18.0, Gap::Open { width: DOOR_WIDTH, height: RAIL_HEIGHT })]);
     b.wall(v(-14.0, 10.0), v(-10.0, 10.0), STOREY, RAIL_HEIGHT, &[]);
     for z in [-11.0, -2.0, 7.0] {
-        b.block(Vec3::new(0.5, STOREY, 0.5), Vec3::new(-10.3, STOREY / 2.0, z), palette(Some(Yard)).trim);
+        b.block(Vec3::new(0.5, STOREY, 0.5), Vec3::new(-10.3, STOREY / 2.0, z), palette(MapId::Greybox, Some(zones::YARD)).trim);
     }
     // Outside the Balcony's window, a flat roof over the Dining Room's corner where Zombies
     // gather, as thick as the Balcony's floor and level with it, with a parapet round its open
@@ -569,14 +565,14 @@ fn build(b: &mut Builder) {
     let (roof_min, roof_max) = BALCONY_ROOF;
     let roof = roof_max - roof_min;
     let roof_mid = (roof_min + roof_max) / 2.0;
-    b.block_in(Vec3::new(roof.x, 0.2, roof.y), Vec3::new(roof_mid.x, STOREY - 0.1, roof_mid.y), palette(None).floor, Some(Material::DamagedConcreteFloor03));
+    b.block_in(Vec3::new(roof.x, 0.2, roof.y), Vec3::new(roof_mid.x, STOREY - 0.1, roof_mid.y), palette(MapId::Greybox, None).floor, Some(Material::DamagedConcreteFloor03));
     let parapet = Some(Material::ConcreteSlabWall02);
     let thick = PARAPET_THICKNESS;
     let rise = Vec3::Y * (STOREY + RAIL_HEIGHT / 2.0);
     for x in [roof_min.x + thick / 2.0, roof_max.x - thick / 2.0] {
-        b.block_in(Vec3::new(thick, RAIL_HEIGHT, roof.y), Vec3::new(x, 0.0, roof_mid.y) + rise, palette(None).trim, parapet);
+        b.block_in(Vec3::new(thick, RAIL_HEIGHT, roof.y), Vec3::new(x, 0.0, roof_mid.y) + rise, palette(MapId::Greybox, None).trim, parapet);
     }
-    b.block_in(Vec3::new(roof.x, RAIL_HEIGHT, thick), Vec3::new(roof_mid.x, 0.0, roof_min.y + thick / 2.0) + rise, palette(None).trim, parapet);
+    b.block_in(Vec3::new(roof.x, RAIL_HEIGHT, thick), Vec3::new(roof_mid.x, 0.0, roof_min.y + thick / 2.0) + rise, palette(MapId::Greybox, None).trim, parapet);
 
     // The Pack-a-Punch Gazebo, behind a Door that stays shut until both Teleporter Pads are Linked.
     let gazebo_height = DOOR_HEIGHT;
@@ -585,7 +581,7 @@ fn build(b: &mut Builder) {
     b.wall(v(2.0, -10.0), v(8.0, -10.0), 0.0, gazebo_height, &[]);
     b.wall(v(2.0, -10.0), v(2.0, -4.0), 0.0, gazebo_height, &[]);
     b.wall(v(8.0, -10.0), v(8.0, -4.0), 0.0, gazebo_height, &[]);
-    b.wall(v(2.0, -4.0), v(8.0, -4.0), 0.0, gazebo_height, &[(3.0, Gap::LinkedDoor(Some((Yard, Yard))))]);
+    b.wall(v(2.0, -4.0), v(8.0, -4.0), 0.0, gazebo_height, &[(3.0, Gap::LinkedDoor(Some((zones::YARD, zones::YARD))))]);
     b.repaint = None;
     b.repaint_wall = None;
     b.block_in(Vec3::new(6.8, 0.2, 6.8), Vec3::new(5.0, gazebo_height + 0.1, -7.0), GAZEBO.trim, Some(Material::RockWall08));
@@ -737,7 +733,6 @@ const OPEN: Gate = Gate::Open;
 /// Every edge is a straight walk clear of walls and Props, and a two-way edge never climbs a
 /// Ledge: Raised Floors are reached by their steps and ramps.
 const EDGES: &[(&str, &str, Gate)] = {
-    use ZoneId::*;
     &[
         // Start Room
         ("start", "start_w", OPEN),
@@ -747,9 +742,9 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("start", "w1_in", OPEN),
         ("w0_out", "w0_in", Gate::Barrier(BarrierId(0))),
         ("w1_out", "w1_in", Gate::Barrier(BarrierId(1))),
-        ("start_w", "west_e", Gate::Door(StartRoom, WestHall)),
-        ("start_e", "east_w", Gate::Door(StartRoom, EastHall)),
-        ("start_s", "yard_n", Gate::Door(StartRoom, Yard)),
+        ("start_w", "west_e", Gate::Door(zones::START_ROOM, zones::WEST_HALL)),
+        ("start_e", "east_w", Gate::Door(zones::START_ROOM, zones::EAST_HALL)),
+        ("start_s", "yard_n", Gate::Door(zones::START_ROOM, zones::YARD)),
         // West Hall
         ("west_e", "west_ne", OPEN),
         ("west_e", "ramp_bottom", OPEN),
@@ -763,7 +758,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w2_out", "w2_in", Gate::Barrier(BarrierId(2))),
         ("w3_out", "w3_in", Gate::Barrier(BarrierId(3))),
         ("w4_out", "w4_in", Gate::Barrier(BarrierId(4))),
-        ("west_dd", "dining_wn", Gate::Door(WestHall, DiningRoom)),
+        ("west_dd", "dining_wn", Gate::Door(zones::WEST_HALL, zones::DINING_ROOM)),
         // Up the ramp, along the Balcony and down the drop
         ("ramp_bottom", "ramp_mid", OPEN),
         ("ramp_mid", "ramp_top", OPEN),
@@ -786,14 +781,14 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("yard_c", "yard_n", OPEN),
         ("yard_c", "yard_e", OPEN),
         ("yard_w", "yard_sd", OPEN),
-        ("yard_sd", "dining_yn", Gate::Door(Yard, DiningRoom)),
+        ("yard_sd", "dining_yn", Gate::Door(zones::YARD, zones::DINING_ROOM)),
         ("yard_c", "yard_sw", OPEN),
         ("yard_sw", "yard_sd", OPEN),
         ("yard_sw", "yard_s", OPEN),
         ("yard_s", "yard_se", OPEN),
         ("yard_se", "yard_e", OPEN),
         // Into the Gazebo, once the Power has opened its Door.
-        ("gazebo_door", "gazebo", Gate::Door(Yard, Yard)),
+        ("gazebo_door", "gazebo", Gate::Door(zones::YARD, zones::YARD)),
         ("gazebo_door", "yard_c", OPEN),
         ("gazebo_door", "yard_e", OPEN),
         // East Hall
@@ -807,7 +802,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w5_out", "w5_in", Gate::Barrier(BarrierId(5))),
         ("w6_out", "w6_in", Gate::Barrier(BarrierId(6))),
         ("w7_out", "w7_in", Gate::Barrier(BarrierId(7))),
-        ("east_pd", "power_n", Gate::Door(EastHall, PowerRoom)),
+        ("east_pd", "power_n", Gate::Door(zones::EAST_HALL, zones::POWER_ROOM)),
         ("east_ne", "east_steps", OPEN),
         ("east_mid", "east_steps", OPEN),
         ("east_steps", "east_dais", OPEN),
@@ -827,9 +822,9 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w8_out", "w8_in", Gate::Barrier(BarrierId(8))),
         ("w9_out", "w9_in", Gate::Barrier(BarrierId(9))),
         ("w10_out", "w10_in", Gate::Barrier(BarrierId(10))),
-        ("dining_pe", "power_w", Gate::Door(DiningRoom, PowerRoom)),
+        ("dining_pe", "power_w", Gate::Door(zones::DINING_ROOM, zones::POWER_ROOM)),
         ("dining_c", "dining_ps", OPEN),
-        ("dining_ps", "pass_n", Gate::Door(DiningRoom, Passage)),
+        ("dining_ps", "pass_n", Gate::Door(zones::DINING_ROOM, zones::PASSAGE)),
         // Power Room
         ("power_c", "power_w", OPEN),
         ("power_c", "power_n", OPEN),
@@ -838,7 +833,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w11_out", "w11_in", Gate::Barrier(BarrierId(11))),
         ("w12_out", "w12_in", Gate::Barrier(BarrierId(12))),
         ("power_c", "power_s", OPEN),
-        ("power_s", "tun_n", Gate::Door(PowerRoom, Tunnel)),
+        ("power_s", "tun_n", Gate::Door(zones::POWER_ROOM, zones::TUNNEL)),
         ("power_c", "power_e", OPEN),
         ("power_n", "power_e", OPEN),
         ("power_e", "power_dais", OPEN),
@@ -863,7 +858,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w13_out", "w13_in", Gate::Barrier(BarrierId(13))),
         ("w14_out", "w14_in", Gate::Barrier(BarrierId(14))),
         ("w15_out", "w15_in", Gate::Barrier(BarrierId(15))),
-        ("work_e", "store_w", Gate::Door(Workshop, Storeroom)),
+        ("work_e", "store_w", Gate::Door(zones::WORKSHOP, zones::STOREROOM)),
         ("work_w", "dock_foot", OPEN),
         ("dock_foot", "dock_w", OPEN),
         ("dock_w", "dock_e", OPEN),
@@ -874,7 +869,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("store_c", "store_e", OPEN),
         ("store_c", "w16_in", OPEN),
         ("w16_out", "w16_in", Gate::Barrier(BarrierId(16))),
-        ("store_e", "gen_w", Gate::Door(Storeroom, GeneratorRoom)),
+        ("store_e", "gen_w", Gate::Door(zones::STOREROOM, zones::GENERATOR_ROOM)),
         // Generator Room
         // Round the generator.
         ("gen_n", "gen_cn", OPEN),
@@ -922,26 +917,24 @@ mod tests {
     /// at knee height, meets a wall or the parapet before the roof's edge.
     #[test]
     fn the_roof_outside_the_balcony_window_is_walled_in() {
-        assert_eq!(WINDOWS[BALCONY_WINDOW.0 as usize].0, ZoneId::Balcony);
+        assert_eq!(WINDOWS[BALCONY_WINDOW.0 as usize].0, zones::BALCONY);
         let open = crate::maps::map::tests::ways_off_outside(MapId::Greybox, BALCONY_WINDOW);
         assert!(open.is_empty(), "ways off the roof at these headings (degrees): {open:?}");
     }
 
     #[test]
     fn special_spawn_points_stand_one_or_two_in_each_busy_zone() {
-        use ZoneId::*;
-        for zone in [StartRoom, WestHall, EastHall, DiningRoom, PowerRoom, Yard, Workshop, GeneratorRoom] {
+        for zone in [zones::START_ROOM, zones::WEST_HALL, zones::EAST_HALL, zones::DINING_ROOM, zones::POWER_ROOM, zones::YARD, zones::WORKSHOP, zones::GENERATOR_ROOM] {
             let count = SPECIAL_SPAWNS.iter().filter(|(z, _)| *z == zone).count();
-            assert!((1..=2).contains(&count), "{} has {count} Special Spawn Points", zone.name());
+            assert!((1..=2).contains(&count), "{} has {count} Special Spawn Points", crate::maps::map::MapId::Greybox.layout().zone_name(zone));
         }
-        assert!(!SPECIAL_SPAWNS.iter().any(|(z, _)| *z == Balcony));
+        assert!(!SPECIAL_SPAWNS.iter().any(|(z, _)| *z == zones::BALCONY));
     }
 
     #[test]
     fn vents_open_in_four_indoor_zones() {
-        use ZoneId::*;
         let zones: Vec<_> = VENTS.iter().map(|(zone, _)| *zone).collect();
-        assert_eq!(zones, [WestHall, EastHall, DiningRoom, PowerRoom]);
+        assert_eq!(zones, [zones::WEST_HALL, zones::EAST_HALL, zones::DINING_ROOM, zones::POWER_ROOM]);
     }
 
     #[test]

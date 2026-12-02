@@ -1,6 +1,7 @@
 //! How the Map's data becomes the world: solid walls each face painted for the Zone it looks
 //! into, floors, and the boxes everything else is drawn with.
 
+use crate::maps::map::zones;
 use std::collections::HashMap;
 
 use avian3d::prelude::*;
@@ -96,8 +97,8 @@ pub(super) enum Gap {
 /// Whether `zone`'s volume reaches down to the bottom of `hole`, a well in its floor. Every Zone's
 /// does, but the Sanatorium's two stacked over a ground Zone, whose wells stand in bays outside
 /// every Zone's box.
-fn reaches_down(zone: ZoneId, hole: &Sunken) -> bool {
-    zone.volume().0.y < zone.floor() - hole.depth + 0.5
+fn reaches_down(map: MapId, zone: ZoneId, hole: &Sunken) -> bool {
+    map.layout().volume(zone).0.y < map.layout().floor(zone) - hole.depth + 0.5
 }
 
 /// An Open railing's rails (how thick and tall), kick plate (how thick and tall), posts (how thick, and how far apart).
@@ -284,26 +285,26 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
 
     /// A solid slab of the ground outside the walls, in the Map's outside floor.
     pub fn ground(&mut self, size: Vec3, at: Vec3) -> Entity {
-        self.block_in(size, at, palette(None).floor, self.outside_floor)
+        self.block_in(size, at, palette(self.map, None).floor, self.outside_floor)
     }
 
     /// A solid mass of the outside's walls (a pocket's parapet, a ledge's rock), in the Map's outside wall.
     pub fn outer(&mut self, size: Vec3, at: Vec3) -> Entity {
-        self.block_in(size, at, palette(None).wall, self.outside_wall)
+        self.block_in(size, at, palette(self.map, None).wall, self.outside_wall)
     }
 
     /// A Zone's floor at its height, round any sunken floors in it, and deep enough that their
     /// edges are solid all the way down.
     pub fn floor(&mut self, zone: ZoneId, holes: &[Sunken]) {
-        let height = zone.floor();
+        let height = self.map.layout().floor(zone);
         // A well the Zone's volume reaches down into has a floor solid all the way down its sides;
         // one cut in the floor of a Zone stacked over another (the Sanatorium's stairs) doesn't.
-        let deepest = holes.iter().filter(|hole| reaches_down(zone, hole)).map(|hole| hole.depth).fold(0.0, f32::max);
+        let deepest = holes.iter().filter(|hole| reaches_down(self.map, zone, hole)).map(|hole| hole.depth).fold(0.0, f32::max);
         let thick = 0.2 + deepest;
-        let colour = palette(Some(zone)).floor;
-        let set = materials(Some(zone));
+        let colour = palette(self.map, Some(zone)).floor;
+        let set = materials(self.map, Some(zone));
         let material = set.map(|set| set.floor);
-        let rects = floor_rects(zone, holes);
+        let rects = floor_rects(self.map, zone, holes);
         for &(min, max) in &rects {
             let size = Vec3::new(max.x - min.x, thick, max.y - min.y);
             let centre = Vec3::new((min.x + max.x) / 2.0, height - thick / 2.0, (min.y + max.y) / 2.0);
@@ -327,43 +328,43 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     /// volume, so neighbours' slabs meet over the middle of the wall between them, never overlap.
     pub fn ceiling(&mut self, zone: ZoneId, holes: &[Sunken]) {
         const THICKNESS: f32 = 0.2;
-        let (lo, hi) = zone.volume();
+        let (lo, hi) = self.map.layout().volume(zone);
         // The Refinery's sheds' roofs sit at their walls' height, under the Pipe Bridge's deck.
-        let top = if zone.map() == MapId::Refinery && zone.floor() == 0.0 { super::refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
-        let material = materials(Some(zone)).map(|set| set.wall);
+        let top = if self.map == MapId::Refinery && self.map.layout().floor(zone) == 0.0 { super::refinery::FIRE_WALL } else { (hi.y / STOREY).ceil() * STOREY };
+        let material = materials(self.map, Some(zone)).map(|set| set.wall);
         // Open over water and stairwells a storey deep or more, which the roof leaves to the sky.
-        let cut: Vec<_> = holes.iter().filter(|hole| hole.zone == zone && hole.depth >= 1.5 && reaches_down(zone, hole)).map(|hole| (hole.min, hole.max)).collect();
+        let cut: Vec<_> = holes.iter().filter(|hole| hole.zone == zone && hole.depth >= 1.5 && reaches_down(self.map, zone, hole)).map(|hole| (hole.min, hole.max)).collect();
         for (min, max) in rects_around((Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z)), &cut) {
             let size = Vec3::new(max.x - min.x, THICKNESS, max.y - min.y);
             let centre = Vec3::new((min.x + max.x) / 2.0, top + THICKNESS / 2.0, (min.y + max.y) / 2.0);
-            self.shape_in(size, centre, Quat::IDENTITY, palette(Some(zone)).wall, material);
+            self.shape_in(size, centre, Quat::IDENTITY, palette(self.map, Some(zone)).wall, material);
         }
     }
 
     /// A Raised Floor, with a lip of its Zone's trim round its top.
     pub fn raised_floor(&mut self, raised: &RaisedFloor) {
-        let (min, max, height, floor) = (raised.min, raised.max, raised.height, raised.zone.floor());
+        let (min, max, height, floor) = (raised.min, raised.max, raised.height, self.map.layout().floor(raised.zone));
         let size = Vec3::new(max.x - min.x, height - floor, max.y - min.y);
         let middle = (min + max) / 2.0;
         // The Archive's Causeway is a stone path over its Cellar's brick bed.
-        let material = materials(Some(raised.zone)).map(|set| if raised.zone == ZoneId::FloodedCellar { Material::MonasteryStoneFloor } else { set.floor });
+        let material = materials(self.map, Some(raised.zone)).map(|set| if self.map == MapId::Archive && raised.zone == zones::archive::FLOODED_CELLAR { Material::MonasteryStoneFloor } else { set.floor });
         self.block_in(size, Vec3::new(middle.x, (floor + height) / 2.0, middle.y), raised.colour, material);
-        self.edging(min, max, height, palette(Some(raised.zone)).trim);
+        self.edging(min, max, height, palette(self.map, Some(raised.zone)).trim);
     }
 
     /// An Infill: solid from its Zone's floor to the top of its walls, in the Zone's wall colour
     /// (or wall material), with the Zone's skirting round its foot and its cornice round its top,
     /// as the walls have. The trim runs on into the walls it stands against, out of sight.
     pub fn infill(&mut self, infill: &Infill) {
-        let (floor, top) = infill.span();
+        let (floor, top) = infill.span(self.map);
         let (min, max) = (infill.min, infill.max);
         // One standing in a recessed bed (the Archive's lift pits in the Flooded Cellar's pool) reaches down to it.
         let sunk = self.map.layout().sunken.iter().find(|sunken| sunken.zone == infill.zone && min.cmpge(sunken.min).all() && max.cmple(sunken.max).all()).map_or(0.0, |sunken| sunken.depth);
         let bottom = floor - sunk;
         let middle = (min + max) / 2.0;
         let size = Vec3::new(max.x - min.x, top - bottom, max.y - min.y);
-        let colours = palette(Some(infill.zone));
-        let material = materials(Some(infill.zone)).map(|set| set.wall);
+        let colours = palette(self.map, Some(infill.zone));
+        let material = materials(self.map, Some(infill.zone)).map(|set| set.wall);
         self.block_in(size, Vec3::new(middle.x, (bottom + top) / 2.0, middle.y), colours.wall, material);
         for (tall, out, up) in [(SKIRTING.x, SKIRTING.y, bottom), (CORNICE.x, CORNICE.y, top - CORNICE.x)] {
             let band = Vec3::new(size.x + 2.0 * out, tall, size.z + 2.0 * out);
@@ -376,17 +377,17 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     pub fn sunken(&mut self, sunken: &Sunken) {
         let (min, max, depth) = (sunken.min, sunken.max, sunken.depth);
         // Its Zone's floor is the top: the ground, or a storey up where a Zone owns its stairs' foot.
-        let top = sunken.zone.floor();
-        let colours = palette(Some(sunken.zone));
+        let top = self.map.layout().floor(sunken.zone);
+        let colours = palette(self.map, Some(sunken.zone));
         let middle = (min + max) / 2.0;
         let size = Vec3::new(max.x - min.x, 0.2, max.y - min.y);
-        let material = materials(Some(sunken.zone)).map(|set| set.floor);
+        let material = materials(self.map, Some(sunken.zone)).map(|set| set.floor);
         self.block_in(size, Vec3::new(middle.x, top - depth - 0.1, middle.y), darker(colours.floor), material);
         // Thin facings on its sides, just inside the hole. A side on its Zone's own edge has a
         // wall (and a Door, for a flight's foot) standing there, so it gets none: a facing in a
         // doorway would stay drawn, with nothing solid, once the Door had opened.
         let facing = 0.02;
-        let (zone_min, zone_max) = sunken.zone.volume();
+        let (zone_min, zone_max) = self.map.layout().volume(sunken.zone);
         let on_edge = |side: f32, edge: f32| (side - edge).abs() < 0.05;
         for (centre, size, skip) in [
             (Vec2::new(middle.x, min.y + facing / 2.0), Vec2::new(max.x - min.x, facing), on_edge(min.y, zone_min.z)),
@@ -565,12 +566,12 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let centre = slope.foot + along * slope.run / 2.0 + Vec3::Y * slope.rise / 2.0 - normal * SLAB / 2.0;
         self.bare(Collider::cuboid(size.x, size.y, size.z), centre, rotation);
         // Treads and ramps wear their Zone's floor, with a nosing of its trim on each tread.
-        let material = materials(Some(slope.zone)).map(|set| set.floor);
+        let material = materials(self.map, Some(slope.zone)).map(|set| set.floor);
         if !slope.steps {
             self.shape_in(size, centre, rotation, slope.colour, material);
             return;
         }
-        let trim = palette(Some(slope.zone)).trim;
+        let trim = palette(self.map, Some(slope.zone)).trim;
         let count = (slope.rise / STEP_RISE).round().max(1.0) as usize;
         let tread = slope.run / count as f32;
         for i in 1..=count {
@@ -614,7 +615,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         self.drawn.clear();
         // What a unit model covers: all of the Prop, but a Counter's top slab, which stays code-built.
         let covered = if kind == PropKind::Counter { Vec3::new(size.x, size.y - COUNTER_SLAB, size.z) } else { size };
-        let variant = prop_variant(zone, kind, nth, covered);
+        let variant = prop_variant(self.map, zone, kind, nth, covered);
         let mat = variant.map(|variant| variant.material);
         let mut kept = None;
         let flat = Quat::IDENTITY;
@@ -659,14 +660,14 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             PropKind::Altar => {
                 piece(self, size, 0.0, Vec2::ZERO, ALTAR_STONE, mat);
                 // A cloth over its top, hanging down the long sides.
-                let cloth = palette(Some(zone)).trim;
+                let cloth = palette(self.map, Some(zone)).trim;
                 let fabric = Some(Material::FabricPattern07);
                 piece(self, Vec3::new(size.x + 0.04, 0.03, size.z * 0.7), size.y, Vec2::ZERO, cloth, fabric);
                 piece(self, Vec3::new(size.x + 0.04, size.y * 0.5, size.z * 0.3), size.y * 0.5, Vec2::ZERO, cloth, fabric);
             }
             PropKind::Pillar => {
                 piece(self, size, 0.0, Vec2::ZERO, PILLAR_STONE, mat);
-                let trim = palette(Some(zone)).trim;
+                let trim = palette(self.map, Some(zone)).trim;
                 for up in [0.0, size.y - 0.3] {
                     piece(self, Vec3::new(size.x + 0.16, 0.3, size.z + 0.16), up, Vec2::ZERO, trim, None);
                 }
@@ -734,13 +735,13 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             }
             PropKind::Machine => {
                 piece(self, size, 0.0, Vec2::ZERO, MACHINE_STEEL, mat);
-                band(self, size.y * 0.7, 0.14, palette(Some(zone)).trim);
+                band(self, size.y * 0.7, 0.14, palette(self.map, Some(zone)).trim);
                 piece(self, Vec3::new(size.x * 0.6, 0.12, size.z * 0.6), size.y, Vec2::ZERO, MACHINE_PANEL, mat);
             }
             PropKind::Tree => {
                 piece(self, size, 0.0, Vec2::ZERO, BARK, mat);
                 // The Sanatorium's trees are dead: bare branches, no crown.
-                if zone.map() == MapId::Sanatorium {
+                if self.map == MapId::Sanatorium {
                     for (k, up) in [0.6_f32, 0.75, 0.9].into_iter().enumerate() {
                         let tilt = Quat::from_rotation_y(k as f32 * 2.1 + nth as f32 * 0.5) * Quat::from_rotation_z(0.9);
                         let len = 1.9 - k as f32 * 0.35;
@@ -821,13 +822,13 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             PropKind::Pipe => {
                 // Pipes on their saddles: a box of steel with a trim band, until its model has loaded.
                 piece(self, size, 0.0, Vec2::ZERO, MACHINE_STEEL, mat);
-                band(self, size.y * 0.5, 0.1, palette(Some(zone)).trim);
+                band(self, size.y * 0.5, 0.1, palette(self.map, Some(zone)).trim);
             }
             PropKind::Vehicle => {
                 // A tanker: the box, a dark chassis and a trim band, until its model has loaded.
                 piece(self, size, 0.0, Vec2::ZERO, MACHINE_STEEL, mat);
                 band(self, size.y * 0.3, 0.2, darker(MACHINE_STEEL));
-                band(self, size.y * 0.7, 0.12, palette(Some(zone)).trim);
+                band(self, size.y * 0.7, 0.12, palette(self.map, Some(zone)).trim);
             }
             PropKind::Case => {
                 // A table with a glass top box.
@@ -848,7 +849,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             pieces.retain(|piece| Some(*piece) != kept);
             self.commands.entity(solid).insert(FittedModel { path, unit, at, size: covered, turn, pieces });
         }
-        for thing in garnish(prop) {
+        for thing in garnish(self.map, prop) {
             match thing {
                 Garnished::Model { path, at, yaw } => {
                     self.commands.spawn((InRun, Garnish { path }, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()));
@@ -933,7 +934,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     fn door_slab(&mut self, size: Vec3, at: Vec3, power: bool, zone: Option<ZoneId>, gate: bool) -> Entity {
         let shape = Cuboid::from_size(size);
         let along_x = size.x > size.z;
-        if door_look::look(zone.map(ZoneId::map), gate, power) == door_look::DoorLook::Grille {
+        if door_look::look(zone.map(|_| self.map), gate, power) == door_look::DoorLook::Grille {
             return self.grille_door(size, at);
         }
         let (material, cover) = if power {
@@ -956,7 +957,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             .id();
         // The Door's own frame: x along the wall, z through it.
         let local = if along_x { size } else { Vec3::new(size.z, size.y, size.x) };
-        let trim = palette(zone).trim;
+        let trim = palette(self.map, zone).trim;
         let (pieces, frame) = if power {
             (door_look::shutter(local), Some(Color::srgb(0.2, 0.21, 0.23)))
         } else {
@@ -1048,12 +1049,12 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         // The Archive's frames are iron (`rusty_metal_02`, painted dark); its Flooded Cellar's windows are the culvert grates, with iron bars
         // behind their boards too (#541).
         let archive = self.map == MapId::Archive;
-        let (cover, trim) = if archive { (Material::RustyMetal02, WINDOW_IRON) } else { (Material::WeatheredPlanks, palette(zone).trim) };
+        let (cover, trim) = if archive { (Material::RustyMetal02, WINDOW_IRON) } else { (Material::WeatheredPlanks, palette(self.map, zone).trim) };
         for piece in door_look::window_frame(WINDOW_WIDTH, opening, WALL_THICKNESS) {
             let id = self.veneer(&piece, centre, along_x, cover, Some(trim), true);
             self.commands.entity(id).insert(InRun);
         }
-        if archive && zone == Some(ZoneId::FloodedCellar) {
+        if archive && zone == Some(zones::archive::FLOODED_CELLAR) {
             for piece in door_look::grate_bars(WINDOW_WIDTH, opening) {
                 let id = self.veneer(&piece, centre, along_x, cover, Some(trim), true);
                 self.commands.entity(id).insert(InRun);
@@ -1181,7 +1182,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         self.bare(Collider::cuboid(size.x, size.y, size.z), Vec3::new(mid.x, y0 + height / 2.0, mid.y), Quat::IDENTITY);
         // The railing's steel is the trim of the Zone it stands in.
         let zone = wall_faces(self.map, a, b, 0.0, length, y0, y0 + height).into_iter().find_map(|face| face.zone);
-        let colour = self.repaint.unwrap_or_else(|| palette(zone)).trim;
+        let colour = self.repaint.unwrap_or_else(|| palette(self.map, zone)).trim;
         let along = |thin: f32, tall: f32| if along_x { Vec3::new(length, tall, thin) } else { Vec3::new(thin, tall, length) };
         // A top rail, a mid rail and a 0.15 m kick plate.
         for (thin, tall, up) in [(OPEN_RAIL.x, OPEN_RAIL.x, height - OPEN_RAIL.x / 2.0), (OPEN_RAIL.x, OPEN_RAIL.x, height * 0.5), (OPEN_KICK.x, OPEN_KICK.y, OPEN_KICK.y / 2.0)] {
@@ -1239,13 +1240,13 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     /// paint: skirting where it stands on a floor at `foot`, and a band along the top of each
     /// storey.
     fn skin(&mut self, face: &Face, along_x: bool, line: f32, foot: Option<f32>) {
-        let colours = self.repaint.unwrap_or_else(|| palette(face.zone));
+        let colours = self.repaint.unwrap_or_else(|| palette(self.map, face.zone));
         let wall = if self.repaint.is_some() {
             self.repaint_wall
         } else if face.zone.is_none() {
             self.outside_wall
         } else {
-            materials(face.zone).map(|set| set.wall)
+            materials(self.map, face.zone).map(|set| set.wall)
         };
         let out = if along_x { face.normal.y } else { face.normal.x };
         let (from, to) = face.along;
@@ -1269,7 +1270,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         if storey_top && top - bottom >= 0.6 {
             slab(self, half, CORNICE.y, top - CORNICE.x, top, colours.trim, None);
             // Damp streaking down from under the cornice.
-            let family = if self.repaint.is_some() { None } else { materials(face.zone).and_then(|set| set.decals) };
+            let family = if self.repaint.is_some() { None } else { materials(self.map, face.zone).and_then(|set| set.decals) };
             if family == Some(DecalFamily::Leaks) {
                 let normal = if along_x { Vec3::Z * out } else { Vec3::X * out };
                 let surface = line + out * half;
@@ -1280,7 +1281,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             }
         }
         // Soot streaked up from the foot of the wall where a fire is near, whatever the wall's height.
-        if self.repaint.is_none() && materials(face.zone).and_then(|set| set.decals) == Some(DecalFamily::Soot) {
+        if self.repaint.is_none() && materials(self.map, face.zone).and_then(|set| set.decals) == Some(DecalFamily::Soot) {
             let normal = if along_x { Vec3::Z * out } else { Vec3::X * out };
             let base = if foot == Some(bottom) { bottom + SKIRTING.x } else { bottom };
             for streak in soot(from, to, base, top, line + out * half, along_x, soot_sources(self.map)) {
@@ -1309,10 +1310,11 @@ fn darker(colour: Color) -> Color {
 }
 
 /// The rectangles a Zone's floor is laid in: the Zone's box less the sunken floors in it.
-pub(super) fn floor_rects(zone: ZoneId, holes: &[Sunken]) -> Vec<(Vec2, Vec2)> {
-    let (lo, hi) = zone.volume();
+pub(super) fn floor_rects(map: MapId, zone: ZoneId, holes: &[Sunken]) -> Vec<(Vec2, Vec2)> {
+    let layout = map.layout();
+    let (lo, hi) = layout.volume(zone);
     // A catwalk's notches are nothing built (the Tank Walk's gaps); a ground Zone's floor runs on under its stair bays.
-    let notches = if zone.floor() >= STOREY { zone.notches() } else { &[] };
+    let notches = if layout.floor(zone) >= STOREY { layout.zone(zone).notches } else { &[] };
     let cut: Vec<_> = holes.iter().map(|hole| (hole.min, hole.max)).chain(notches.iter().copied()).collect();
     rects_around((Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z)), &cut)
 }
@@ -1361,8 +1363,8 @@ pub(super) fn wall_faces(map: MapId, a: Vec2, b: Vec2, s: f32, e: f32, y0: f32, 
 
     // Cut along the wall wherever a Zone starts or ends.
     let mut cuts = vec![lo, hi];
-    for zone in ZoneId::ALL.into_iter().filter(|zone| zone.map() == map) {
-        let (zlo, zhi) = zone.volume();
+    for zone in map.layout().zone_ids() {
+        let (zlo, zhi) = map.layout().volume(zone);
         for cut in if along_x { [zlo.x, zhi.x] } else { [zlo.z, zhi.z] } {
             if cut > lo + 0.01 && cut < hi - 0.01 {
                 cuts.push(cut);
@@ -1408,7 +1410,6 @@ pub(super) fn wall_faces(map: MapId, a: Vec2, b: Vec2, s: f32, e: f32, y0: f32, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ZoneId::*;
 
     /// What a wall piece's faces wear: the way each looks (x, z), its span along the wall and up
     /// it in decimetres, and its Zone, sorted.
@@ -1428,7 +1429,7 @@ mod tests {
         let faces = worn(Vec2::new(-14.0, 14.0), Vec2::new(14.0, 14.0), 0.0, 28.0, 0.0, 4.0);
         assert_eq!(
             faces,
-            [((0, -10), (-140, 140), (0, 40), Some(Yard)), ((0, 10), (-140, 140), (0, 40), Some(StartRoom))]
+            [((0, -10), (-140, 140), (0, 40), Some(zones::greybox::YARD)), ((0, 10), (-140, 140), (0, 40), Some(zones::greybox::START_ROOM))]
         );
     }
 
@@ -1440,9 +1441,9 @@ mod tests {
         assert_eq!(
             faces,
             [
-                ((0, -10), (-105, -40), (0, 40), Some(Workshop)),
-                ((0, -10), (-40, 40), (0, 40), Some(Storeroom)),
-                ((0, -10), (40, 125), (0, 40), Some(GeneratorRoom)),
+                ((0, -10), (-105, -40), (0, 40), Some(zones::greybox::WORKSHOP)),
+                ((0, -10), (-40, 40), (0, 40), Some(zones::greybox::STOREROOM)),
+                ((0, -10), (40, 125), (0, 40), Some(zones::greybox::GENERATOR_ROOM)),
                 ((0, 10), (-105, 125), (0, 40), None),
             ]
         );
@@ -1456,9 +1457,9 @@ mod tests {
         assert_eq!(
             faces,
             [
-                ((-10, 0), (140, 260), (0, 40), Some(WestHall)),
-                ((-10, 0), (140, 260), (40, 80), Some(WestHall)),
-                ((10, 0), (140, 260), (0, 40), Some(StartRoom)),
+                ((-10, 0), (140, 260), (0, 40), Some(zones::greybox::WEST_HALL)),
+                ((-10, 0), (140, 260), (40, 80), Some(zones::greybox::WEST_HALL)),
+                ((10, 0), (140, 260), (0, 40), Some(zones::greybox::START_ROOM)),
                 ((10, 0), (140, 260), (40, 80), None),
             ]
         );

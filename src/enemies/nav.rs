@@ -1,5 +1,7 @@
 //! Zombie navigation: a hand-authored graph of path nodes, planned over with A* (ADR 0001).
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use pathfinding::prelude::astar;
@@ -138,7 +140,8 @@ pub fn floor_ledge(spatial: &SpatialQuery, from: Vec3, to: Vec3, filter: &Spatia
 /// The Zone a point is in on `map`, or `None` outside the building. Only `map`'s own Zones are
 /// looked at, so two Maps' Zones may overlap in space.
 pub fn zone_at(map: MapId, point: Vec3) -> Option<ZoneId> {
-    ZoneId::ALL.into_iter().filter(|zone| zone.map() == map).find(|zone| zone.has(point))
+    let layout = map.layout();
+    layout.zone_ids().find(|&zone| layout.has(zone, point))
 }
 
 
@@ -464,9 +467,8 @@ fn draw_graph(
 mod tests {
     use super::*;
     use crate::layers::GameLayer;
-    use crate::maps::map::{WINDOWS, window_spawn};
+    use crate::maps::map::window_spawn;
     use crate::enemies::zombie::headless::Sim;
-    use ZoneId::*;
 
     /// Whether the floor along a straight walk from `from` to `to` (feet) never rises more than a
     /// step at a time (see `floor_ledge`).
@@ -481,7 +483,7 @@ mod tests {
 
     /// Every Door on `map` bought: every pair of its Zones, a Zone with itself for a Door inside one.
     fn all_doors(map: MapId) -> Vec<(ZoneId, ZoneId)> {
-        let zones = map.layout().zones;
+        let zones = map.layout().ids();
         zones.iter().flat_map(|&a| zones.iter().map(move |&b| (a, b))).collect()
     }
 
@@ -595,12 +597,12 @@ mod tests {
 
     #[test]
     fn a_door_edge_is_passable_only_once_that_door_is_bought() {
-        let gate = Gate::Door(StartRoom, WestHall);
+        let gate = Gate::Door(zones::greybox::START_ROOM, zones::greybox::WEST_HALL);
         let with = |doors: &[(ZoneId, ZoneId)]| passable(gate, NavState::new(doors, &windows_open));
         assert!(!with(&[]));
-        assert!(!with(&[(StartRoom, EastHall)]));
-        assert!(with(&[(StartRoom, WestHall)]));
-        assert!(with(&[(WestHall, StartRoom)]), "Doors join both ways");
+        assert!(!with(&[(zones::greybox::START_ROOM, zones::greybox::EAST_HALL)]));
+        assert!(with(&[(zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]));
+        assert!(with(&[(zones::greybox::WEST_HALL, zones::greybox::START_ROOM)]), "Doors join both ways");
     }
 
     #[test]
@@ -619,7 +621,7 @@ mod tests {
             assert!((40..=600).contains(&graph.nodes.len()), "the {} has {} nodes", map.name(), graph.nodes.len());
             for (i, n) in graph.nodes.iter().enumerate() {
                 assert_eq!(graph.node(n.name), Some(i), "{} is listed twice", n.name);
-                assert!(n.zone.is_none_or(|zone| zone.map() == map), "{} is in another Map's Zone", n.name);
+                assert!(n.zone.is_none_or(|zone| usize::from(zone.0) < map.layout().zones.len()), "{} is in another Map's Zone", n.name);
             }
         }
     }
@@ -629,15 +631,15 @@ mod tests {
         for map in MapId::ALL {
             let graph = NavGraph::new(map);
             for barrier in map.barriers() {
-                let (zone, ..) = WINDOWS[barrier.0 as usize];
+                let (zone, ..) = map.layout().windows[usize::from(barrier.0)];
                 let edges: Vec<_> = graph.edges.iter().filter(|e| e.gate == Gate::Barrier(barrier)).collect();
                 assert_eq!(edges.len(), 1, "window {}", barrier.0);
                 let (outside, inside) = (&graph.nodes[edges[0].from], &graph.nodes[edges[0].to]);
-                assert!(outside.at.distance(window_spawn(barrier)) < 0.01, "window {}", barrier.0);
+                assert!(outside.at.distance(window_spawn(map, barrier)) < 0.01, "window {}", barrier.0);
                 assert!(outside.zone.is_none() || (matches!(map, MapId::Polder | MapId::Archive | MapId::Refinery) && outside.zone == Some(zone)), "window {}", barrier.0);
                 assert_eq!(inside.zone, Some(zone), "window {}", barrier.0);
             }
-            assert!(graph.edges.iter().all(|edge| !matches!(edge.gate, Gate::Barrier(b) if WINDOWS[b.0 as usize].0.map() != map)));
+            assert!(graph.edges.iter().all(|edge| !matches!(edge.gate, Gate::Barrier(b) if usize::from(b.0) >= map.layout().windows.len())));
         }
     }
 
@@ -692,23 +694,23 @@ mod tests {
         let graph = NavGraph::new(MapId::Village);
         let named = |name: &str| graph.node(name).unwrap();
         // Every Door bought, but the Power's gates are not bought: they open with the Power.
-        let gates = [(BackLane, MillLane), (BackLane, ChurchLane)];
+        let gates = [(zones::village::BACK_LANE, zones::village::MILL_LANE), (zones::village::BACK_LANE, zones::village::CHURCH_LANE)];
         let gated = |&(a, b): &(ZoneId, ZoneId)| gates.contains(&(a, b)) || gates.contains(&(b, a));
         let bought: Vec<_> = all_doors(MapId::Village).into_iter().filter(|join| !gated(join)).collect();
         for lane in ["ml_c", "cl_c"] {
             // The long way round, down through a building, along the High Street and back up.
             let around = graph.plan(named("bl_c"), named(lane), NavState::new(&bought, &windows_open)).expect("the long way round");
-            assert!(around.iter().any(|&i| graph.nodes[i].zone == Some(Market)), "to {lane} without the Power: {around:?}");
+            assert!(around.iter().any(|&i| graph.nodes[i].zone == Some(zones::village::MARKET)), "to {lane} without the Power: {around:?}");
             let gated: Vec<_> = bought.iter().copied().chain(gates).collect();
             let through = graph.plan(named("bl_c"), named(lane), NavState::new(&gated, &windows_open)).unwrap();
-            assert!(through.iter().all(|&i| matches!(graph.nodes[i].zone, Some(BackLane | MillLane | ChurchLane))), "to {lane} with the Power: {through:?}");
+            assert!(through.iter().all(|&i| matches!(graph.nodes[i].zone, Some(zones::village::BACK_LANE | zones::village::MILL_LANE | zones::village::CHURCH_LANE))), "to {lane} with the Power: {through:?}");
         }
     }
 
     #[test]
     fn shut_doors_block_zombies() {
         assert_eq!(route("start", "west_ne", &[]), None);
-        assert!(route("start", "west_ne", &[(StartRoom, WestHall)]).is_some());
+        assert!(route("start", "west_ne", &[(zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]).is_some());
     }
 
     #[test]
@@ -734,18 +736,18 @@ mod tests {
     fn the_drop_is_one_way() {
         assert_eq!(route("yard_c", "bal_w", &[]), None);
         // With the Start Room's Doors bought, the way up is round through West Hall and the ramp.
-        let path = route("yard_c", "bal_w", &[(StartRoom, Yard), (StartRoom, WestHall)]).unwrap();
+        let path = route("yard_c", "bal_w", &[(zones::greybox::START_ROOM, zones::greybox::YARD), (zones::greybox::START_ROOM, zones::greybox::WEST_HALL)]).unwrap();
         assert!(path.contains(&"start") && path.contains(&"ramp_top"));
     }
 
     #[test]
     fn a_far_route_goes_round_the_ring() {
         // East Hall's Door from the Start Room is shut, so the way there is round by the Power Room.
-        let open = [(StartRoom, WestHall), (WestHall, DiningRoom), (DiningRoom, PowerRoom), (EastHall, PowerRoom)];
+        let open = [(zones::greybox::START_ROOM, zones::greybox::WEST_HALL), (zones::greybox::WEST_HALL, zones::greybox::DINING_ROOM), (zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM), (zones::greybox::EAST_HALL, zones::greybox::POWER_ROOM)];
         let path = route("start", "east_ne", &open).unwrap();
         let graph = greybox();
         let zones: Vec<_> = path.iter().filter_map(|name| graph.nodes[node(name)].zone).collect();
-        for on_the_way in [WestHall, DiningRoom, PowerRoom] {
+        for on_the_way in [zones::greybox::WEST_HALL, zones::greybox::DINING_ROOM, zones::greybox::POWER_ROOM] {
             assert!(zones.contains(&on_the_way), "{path:?}");
         }
         assert!(path.contains(&"east_pd"), "{path:?}");
@@ -775,7 +777,7 @@ mod tests {
         // With the nearest out of reach, the next nearest in the same Zone.
         let next = graph.nearest_where(at, |n| n.at != graph.nodes[start].at).unwrap();
         assert_ne!(next, start);
-        assert_eq!(graph.nodes[next].zone, Some(StartRoom));
+        assert_eq!(graph.nodes[next].zone, Some(zones::greybox::START_ROOM));
         assert_eq!(graph.nearest_where(at, |_| false), None);
     }
 

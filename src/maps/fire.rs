@@ -437,7 +437,8 @@ pub struct StepFuelLine {
 }
 
 /// Spawns the Map's Fuel Lines: each line's node, its Valves (their look is `fire_look`'s) and its Blazes' beds, lights and pipe.
-pub fn spawn_fire(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, layout: &Layout) {
+pub fn spawn_fire(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, map: MapId) {
+    let layout = map.layout();
     if layout.fuel_lines.is_empty() {
         return;
     }
@@ -447,7 +448,7 @@ pub fn spawn_fire(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials:
         if let Some(first) = line.blazes.first() {
             commands.spawn((InRun, Name::new(format!("Fuel Line {}", line.name)), LineNode { line: id }, Transform::from_translation(first.centre() + Vec3::Y * 0.5)));
         }
-        crate::maps::fire_look::spawn_line(commands, meshes, materials, &kit, id, line);
+        crate::maps::fire_look::spawn_line(commands, meshes, materials, &kit, map, id, line);
         for &(_, at, facing) in line.valves {
             let normal = Vec3::new(facing.x, 0.0, facing.y);
             let use_point = at + Vec3::Y * 1.1 + normal * 0.3;
@@ -953,7 +954,7 @@ mod tests {
     use crate::economy::points::Points;
     use crate::enemies::zombie::headless::Sim;
     use crate::maps::door::Door;
-    use crate::maps::zone::{ActiveZones, ZoneSet};
+    use crate::maps::zone::ActiveZones;
     use crate::players::player::{Player, Stance};
 
     fn refinery_sim() -> Sim {
@@ -972,7 +973,7 @@ mod tests {
                 .add_message::<RefusedByPlayer>()
                 .add_systems(Update, crate::economy::buy::resolve_use.in_set(HostSimulation));
         });
-        sim.world_mut().resource_mut::<ActiveZones>().0 = ZoneSet::from_iter(crate::maps::zone::ZoneId::ALL);
+        sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
         let world = sim.world_mut();
         let mut doors = world.query::<&mut Door>();
         for mut door in doors.iter_mut(world) {

@@ -8,6 +8,8 @@
 //! told and runs its seconds on only to show them. It runs on world time, so a solo Offer pauses it
 //! and an Intermission does not.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -911,20 +913,20 @@ mod tests {
             world.run_system_once(update_active_zones).unwrap();
             world.resource::<ActiveZones>().0
         };
-        let outside = active(&mut sim, ZoneId::WestCorridor);
-        assert!(!outside.contains(ZoneId::LongWard) && !outside.contains(ZoneId::DayRoom), "an empty Sealed Wing is silent");
-        assert!(outside.contains(ZoneId::GardenCourt) && outside.contains(ZoneId::EntranceHall), "the rest of the Map is live");
-        let refectory = active(&mut sim, ZoneId::Refectory);
-        assert!(!refectory.contains(ZoneId::DayRoom), "its other doorway is shut too");
-        assert!(refectory.contains(ZoneId::TreatmentRoom), "the East Wing, Open, is live from the Refectory");
-        let inside = active(&mut sim, ZoneId::DayRoom);
-        assert!(inside.contains(ZoneId::LongWard) && inside.contains(ZoneId::DayRoom), "live with a Player inside, by its archway");
-        assert!(!inside.contains(ZoneId::Refectory) && !inside.contains(ZoneId::WestCorridor), "its outside neighbours are not");
+        let outside = active(&mut sim, zones::sanatorium::WEST_CORRIDOR);
+        assert!(!outside.contains(zones::sanatorium::LONG_WARD) && !outside.contains(zones::sanatorium::DAY_ROOM), "an empty Sealed Wing is silent");
+        assert!(outside.contains(zones::sanatorium::GARDEN_COURT) && outside.contains(zones::sanatorium::ENTRANCE_HALL), "the rest of the Map is live");
+        let refectory = active(&mut sim, zones::sanatorium::REFECTORY);
+        assert!(!refectory.contains(zones::sanatorium::DAY_ROOM), "its other doorway is shut too");
+        assert!(refectory.contains(zones::sanatorium::TREATMENT_ROOM), "the East Wing, Open, is live from the Refectory");
+        let inside = active(&mut sim, zones::sanatorium::DAY_ROOM);
+        assert!(inside.contains(zones::sanatorium::LONG_WARD) && inside.contains(zones::sanatorium::DAY_ROOM), "live with a Player inside, by its archway");
+        assert!(!inside.contains(zones::sanatorium::REFECTORY) && !inside.contains(zones::sanatorium::WEST_CORRIDOR), "its outside neighbours are not");
         for id in 0..2u8 {
             show_piece(&mut sim, id, PiecePhase::Rest(0));
         }
-        let open = active(&mut sim, ZoneId::DayRoom);
-        assert!(open.contains(ZoneId::Refectory), "Open, the Wing is joined again");
+        let open = active(&mut sim, zones::sanatorium::DAY_ROOM);
+        assert!(open.contains(zones::sanatorium::REFECTORY), "Open, the Wing is joined again");
     }
 
     /// A Boss Round (Gauntlet) holds the clock at All Clear in a Run, and a cleared one frees it.
@@ -1134,7 +1136,7 @@ mod tests {
         // spawn points are the Wing's.
         let zones = {
             let world = sim.world_mut();
-            world.query::<&mut PlayerZone>().iter_mut(world).next().unwrap().0 = ZoneId::LongWard;
+            world.query::<&mut PlayerZone>().iter_mut(world).next().unwrap().0 = zones::sanatorium::LONG_WARD;
             world.run_system_once(update_active_zones).unwrap();
             world.resource::<ActiveZones>().0
         };
@@ -1147,7 +1149,7 @@ mod tests {
                 .map(|point| point.zone)
                 .collect()
         };
-        assert!(!live.is_empty() && live.iter().all(|zone| matches!(zone, ZoneId::LongWard | ZoneId::DayRoom)), "{live:?}");
+        assert!(!live.is_empty() && live.iter().all(|&zone| matches!(zone, zones::sanatorium::LONG_WARD | zones::sanatorium::DAY_ROOM)), "{live:?}");
     }
 
     /// A Zombie that can still reach a Player is never Stranded, however long a Wing is Sealed.
@@ -1172,7 +1174,7 @@ mod tests {
         for kind in [SpecialKind::Shrieker, SpecialKind::Sapper] {
             let mut sim = stranded_sim();
             seal_west_wing(&mut sim);
-            sim.world_mut().resource_mut::<ActiveZones>().0 = [ZoneId::Forecourt, ZoneId::GardenCourt, ZoneId::Refectory, ZoneId::SunRoof, ZoneId::WestCorridor].into_iter().collect();
+            sim.world_mut().resource_mut::<ActiveZones>().0 = [zones::sanatorium::FORECOURT, zones::sanatorium::GARDEN_COURT, zones::sanatorium::REFECTORY, zones::sanatorium::SUN_ROOF, zones::sanatorium::WEST_CORRIDOR].into_iter().collect();
             put_player(&mut sim, Vec3::new(-40.0, 0.0, 28.0));
             let start = Vec3::new(-34.0, 0.0, 11.0);
             let zombie = sim.spawn(start, None);

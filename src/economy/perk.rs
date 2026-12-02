@@ -1,6 +1,8 @@
 //! Perks: bought from their Perk Machines, drunk, then held until the Player's next Down. Each
 //! Perk is its own source of stat-modifier entries on the Player.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -823,7 +825,7 @@ mod tests {
         assert_eq!(section(Perk::SpeedCola), Some(SectionId::SpillwayGallery));
         assert_eq!(section(Perk::DoubleTap), Some(SectionId::IntakeTower));
         assert_eq!(section(Perk::QuickRevive), None);
-        assert_eq!(Perk::QuickRevive.machine_zone(MapId::Dam), Some(crate::maps::zone::ZoneId::CrestRoad));
+        assert_eq!(Perk::QuickRevive.machine_zone(MapId::Dam), Some(zones::dam::CREST_ROAD));
     }
 
     #[test]

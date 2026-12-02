@@ -11,6 +11,8 @@
 //! The Host decides all of it. The pound is the swing a Zombie already makes, so every machine sees it
 //! in the snapshot, and the cue is told with the other shared ones.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use super::*;
 use crate::audio::PlayCue;
 use crate::enemies::special::special_spawn_candidates;
@@ -344,7 +346,7 @@ mod tests {
             centre: feet + Vec3::Y,
             feet,
             stand: feet,
-            zone: ZoneId::StartRoom,
+            zone: zones::greybox::START_ROOM,
             up,
             local: false,
         }
@@ -353,7 +355,8 @@ mod tests {
     /// Every Door bought, and the Quarantine Doors of the West Wing (pieces 0 and 1) Sealed.
     fn west_wing_sealed() -> (NavGraph, Vec<(ZoneId, ZoneId)>, Vec<Option<u8>>) {
         let graph = NavGraph::new(MapId::Sanatorium);
-        let joins = ZoneId::ALL.iter().flat_map(|&a| ZoneId::ALL.iter().map(move |&b| (a, b))).collect();
+        let zones = MapId::Sanatorium.layout().ids();
+        let joins = zones.iter().flat_map(|&a| zones.iter().map(move |&b| (a, b))).collect();
         (graph, joins, vec![Some(1), Some(1), Some(0), Some(0), Some(0), Some(0)])
     }
 

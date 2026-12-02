@@ -1,5 +1,7 @@
 //! Which Player a Zombie goes after, and the Players the Map's hazards can reach.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -176,7 +178,7 @@ mod tests {
             centre: feet + Vec3::Y,
             feet,
             stand: feet,
-            zone: ZoneId::StartRoom,
+            zone: zones::greybox::START_ROOM,
             up,
             local: false,
         }
@@ -185,7 +187,8 @@ mod tests {
     #[test]
     fn nearer_by_path_wins_over_nearer_in_a_straight_line() {
         let graph = NavGraph::new(crate::maps::map::MapId::Greybox);
-        let all_open = ZoneId::ALL.iter().flat_map(|&a| ZoneId::ALL.iter().map(move |&b| (a, b))).collect::<Vec<_>>();
+        let zones = crate::maps::map::MapId::Greybox.layout().ids();
+        let all_open = zones.iter().flat_map(|&a| zones.iter().map(move |&b| (a, b))).collect::<Vec<_>>();
         // From the West Hall's middle: the Yard's west end is close through the wall but the way
         // round is up the ramp and over the Balcony, and the Hall's north end is further off but
         // an open walk.
@@ -206,7 +209,7 @@ mod tests {
         let zombie = Vec3::new(0.0, 0.0, 20.0);
         let behind_a_door = Vec3::new(-12.5, 0.0, 20.0);
         let players = [spot(1, behind_a_door, true), spot(2, Vec3::new(12.5, 0.0, 20.0), true)];
-        let open = [(ZoneId::StartRoom, ZoneId::WestHall)];
+        let open = [(zones::greybox::START_ROOM, zones::greybox::WEST_HALL)];
         let picked = nearest_up_player(&graph, zombie, players, NavState::new(&open, &|_| false)).unwrap();
         assert_eq!(picked.entity, players[0].entity);
     }

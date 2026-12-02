@@ -1,6 +1,7 @@
 //! Equipment: frags (the Lethal), the Monkey Bomb (the Tactical), Claymores (the Mine) and the
 //! Bowie Knife, with their wall buys and Round refills.
 
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -320,99 +321,99 @@ pub(crate) fn equipment_walls(map: MapId) -> &'static [(EquipmentWall, ZoneId, V
         MapId::Greybox => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Dining Room's north wall, east of the Yard Door.
-                (EquipmentWall::Frags, ZoneId::DiningRoom, Vec3::new(-3.0, 1.5, -14.2), Vec3::NEG_Z),
+                (EquipmentWall::Frags, zones::greybox::DINING_ROOM, Vec3::new(-3.0, 1.5, -14.2), Vec3::NEG_Z),
                 // On the Power Room's north wall, the far side of the Yard's AK-74u.
-                (EquipmentWall::Claymore, ZoneId::PowerRoom, Vec3::new(6.0, 1.5, -14.2), Vec3::NEG_Z),
+                (EquipmentWall::Claymore, zones::greybox::POWER_ROOM, Vec3::new(6.0, 1.5, -14.2), Vec3::NEG_Z),
                 // On the West Hall wall along the Balcony, a storey up, between the window and the ramp.
-                (EquipmentWall::BowieKnife, ZoneId::Balcony, Vec3::new(-13.8, 5.5, -8.0), Vec3::X),
+                (EquipmentWall::BowieKnife, zones::greybox::BALCONY, Vec3::new(-13.8, 5.5, -8.0), Vec3::X),
             ];
             &SPOTS
         }
         MapId::Quarry => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the face of the terrace, across the pit floor from the Pump House.
-                (EquipmentWall::Frags, ZoneId::QuarryFloor, Vec3::new(-1.0, 1.5, 1.8), Vec3::NEG_Z),
+                (EquipmentWall::Frags, zones::quarry::QUARRY_FLOOR, Vec3::new(-1.0, 1.5, 1.8), Vec3::NEG_Z),
                 // On the Crusher Shed's back wall.
-                (EquipmentWall::Claymore, ZoneId::CrusherShed, Vec3::new(-5.0, STOREY + 1.5, 15.8), Vec3::NEG_Z),
+                (EquipmentWall::Claymore, zones::quarry::CRUSHER_SHED, Vec3::new(-5.0, STOREY + 1.5, 15.8), Vec3::NEG_Z),
                 // Up on the Headframe's deck, on its east wall.
-                (EquipmentWall::BowieKnife, ZoneId::Headframe, Vec3::new(5.8, 3.0 * STOREY + 1.5, 38.0), Vec3::NEG_X),
+                (EquipmentWall::BowieKnife, zones::quarry::HEADFRAME, Vec3::new(5.8, 3.0 * STOREY + 1.5, 38.0), Vec3::NEG_X),
             ];
             &SPOTS
         }
         MapId::Village => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Market's south wall, behind the cross.
-                (EquipmentWall::Frags, ZoneId::Market, Vec3::new(0.0, 1.5, -21.8), Vec3::Z),
+                (EquipmentWall::Frags, zones::village::MARKET, Vec3::new(0.0, 1.5, -21.8), Vec3::Z),
                 // On the Mill's front wall, beside the Door in from the street.
-                (EquipmentWall::Claymore, ZoneId::Mill, Vec3::new(-67.0, 1.5, 6.2), Vec3::Z),
+                (EquipmentWall::Claymore, zones::village::MILL, Vec3::new(-67.0, 1.5, 6.2), Vec3::Z),
                 // On the back of the mausoleum.
-                (EquipmentWall::BowieKnife, ZoneId::Graveyard, Vec3::new(56.0, 1.5, 45.7), Vec3::Z),
+                (EquipmentWall::BowieKnife, zones::village::GRAVEYARD, Vec3::new(56.0, 1.5, 45.7), Vec3::Z),
             ];
             &SPOTS
         }
         MapId::Dam => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Tower Head's west wall, beside its window.
-                (EquipmentWall::Frags, ZoneId::TowerHead, Vec3::new(-45.8, 2.0 * STOREY + 1.5, 30.0), Vec3::X),
+                (EquipmentWall::Frags, zones::dam::TOWER_HEAD, Vec3::new(-45.8, 2.0 * STOREY + 1.5, 30.0), Vec3::X),
                 // In the Spillway Gallery, on its south wall.
-                (EquipmentWall::Claymore, ZoneId::SpillwayGallery, Vec3::new(30.0, STOREY + 1.5, -3.8), Vec3::Z),
+                (EquipmentWall::Claymore, zones::dam::SPILLWAY_GALLERY, Vec3::new(30.0, STOREY + 1.5, -3.8), Vec3::Z),
                 // On the Control Room's north wall, beside the mimic panel.
-                (EquipmentWall::BowieKnife, ZoneId::ControlRoom, Vec3::new(-7.5, STOREY + 1.5, 7.8), Vec3::NEG_Z),
+                (EquipmentWall::BowieKnife, zones::dam::CONTROL_ROOM, Vec3::new(-7.5, STOREY + 1.5, 7.8), Vec3::NEG_Z),
             ];
             &SPOTS
         }
         MapId::Cove => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Fish Market's east wall, beside the Door to the Taverna.
-                (EquipmentWall::Frags, ZoneId::FishMarket, Vec3::new(5.8, STOREY + 1.5, 19.0), Vec3::NEG_X),
+                (EquipmentWall::Frags, zones::cove::FISH_MARKET, Vec3::new(5.8, STOREY + 1.5, 19.0), Vec3::NEG_X),
                 // On the Battery's east wall, behind the guns.
-                (EquipmentWall::Claymore, ZoneId::Battery, Vec3::new(33.8, 3.0 * STOREY + 1.5, 58.0), Vec3::NEG_X),
+                (EquipmentWall::Claymore, zones::cove::BATTERY, Vec3::new(33.8, 3.0 * STOREY + 1.5, 58.0), Vec3::NEG_X),
                 // On the Chapel's east wall.
-                (EquipmentWall::BowieKnife, ZoneId::Chapel, Vec3::new(-30.2, 2.0 * STOREY + 1.5, 27.0), Vec3::NEG_X),
+                (EquipmentWall::BowieKnife, zones::cove::CHAPEL, Vec3::new(-30.2, 2.0 * STOREY + 1.5, 27.0), Vec3::NEG_X),
             ];
             &SPOTS
         }
         MapId::Polder => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Cheese Market's east wall.
-                (EquipmentWall::Frags, ZoneId::CheeseMarket, Vec3::new(53.8, 1.5, -20.0), Vec3::NEG_X),
+                (EquipmentWall::Frags, zones::polder::CHEESE_MARKET, Vec3::new(53.8, 1.5, -20.0), Vec3::NEG_X),
                 // On the Dyke Road's west end wall.
-                (EquipmentWall::Claymore, ZoneId::DykeRoad, Vec3::new(-79.8, STOREY + 1.5, 54.0), Vec3::X),
+                (EquipmentWall::Claymore, zones::polder::DYKE_ROAD, Vec3::new(-79.8, STOREY + 1.5, 54.0), Vec3::X),
                 // On the Windmill's west wall.
-                (EquipmentWall::BowieKnife, ZoneId::Windmill, Vec3::new(-79.8, 1.5, 40.0), Vec3::X),
+                (EquipmentWall::BowieKnife, zones::polder::WINDMILL, Vec3::new(-79.8, 1.5, 40.0), Vec3::X),
             ];
             &SPOTS
         }
         MapId::Sanatorium => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Forecourt's lodge wall, west of the front doors.
-                (EquipmentWall::Frags, ZoneId::Forecourt, Vec3::new(-30.0, 1.5, -0.2), Vec3::NEG_Z),
+                (EquipmentWall::Frags, zones::sanatorium::FORECOURT, Vec3::new(-30.0, 1.5, -0.2), Vec3::NEG_Z),
                 // On the Garden Court's south wall, by the bandstand.
-                (EquipmentWall::Claymore, ZoneId::GardenCourt, Vec3::new(0.0, 1.5, 14.2), Vec3::Z),
+                (EquipmentWall::Claymore, zones::sanatorium::GARDEN_COURT, Vec3::new(0.0, 1.5, 14.2), Vec3::Z),
                 // On the Mortuary's east wall.
-                (EquipmentWall::BowieKnife, ZoneId::Mortuary, Vec3::new(71.8, 1.5, 8.0), Vec3::NEG_X),
+                (EquipmentWall::BowieKnife, zones::sanatorium::MORTUARY, Vec3::new(71.8, 1.5, 8.0), Vec3::NEG_X),
             ];
             &SPOTS
         }
         MapId::Archive => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Lecture Theatre's east wall, at the dais.
-                (EquipmentWall::Frags, ZoneId::LectureTheatre, Vec3::new(35.8, STOREY + 1.5, 19.6), Vec3::NEG_X),
+                (EquipmentWall::Frags, zones::archive::LECTURE_THEATRE, Vec3::new(35.8, STOREY + 1.5, 19.6), Vec3::NEG_X),
                 // On the New Stacks' north wall, beside RC's Aisle mouth, which plays well with slamming the stacks.
-                (EquipmentWall::Claymore, ZoneId::NewStacks, Vec3::new(16.5, STOREY + 1.5, 19.8), Vec3::NEG_Z),
+                (EquipmentWall::Claymore, zones::archive::NEW_STACKS, Vec3::new(16.5, STOREY + 1.5, 19.8), Vec3::NEG_Z),
                 // On the Undercroft's north wall.
-                (EquipmentWall::BowieKnife, ZoneId::Undercroft, Vec3::new(-10.0, 1.5, 35.8), Vec3::NEG_Z),
+                (EquipmentWall::BowieKnife, zones::archive::UNDERCROFT, Vec3::new(-10.0, 1.5, 35.8), Vec3::NEG_Z),
             ];
             &SPOTS
         }
         MapId::Refinery => {
             const SPOTS: [(EquipmentWall, ZoneId, Vec3, Vec3); 3] = [
                 // On the Fitting Shop's east wall.
-                (EquipmentWall::Frags, ZoneId::FittingShop, Vec3::new(59.8, 1.5, 6.0), Vec3::NEG_X),
+                (EquipmentWall::Frags, zones::refinery::FITTING_SHOP, Vec3::new(59.8, 1.5, 6.0), Vec3::NEG_X),
                 // On the Girder Ring's west cage wall (a narrow catwalk).
-                (EquipmentWall::Claymore, ZoneId::TankWalk, Vec3::new(-57.8, STOREY + 1.5, 36.0), Vec3::X),
+                (EquipmentWall::Claymore, zones::refinery::TANK_WALK, Vec3::new(-57.8, STOREY + 1.5, 36.0), Vec3::X),
                 // On the Flare Yard's north blast wall.
-                (EquipmentWall::BowieKnife, ZoneId::FlareYard, Vec3::new(-38.0, 1.5, 89.8), Vec3::NEG_Z),
+                (EquipmentWall::BowieKnife, zones::refinery::FLARE_YARD, Vec3::new(-38.0, 1.5, 89.8), Vec3::NEG_Z),
             ];
             &SPOTS
         }
@@ -1324,10 +1325,10 @@ mod tests {
 
     #[test]
     fn every_equipment_wall_sits_in_its_zone() {
-        for &(wall, zone, at, _) in MapId::ALL.iter().flat_map(|&map| equipment_walls(map)) {
-            let (lo, hi) = zone.volume();
+        for (map, &(wall, zone, at, _)) in MapId::ALL.iter().flat_map(|&map| equipment_walls(map).iter().map(move |wall| (map, wall))) {
+            let (lo, hi) = map.layout().volume(zone);
             let inside = (lo.x..=hi.x).contains(&at.x) && (lo.y..=hi.y).contains(&at.y) && (lo.z..=hi.z).contains(&at.z);
-            assert!(inside, "{wall:?} is outside {}", zone.name());
+            assert!(inside, "{wall:?} is outside {}", map.layout().zone_name(zone));
         }
     }
 }

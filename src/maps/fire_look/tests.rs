@@ -1,7 +1,7 @@
 use super::*;
 use crate::enemies::zombie::headless::Sim;
 use crate::maps::fire::{FirePlugin, FuelLines};
-use crate::maps::zone::{ActiveZones, ZoneSet};
+use crate::maps::zone::ActiveZones;
 use crate::tuning::{FLARE_UP_SECS, SHUT_SECS};
 
 fn lit() -> LinePhase {
@@ -150,7 +150,7 @@ fn refinery_sim() -> Sim {
             .add_message::<BuyRefused>()
             .add_message::<RefusedByPlayer>();
     });
-    sim.world_mut().resource_mut::<ActiveZones>().0 = ZoneSet::from_iter(crate::maps::zone::ZoneId::ALL);
+    sim.world_mut().resource_mut::<ActiveZones>().0 = crate::maps::zone::ZoneSet::everything();
     sim.run(5);
     sim
 }

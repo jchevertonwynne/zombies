@@ -5,13 +5,14 @@
 //!
 //! A model that isn't on disk (a headless run, or a missing file) is simply not drawn; the Prop's own box is what's solid either way.
 
+use crate::maps::map::MapId;
+use crate::maps::map::zones;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
 use super::textures::on_disk;
 use super::{CANDLES, ENCYCLOPEDIAS, MARBLE_BUST, Prop, PropKind, READING_LAMP, SCHOOL_CHAIR};
-use crate::maps::zone::ZoneId;
 
 /// Where each of a candle cluster's three flames burns over its foot (the unit's x, up and z), above its wicks.
 const FLAMES: [Vec3; 3] = [Vec3::new(-0.05, 0.184, -0.03), Vec3::new(0.06, 0.234, 0.02), Vec3::new(0.01, 0.144, -0.07)];
@@ -43,10 +44,13 @@ pub enum Garnished {
 /// What dresses `prop`: nothing for most. A reading table (a Table in the Reading Room shorter than the issue desk) has four chairs
 /// tucked in, two a side, two reading lamps with their light pools and a set of encyclopedias; a plinth (a Pillar in the Catalogue Hall
 /// or Reading Room) carries a bust, which faces the way the Prop's `turn` says.
-pub fn garnish(prop: &Prop) -> Vec<Garnished> {
+pub fn garnish(map: MapId, prop: &Prop) -> Vec<Garnished> {
+    if map != MapId::Archive {
+        return Vec::new();
+    }
     let top = prop.at + Vec3::Y * prop.size.y;
     match (prop.zone, prop.kind) {
-        (ZoneId::ReadingRoom, PropKind::Table) if prop.size.x < READING_TABLE_MAX => {
+        (zones::archive::READING_ROOM, PropKind::Table) if prop.size.x < READING_TABLE_MAX => {
             let mut out = Vec::new();
             // Chairs: two to a long side, facing the table (the unit's front is +z), inside the table's box.
             let off = prop.size.z / 2.0 - SCHOOL_CHAIR.1.z / 2.0 - CHAIR_TUCK;
@@ -65,18 +69,18 @@ pub fn garnish(prop: &Prop) -> Vec<Garnished> {
             out.push(Garnished::Model { path: ENCYCLOPEDIAS.0, at: top + Vec3::new(0.0, 0.0, 0.12), yaw: 0.0 });
             out
         }
-        (ZoneId::CatalogueHall | ZoneId::ReadingRoom, PropKind::Pillar) => {
+        (zones::archive::CATALOGUE_HALL | zones::archive::READING_ROOM, PropKind::Pillar) => {
             vec![Garnished::Model { path: MARBLE_BUST.0, at: top, yaw: f32::from(prop.turn) * FRAC_PI_2 }]
         }
         // The Theatre's lectern (the projector is wider): a candle cluster at each end of its back ledge, a hair under its top.
-        (ZoneId::LectureTheatre, PropKind::Table) if prop.size.x < 0.8 => {
+        (zones::archive::LECTURE_THEATRE, PropKind::Table) if prop.size.x < 0.8 => {
             let yaw = f32::from(prop.turn) * FRAC_PI_2;
             let turn = Quat::from_rotation_y(yaw);
             [-1.0_f32, 1.0].into_iter().flat_map(|side| candles(top - Vec3::Y * 0.04 + turn * (LECTERN_CANDLE * Vec3::new(side, 0.0, 1.0)), yaw)).collect()
         }
         // The Undercroft's deed-box racks, the Strong Room's deed-box stacks (by Pack-a-Punch's plinth) and its display case: one cluster on
         // top of each.
-        (ZoneId::Undercroft | ZoneId::StrongRoom, PropKind::Crate) | (ZoneId::StrongRoom, PropKind::Case) => candles(top, f32::from(prop.turn) * FRAC_PI_2),
+        (zones::archive::UNDERCROFT | zones::archive::STRONG_ROOM, PropKind::Crate) | (zones::archive::STRONG_ROOM, PropKind::Case) => candles(top, f32::from(prop.turn) * FRAC_PI_2),
         _ => Vec::new(),
     }
 }
@@ -151,8 +155,8 @@ mod tests {
     /// Whether `prop` carries candles: the Theatre's lectern, the Undercroft's and Strong Room's deed boxes and the Strong Room's case.
     fn candlelit(prop: &Prop) -> bool {
         match (prop.zone, prop.kind) {
-            (ZoneId::LectureTheatre, PropKind::Table) => prop.size.x < 0.8,
-            (ZoneId::Undercroft | ZoneId::StrongRoom, PropKind::Crate) | (ZoneId::StrongRoom, PropKind::Case) => true,
+            (zones::archive::LECTURE_THEATRE, PropKind::Table) => prop.size.x < 0.8,
+            (zones::archive::UNDERCROFT | zones::archive::STRONG_ROOM, PropKind::Crate) | (zones::archive::STRONG_ROOM, PropKind::Case) => true,
             _ => false,
         }
     }
@@ -160,10 +164,10 @@ mod tests {
     #[test]
     fn a_reading_table_gets_four_chairs_two_lamps_with_pools_and_encyclopedias_inside_or_on_its_box() {
         let layout = MapId::Archive.layout();
-        let tables: Vec<&Prop> = layout.props.iter().filter(|prop| prop.zone == ZoneId::ReadingRoom && prop.kind == PropKind::Table && prop.size.x < READING_TABLE_MAX).collect();
+        let tables: Vec<&Prop> = layout.props.iter().filter(|prop| prop.zone == zones::archive::READING_ROOM && prop.kind == PropKind::Table && prop.size.x < READING_TABLE_MAX).collect();
         assert_eq!(tables.len(), 6, "six reading tables");
         for table in tables {
-            let things = garnish(table);
+            let things = garnish(MapId::Archive, table);
             let count = |wanted: &str| things.iter().filter(|g| matches!(g, Garnished::Model { path, .. } if *path == wanted)).count();
             assert_eq!((count(SCHOOL_CHAIR.0), count(READING_LAMP.0), count(ENCYCLOPEDIAS.0)), (4, 2, 1));
             assert_eq!(things.iter().filter(|g| matches!(g, Garnished::Pool { .. })).count(), 2);
@@ -191,14 +195,14 @@ mod tests {
         let layout = MapId::Archive.layout();
         let mut plinths = 0;
         for prop in layout.props {
-            let things = garnish(prop);
-            let plinth = matches!(prop.zone, ZoneId::CatalogueHall | ZoneId::ReadingRoom) && prop.kind == PropKind::Pillar;
-            let table = prop.zone == ZoneId::ReadingRoom && prop.kind == PropKind::Table && prop.size.x < READING_TABLE_MAX;
+            let things = garnish(MapId::Archive, prop);
+            let plinth = matches!(prop.zone, zones::archive::CATALOGUE_HALL | zones::archive::READING_ROOM) && prop.kind == PropKind::Pillar;
+            let table = prop.zone == zones::archive::READING_ROOM && prop.kind == PropKind::Table && prop.size.x < READING_TABLE_MAX;
             if plinth {
                 plinths += 1;
                 assert_eq!(things, vec![Garnished::Model { path: MARBLE_BUST.0, at: prop.at + Vec3::Y * prop.size.y, yaw: f32::from(prop.turn) * FRAC_PI_2 }]);
             } else if !table && !candlelit(prop) {
-                assert!(things.is_empty(), "the {:?} at {} in the {} is garnished", prop.kind, prop.at, prop.zone.name());
+                assert!(things.is_empty(), "the {:?} at {} in the {} is garnished", prop.kind, prop.at, crate::maps::map::MapId::Archive.layout().zone_name(prop.zone));
             }
         }
         assert_eq!(plinths, 3, "three busts: one in the Catalogue Hall, two in the Reading Room");
@@ -223,7 +227,7 @@ mod tests {
     #[test]
     fn garnish_is_a_pure_function_of_the_prop_so_every_co_op_peer_builds_the_same_room() {
         for prop in MapId::Archive.layout().props {
-            assert_eq!(garnish(prop), garnish(prop));
+            assert_eq!(garnish(MapId::Archive, prop), garnish(MapId::Archive, prop));
         }
         assert_eq!(MapId::Archive.layout().props, MapId::Archive.layout().props);
     }
@@ -235,7 +239,7 @@ mod tests {
         let layout = MapId::Archive.layout();
         let (mut clusters, mut by_the_plinth) = (0, 0);
         for prop in layout.props.iter().filter(|prop| candlelit(prop)) {
-            let things = garnish(prop);
+            let things = garnish(MapId::Archive, prop);
             let models = things.iter().filter(|g| matches!(g, Garnished::Model { path, .. } if *path == CANDLES.0)).count();
             let flames = things.iter().filter(|g| matches!(g, Garnished::Flame { .. })).count();
             assert_eq!(flames, 3 * models, "the {:?} at {}", prop.kind, prop.at);
@@ -247,7 +251,7 @@ mod tests {
                 assert!(at.x >= lo.x - 1e-4 && at.x <= hi.x + 1e-4 && at.z >= lo.z - 1e-4 && at.z <= hi.z + 1e-4, "{thing:?} is off the {:?} at {}", prop.kind, prop.at);
                 assert!(at.y >= prop.at.y + prop.size.y - 0.05, "{thing:?} is not on top");
             }
-            if prop.zone == ZoneId::StrongRoom && prop.kind == PropKind::Crate {
+            if prop.zone == zones::archive::STRONG_ROOM && prop.kind == PropKind::Crate {
                 by_the_plinth += 1;
                 let plinth = crate::weapons::pack_a_punch::machine_at(MapId::Archive);
                 assert!(Vec2::new(prop.at.x - plinth.x, prop.at.z - plinth.z).length() < 8.0, "the stack at {} is far from Pack-a-Punch", prop.at);
@@ -276,7 +280,7 @@ mod tests {
         assert!((0..50).any(|k| (candle_flicker(at, k as f32 * 0.1) - candle_flicker(at, 0.0)).abs() > 0.05));
         // Every flame the Archive lights flickers within bounds, from the same Layout on every peer.
         for prop in MapId::Archive.layout().props {
-            for thing in garnish(prop) {
+            for thing in garnish(MapId::Archive, prop) {
                 if let Garnished::Flame { at } = thing {
                     assert!((0..100).all(|k| (0.7..=1.3).contains(&candle_flicker(at, k as f32 * 0.137))));
                 }

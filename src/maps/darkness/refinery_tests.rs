@@ -1,5 +1,6 @@
 //! The Refinery's lamps, floodlights and probes (#568), on a built Map.
 
+use crate::maps::map::zones;
 use super::flood::{self, FloodLight, FloodOn};
 use super::lamp_flicker::{self, LampFlicker};
 use super::tests::{FRAME, playing_with, run};
@@ -7,7 +8,7 @@ use super::*;
 use crate::maps::map::LampStyle;
 use crate::maps::power::Power;
 
-const CONTROL_HOUSE: ZoneId = ZoneId::ControlHouse;
+const CONTROL_HOUSE: ZoneId = zones::refinery::CONTROL_HOUSE;
 
 /// The Refinery, built and Playing, with the Power off.
 fn refinery() -> App {
@@ -159,7 +160,7 @@ fn shadow_nearest_lamps_skips_floods() {
     // The eye stands right under a flood, which also carries a `Lamp` here, to prove the filter and not a missing component is what skips it.
     let at = MapId::Refinery.layout().floods[0].at;
     let flood = app.world_mut().query_filtered::<Entity, With<FloodLight>>().iter(app.world()).next().unwrap();
-    app.world_mut().entity_mut(flood).insert(Lamp::in_zone(ZoneId::Gatehouse));
+    app.world_mut().entity_mut(flood).insert(Lamp::in_zone(zones::refinery::GATEHOUSE));
     app.world_mut().spawn((PlayerCamera, GlobalTransform::from_translation(at - Vec3::Y)));
     app.add_systems(Update, crate::maps::look::shadow_nearest_lamps);
     run(&mut app, 0.2);
@@ -199,7 +200,7 @@ fn control_house_lamps_run_at_0_5_before_the_power() {
         assert_eq!(house.len(), 12);
         assert!(house.iter().all(|level| (level - 0.5).abs() < 1e-4), "{house:?}");
         // The plant never stopped, so every yard lamp is full from the start.
-        let yard = lamp_levels(&mut app, ZoneId::Gatehouse);
+        let yard = lamp_levels(&mut app, zones::refinery::GATEHOUSE);
         assert!(yard.iter().all(|level| (level - 1.0).abs() < 1e-4), "{yard:?}");
     }
     throw_the_power(&mut app);
@@ -213,9 +214,9 @@ fn the_refinerys_lamps_wear_their_styles() {
     let count = |style: LampStyle| layout.lamps.iter().filter(|&&(zone, _)| layout.lamp_style_in(zone) == style).count();
     // 28 sodium posts; 17 catwalk bulbs and 30 caged shed bulbs; the Control House's 12 tubes.
     assert_eq!((count(LampStyle::Sodium), count(LampStyle::Bulb), count(LampStyle::Tube)), (28, 17 + 30, 12));
-    assert_eq!(layout.lamp_style_in(ZoneId::RackWalk), LampStyle::Bulb);
-    assert_eq!(layout.lamp_style_in(ZoneId::Gatehouse), LampStyle::Sodium);
-    assert_eq!(layout.lamp_style_in(ZoneId::ControlHouse), LampStyle::Tube);
+    assert_eq!(layout.lamp_style_in(zones::refinery::RACK_WALK), LampStyle::Bulb);
+    assert_eq!(layout.lamp_style_in(zones::refinery::GATEHOUSE), LampStyle::Sodium);
+    assert_eq!(layout.lamp_style_in(zones::refinery::CONTROL_HOUSE), LampStyle::Tube);
 }
 
 #[test]
@@ -224,10 +225,10 @@ fn refinery_has_three_indoor_probes() {
     let layout = MapId::Refinery.layout();
     assert_eq!(probes.len(), 3);
     let zones: Vec<_> = probes.iter().map(|probe| probe.zone.unwrap()).collect();
-    assert_eq!(zones, [ZoneId::FittingShop, ZoneId::CompressorHouse, ZoneId::ControlHouse]);
+    assert_eq!(zones, [zones::refinery::FITTING_SHOP, zones::refinery::COMPRESSOR_HOUSE, zones::refinery::CONTROL_HOUSE]);
     for probe in &probes {
         assert_eq!(probe.brightness, INDOOR_PROBE_BRIGHTNESS);
-        let lamp = crate::maps::map::palette(probe.zone).light;
+        let lamp = crate::maps::map::palette(crate::maps::map::MapId::Refinery, probe.zone).light;
         assert_eq!(probe.colour, layout.look.probe_colour(lamp));
         // 40% of the way from the constant towards the lamp: neither the constant nor the lamp.
         assert_ne!(probe.colour, crate::maps::look::INDOOR_PROBE_COLOUR);
@@ -253,8 +254,8 @@ fn every_flood_has_a_mast() {
     for (index, top, base, kids) in masts {
         let flood = &layout.floods[index];
         assert_eq!((base.x, base.z), (flood.at.x, flood.at.z), "mast {index} stands under its flood");
-        assert_eq!(base.y, flood.zone.floor(), "mast {index} stands on the floor");
-        assert!((top - (flood.at.y - flood.zone.floor())).abs() < 1e-4, "mast {index} reaches its flood");
+        assert_eq!(base.y, crate::maps::map::MapId::Refinery.layout().floor(flood.zone), "mast {index} stands on the floor");
+        assert!((top - (flood.at.y - crate::maps::map::MapId::Refinery.layout().floor(flood.zone))).abs() < 1e-4, "mast {index} reaches its flood");
         assert_eq!(kids, 1, "mast {index} has its stand-in post");
     }
     // The models' files are on disk, for a game that loads them.
@@ -271,9 +272,9 @@ fn other_maps_have_no_floods() {
     }
     // Every flood stands in its own Zone, high on a mast over it, with the spec's metal-halide lamp.
     for flood in MapId::Refinery.layout().floods {
-        let (lo, hi) = flood.zone.volume();
+        let (lo, hi) = crate::maps::map::MapId::Refinery.layout().volume(flood.zone);
         assert!(flood.at.x >= lo.x && flood.at.x <= hi.x && flood.at.z >= lo.z && flood.at.z <= hi.z, "{flood:?} outside {:?}", flood.zone);
-        assert!(flood.at.y - flood.zone.floor() >= 8.0);
+        assert!(flood.at.y - crate::maps::map::MapId::Refinery.layout().floor(flood.zone) >= 8.0);
     }
     assert_eq!((flood::FLOOD_LUMENS, flood::FLOOD_RANGE, flood::FLOOD_CONE), (4_000_000.0, 45.0, 0.45));
 }

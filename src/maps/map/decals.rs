@@ -5,6 +5,8 @@
 //! The builder spawns each as a bare `DecalPiece`. It's only drawn once its file has loaded (see
 //! `textures`); a missing file leaves no decal at all, and headless runs never load one.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -501,25 +503,25 @@ mod tests {
         use super::super::{MapId, build::floor_rects, materials};
         let archive = MapId::Archive.layout();
         let mut dressed = 0;
-        for &zone in archive.zones {
-            if materials(Some(zone)).and_then(|set| set.decals) != Some(DecalFamily::Pages) {
+        for &zone in archive.ids() {
+            if materials(crate::maps::map::MapId::Archive, Some(zone)).and_then(|set| set.decals) != Some(DecalFamily::Pages) {
                 continue;
             }
             dressed += 1;
             let holes: Vec<_> = archive.sunken.iter().copied().filter(|sunken| sunken.zone == zone).collect();
-            let rects = floor_rects(zone, &holes);
-            let keep_out = page_keep_out(MapId::Archive, zone.floor());
+            let rects = floor_rects(MapId::Archive, zone, &holes);
+            let keep_out = page_keep_out(MapId::Archive, crate::maps::map::MapId::Archive.layout().floor(zone));
             let all = pages(&rects, &keep_out);
-            assert!((12..=30).contains(&all.len()), "{} gets {} pages", zone.name(), all.len());
+            assert!((12..=30).contains(&all.len()), "{} gets {} pages", crate::maps::map::MapId::Archive.layout().zone_name(zone), all.len());
             for page in &all {
-                assert!(rects.iter().any(|&(lo, hi)| corners(page).iter().all(|c| c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y)), "{} page {page:?} is off the floor", zone.name());
+                assert!(rects.iter().any(|&(lo, hi)| corners(page).iter().all(|c| c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y)), "{} page {page:?} is off the floor", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             }
             // Against every Range on the Zone's level, not just the ones it joins.
-            for range in super::super::archive::RANGES.iter().filter(|range| (range.floor - zone.floor()).abs() < 1.0) {
+            for range in super::super::archive::RANGES.iter().filter(|range| (range.floor - crate::maps::map::MapId::Archive.layout().floor(zone)).abs() < 1.0) {
                 for (lo, hi) in [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]] {
                     for page in &all {
                         for c in corners(page) {
-                            assert!(!(c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y), "{} page at {:?} is in {}'s sweep or mouth strip", zone.name(), page.at, range.name);
+                            assert!(!(c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y), "{} page at {:?} is in {}'s sweep or mouth strip", crate::maps::map::MapId::Archive.layout().zone_name(zone), page.at, range.name);
                         }
                     }
                 }
@@ -540,7 +542,6 @@ mod tests {
 
         use super::super::MapId;
         use crate::enemies::zombie::headless::Sim;
-        use crate::maps::zone::ZoneId;
 
         let mut sim = Sim::on(MapId::Refinery, 60.0, |_| {});
         let found = sim
@@ -560,12 +561,12 @@ mod tests {
             let (bottom, top) = (transform.translation.y - transform.scale.y / 2.0, transform.translation.y + transform.scale.y / 2.0);
             assert!(bottom >= 0.0 && top <= 3.6, "{transform:?}");
             assert!((transform.rotation * Vec3::Z).y.abs() < 1e-4, "a streak faces sideways");
-            let zone = [ZoneId::FlareYard, ZoneId::ColumnYard].into_iter().find(|zone| {
-                let (lo, hi) = zone.volume();
+            let zone = [zones::refinery::FLARE_YARD, zones::refinery::COLUMN_YARD].into_iter().find(|zone| {
+                let (lo, hi) = crate::maps::map::MapId::Refinery.layout().volume(*zone);
                 at.x > lo.x - 0.5 && at.x < hi.x + 0.5 && at.y > lo.z - 0.5 && at.y < hi.z + 0.5
             });
             match zone {
-                Some(ZoneId::FlareYard) => flare_yard += 1,
+                Some(zones::refinery::FLARE_YARD) => flare_yard += 1,
                 Some(_) => column_yard += 1,
                 None => panic!("a streak at {at} is on no sooted Zone's wall"),
             }

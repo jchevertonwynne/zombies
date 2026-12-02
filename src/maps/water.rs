@@ -13,6 +13,8 @@
 //! `water_at` takes as the `TideLevel` the rules stand at. The drawn surface moves over a Turn; the
 //! rules change only when the Tide lands.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -948,9 +950,8 @@ impl Plugin for WaterPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maps::zone::ZoneId;
 
-    const BEACH: Pool = Pool { zone: ZoneId::Strand, min: Vec2::new(0.0, 0.0), max: Vec2::new(10.0, 10.0), level: Level::Still(0.5), bed: 0.0 };
+    const BEACH: Pool = Pool { zone: zones::cove::STRAND, min: Vec2::new(0.0, 0.0), max: Vec2::new(10.0, 10.0), level: Level::Still(0.5), bed: 0.0 };
 
     /// `water_at` over `water`, as the tests below ask it.
     struct Pools(&'static [Pool], &'static [Canal]);

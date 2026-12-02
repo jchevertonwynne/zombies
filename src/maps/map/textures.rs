@@ -9,6 +9,8 @@
 //! material's tile size, so textures run on across neighbouring pieces without seams. A missing
 //! or broken file leaves every piece wearing it in the palette.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use std::collections::HashMap;
 
 use bevy::asset::LoadState;
@@ -794,8 +796,8 @@ mod tests {
         let archive = MapId::Archive.layout();
         assert_eq!(archive.zones.len(), 14);
         assert!(archive.outside.is_none());
-        for &zone in archive.zones {
-            assert!(materials(Some(zone)).is_some(), "{} has no Material Set", zone.name());
+        for &zone in archive.ids() {
+            assert!(materials(crate::maps::map::MapId::Archive, Some(zone)).is_some(), "{} has no Material Set", crate::maps::map::MapId::Archive.layout().zone_name(zone));
         }
     }
 
@@ -817,12 +819,12 @@ mod tests {
         joins.extend(RANGES.iter().map(|range| range.zones));
         assert!(joins.len() >= 14, "only {} joins", joins.len());
         for (a, b) in joins {
-            let (ma, mb) = (materials(Some(a)).unwrap(), materials(Some(b)).unwrap());
+            let (ma, mb) = (materials(crate::maps::map::MapId::Archive, Some(a)).unwrap(), materials(crate::maps::map::MapId::Archive, Some(b)).unwrap());
             assert!(
                 ma.floor.family() != mb.floor.family() || ma.wall.family() != mb.wall.family(),
                 "{} and {} share floor and wall families",
-                a.name(),
-                b.name()
+                crate::maps::map::MapId::Archive.layout().zone_name(a),
+                crate::maps::map::MapId::Archive.layout().zone_name(b)
             );
         }
     }
@@ -875,8 +877,8 @@ mod tests {
         use crate::maps::map::{MapId, materials};
         let refinery = MapId::Refinery.layout();
         assert_eq!(refinery.zones.len(), 15);
-        for &zone in refinery.zones {
-            assert!(materials(Some(zone)).is_some(), "{} has no Material Set", zone.name());
+        for &zone in refinery.ids() {
+            assert!(materials(crate::maps::map::MapId::Refinery, Some(zone)).is_some(), "{} has no Material Set", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
         let outside = refinery.outside.expect("the Refinery has an outside");
         assert_eq!((outside.floor, outside.wall), (Material::TarredGravel, Material::RebarReinforcedConcrete));
@@ -890,14 +892,14 @@ mod tests {
         let joins = refinery_joins();
         assert!(joins.len() >= 20, "only {} joins", joins.len());
         for (a, b) in joins {
-            let (ma, mb) = (materials(Some(a)).unwrap(), materials(Some(b)).unwrap());
-            assert!(ma.floor != mb.floor || ma.wall != mb.wall, "{} and {} share floor and wall", a.name(), b.name());
-            if a.floor() == 0.0 || b.floor() == 0.0 {
+            let (ma, mb) = (materials(crate::maps::map::MapId::Refinery, Some(a)).unwrap(), materials(crate::maps::map::MapId::Refinery, Some(b)).unwrap());
+            assert!(ma.floor != mb.floor || ma.wall != mb.wall, "{} and {} share floor and wall", crate::maps::map::MapId::Refinery.layout().zone_name(a), crate::maps::map::MapId::Refinery.layout().zone_name(b));
+            if crate::maps::map::MapId::Refinery.layout().floor(a) == 0.0 || crate::maps::map::MapId::Refinery.layout().floor(b) == 0.0 {
                 assert!(
                     ma.floor.family() != mb.floor.family() || ma.wall.family() != mb.wall.family(),
                     "{} and {} share floor and wall families",
-                    a.name(),
-                    b.name()
+                    crate::maps::map::MapId::Refinery.layout().zone_name(a),
+                    crate::maps::map::MapId::Refinery.layout().zone_name(b)
                 );
             }
         }
@@ -909,22 +911,21 @@ mod tests {
     fn refinery_yards_checkerboard_concrete_and_dirt() {
         use crate::audio::cues::FloorFamily::{Concrete, Dirt, Metal};
         use crate::maps::map::materials;
-        use crate::maps::zone::ZoneId::*;
-        let floor = |zone| materials(Some(zone)).unwrap().floor.family();
-        let yards = [Gatehouse, TankerDock, TankFarm, RackRoad, FlareYard, ColumnYard, Substation];
+        let floor = |zone| materials(crate::maps::map::MapId::Refinery, Some(zone)).unwrap().floor.family();
+        let yards = [zones::refinery::GATEHOUSE, zones::refinery::TANKER_DOCK, zones::refinery::TANK_FARM, zones::refinery::RACK_ROAD, zones::refinery::FLARE_YARD, zones::refinery::COLUMN_YARD, zones::refinery::SUBSTATION];
         for zone in yards {
-            assert!(matches!(floor(zone), Concrete | Dirt), "{}", zone.name());
+            assert!(matches!(floor(zone), Concrete | Dirt), "{}", crate::maps::map::MapId::Refinery.layout().zone_name(zone));
         }
         let mut grid_doors = 0;
         for (a, b) in refinery_joins() {
             if yards.contains(&a) && yards.contains(&b) {
                 grid_doors += 1;
-                assert_ne!(floor(a), floor(b), "{} and {} are the same ground", a.name(), b.name());
+                assert_ne!(floor(a), floor(b), "{} and {} are the same ground", crate::maps::map::MapId::Refinery.layout().zone_name(a), crate::maps::map::MapId::Refinery.layout().zone_name(b));
             }
         }
         assert!(grid_doors >= 6, "{grid_doors} yard-to-yard Doors");
-        for shed in [FittingShop, CompressorHouse, ControlHouse] {
-            assert_eq!(materials(Some(shed)).unwrap().wall.family(), Metal, "{}", shed.name());
+        for shed in [zones::refinery::FITTING_SHOP, zones::refinery::COMPRESSOR_HOUSE, zones::refinery::CONTROL_HOUSE] {
+            assert_eq!(materials(crate::maps::map::MapId::Refinery, Some(shed)).unwrap().wall.family(), Metal, "{}", crate::maps::map::MapId::Refinery.layout().zone_name(shed));
         }
     }
 

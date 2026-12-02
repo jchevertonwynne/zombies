@@ -6,6 +6,7 @@
 //! the same shafts; the motes' phase comes from the local clock and is no gameplay fact. None of
 //! it has a collider, and none of it needs an asset file.
 
+use crate::maps::map::archive::zones;
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -87,11 +88,11 @@ fn well_dir() -> Vec3 {
 
 /// Where each grating's spot hangs: in front of its window, at the window's middle.
 fn wells() -> [Vec3; 3] {
-    let windows = crate::maps::map::WINDOWS;
+    let windows = crate::maps::map::MapId::Archive.layout().windows;
     let mut out = [Vec3::ZERO; 3];
     let mut found = 0;
-    for (zone, at, _) in windows {
-        if zone == crate::maps::zone::ZoneId::ReadingRoom && found < 3 {
+    for &(zone, at, _) in windows {
+        if zone == zones::READING_ROOM && found < 3 {
             out[found] = Vec3::new(at.x, READING + WELL_HEIGHT, at.z - WELL_SPOT_OFF);
             found += 1;
         }

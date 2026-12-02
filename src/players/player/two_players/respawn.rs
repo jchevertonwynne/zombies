@@ -1,5 +1,6 @@
 //! Co-op Bleed Out, Respawn and Game Over between two Players in one world.
 
+use crate::maps::map::zones;
 use super::revive::{co_op_with, down, hold, in_last_stand, set_gap};
 use super::*;
 use crate::weapons::arsenal::WeaponId;
@@ -10,7 +11,7 @@ use crate::run::round::{Round, RoundStarted};
 use crate::state::{GameState, RunType};
 use crate::enemies::target::Players;
 use crate::weapons::weapon::Loadout;
-use crate::maps::zone::{ActiveZones, PlayerZone, ZoneId, update_active_zones};
+use crate::maps::zone::{ActiveZones, PlayerZone, update_active_zones};
 use bevy::ecs::system::RunSystemOnce;
 
 /// Two Players in a Co-op Run, a metre apart, in Round `round`.
@@ -89,12 +90,12 @@ fn a_player_waiting_to_respawn_has_no_body_isnt_targeted_and_holds_no_zone_open(
 
     // They stand in the Yard, far from the local Player in the Start Room.
     let world = sim.world_mut();
-    world.get_mut::<PlayerZone>(teammate).unwrap().0 = ZoneId::Yard;
-    world.get_mut::<PlayerZone>(local).unwrap().0 = ZoneId::StartRoom;
+    world.get_mut::<PlayerZone>(teammate).unwrap().0 = zones::greybox::YARD;
+    world.get_mut::<PlayerZone>(local).unwrap().0 = zones::greybox::START_ROOM;
     world.insert_resource(ActiveZones(Default::default()));
     world.run_system_once(update_active_zones).unwrap();
-    assert!(!world.resource::<ActiveZones>().0.contains(ZoneId::Yard), "a waiting Player holds the Yard open");
-    assert!(world.resource::<ActiveZones>().0.contains(ZoneId::StartRoom));
+    assert!(!world.resource::<ActiveZones>().0.contains(zones::greybox::YARD), "a waiting Player holds the Yard open");
+    assert!(world.resource::<ActiveZones>().0.contains(zones::greybox::START_ROOM));
 }
 
 #[test]

@@ -5,6 +5,7 @@
 //! Zombie around it, with a random aftereffect and an arrival drop. All its kills are Unpaid.
 //! Linking both Pads opens the Gazebo, and Pack-a-Punch inside it (see `door::OpensOnLinks`).
 
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
@@ -29,7 +30,7 @@ use crate::tuning::*;
 use crate::enemies::zombie::{Attack, DamageZombie, Dying, Heavyweight, HitZone, Zombie};
 use crate::maps::map::MapId;
 use crate::maps::map::textures::{Material, Shape, Textured, box_uv_mesh, cylinder_uv_mesh};
-use crate::maps::zone::{PlayerZone, ZoneId};
+use crate::maps::zone::PlayerZone;
 
 /// One of the two Pads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -796,7 +797,7 @@ fn run_trips(
                     feet: ARRIVAL_AT + rider_offset(index),
                     facing: Some(Quat::from_rotation_arc(Vec3::NEG_Z, MAINFRAME_FACING)),
                 });
-                zone.0 = ZoneId::StartRoom;
+                zone.0 = zones::greybox::START_ROOM;
                 local_rides |= local;
             }
             kill(MAINFRAME_AT, TELEPORTER_ARRIVAL_KILL_RADIUS, usize::MAX);
@@ -1307,8 +1308,8 @@ mod tests {
     #[test]
     fn the_pads_and_mainframe_stand_in_their_zones() {
         for (pad, zone) in [
-            (PadId::Workshop, ZoneId::Workshop),
-            (PadId::Generator, ZoneId::GeneratorRoom),
+            (PadId::Workshop, zones::greybox::WORKSHOP),
+            (PadId::Generator, zones::greybox::GENERATOR_ROOM),
         ] {
             assert_eq!(zone_at(MapId::Greybox, pad.at() + Vec3::Y * 0.5), Some(zone));
             // Clear of the Box Locations.
@@ -1318,9 +1319,9 @@ mod tests {
         }
         assert_eq!(
             zone_at(MapId::Greybox, MAINFRAME_AT + Vec3::Y * 0.5),
-            Some(ZoneId::StartRoom)
+            Some(zones::greybox::START_ROOM)
         );
-        assert_eq!(zone_at(MapId::Greybox, ARRIVAL_AT + Vec3::Y * 0.5), Some(ZoneId::StartRoom));
+        assert_eq!(zone_at(MapId::Greybox, ARRIVAL_AT + Vec3::Y * 0.5), Some(zones::greybox::START_ROOM));
         assert_eq!(
             zone_at(MapId::Greybox, HOLDING_AT + Vec3::Y * 0.5),
             None,
@@ -1330,7 +1331,7 @@ mod tests {
 
     #[test]
     fn teleporter_hounds_land_inside_the_start_room() {
-        let (lo, hi) = ZoneId::StartRoom.volume();
+        let (lo, hi) = crate::maps::map::MapId::Greybox.layout().volume(zones::greybox::START_ROOM);
         let reach = HELLHOUND_AROUND_MAX_DIST + 0.5;
         assert!(HOUNDS_AROUND.x - reach > lo.x && HOUNDS_AROUND.x + reach < hi.x);
         assert!(HOUNDS_AROUND.z - reach > lo.z && HOUNDS_AROUND.z + reach < hi.z);

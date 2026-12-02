@@ -1,3 +1,4 @@
+use crate::maps::map::zones;
 use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
@@ -68,10 +69,10 @@ fn lamps(app: &mut App, zone: ZoneId) -> f32 {
 #[test]
 fn on_the_dam_only_the_zones_outside_every_section_start_lit() {
     let mut app = playing(MapId::Dam);
-    assert_eq!(lamps(&mut app, ZoneId::CrestRoad), 1.0);
-    assert_eq!(lamps(&mut app, ZoneId::IntakeGallery), 0.0);
-    assert_eq!(lamps(&mut app, ZoneId::TurbineHall), 0.0);
-    assert_eq!(lamps(&mut app, ZoneId::ControlRoom), 0.0, "the Control Room waits for every Generator");
+    assert_eq!(lamps(&mut app, zones::dam::CREST_ROAD), 1.0);
+    assert_eq!(lamps(&mut app, zones::dam::INTAKE_GALLERY), 0.0);
+    assert_eq!(lamps(&mut app, zones::dam::TURBINE_HALL), 0.0);
+    assert_eq!(lamps(&mut app, zones::dam::CONTROL_ROOM), 0.0, "the Control Room waits for every Generator");
 }
 
 #[test]
@@ -96,13 +97,13 @@ fn a_powered_section_fades_up_over_about_a_second_and_a_bit() {
     let mut app = playing(MapId::Dam);
     show(&mut app, INTAKE, HELD);
     run(&mut app, 0.6);
-    let halfway = lamps(&mut app, ZoneId::IntakeGallery);
+    let halfway = lamps(&mut app, zones::dam::INTAKE_GALLERY);
     assert!(halfway < 0.7, "only part lit at 0.6 s, not {halfway}");
     run(&mut app, 0.7);
-    for zone in [ZoneId::TowerHead, ZoneId::GateShaft, ZoneId::IntakeGallery] {
+    for zone in [zones::dam::TOWER_HEAD, zones::dam::GATE_SHAFT, zones::dam::INTAKE_GALLERY] {
         assert_eq!(lamps(&mut app, zone), 1.0, "{zone:?} is lit after 1.3 s");
     }
-    assert_eq!(lamps(&mut app, ZoneId::SpillwayGallery), 0.0, "another Section stays Dark");
+    assert_eq!(lamps(&mut app, zones::dam::SPILLWAY_GALLERY), 0.0, "another Section stays Dark");
 }
 
 #[test]
@@ -112,7 +113,7 @@ fn going_lit_flickers() {
     let mut seen = Vec::new();
     for _ in 0..20 {
         app.update();
-        seen.push(lamps(&mut app, ZoneId::IntakeGallery));
+        seen.push(lamps(&mut app, zones::dam::INTAKE_GALLERY));
     }
     assert!(seen.windows(2).any(|pair| pair[1] < pair[0]), "it dips on the way up: {seen:?}");
 }
@@ -124,7 +125,7 @@ fn going_dark_drops_faster_than_going_lit() {
     run(&mut app, 1.5);
     show(&mut app, INTAKE, UNCLAIMED);
     run(&mut app, 0.5);
-    assert_eq!(lamps(&mut app, ZoneId::IntakeGallery), 0.0, "Dark within half a second");
+    assert_eq!(lamps(&mut app, zones::dam::INTAKE_GALLERY), 0.0, "Dark within half a second");
 }
 
 #[test]
@@ -133,10 +134,10 @@ fn the_control_room_lights_once_every_generator_is_held() {
     show(&mut app, 0, HELD);
     show(&mut app, 1, HELD);
     run(&mut app, 1.5);
-    assert_eq!(lamps(&mut app, ZoneId::ControlRoom), 0.0, "two of three isn't enough");
+    assert_eq!(lamps(&mut app, zones::dam::CONTROL_ROOM), 0.0, "two of three isn't enough");
     show(&mut app, 2, HELD);
     run(&mut app, 1.5);
-    assert_eq!(lamps(&mut app, ZoneId::ControlRoom), 1.0);
+    assert_eq!(lamps(&mut app, zones::dam::CONTROL_ROOM), 1.0);
 }
 
 /// A Player camera spawned on `app`'s Map, as `spawn_player` gives one.
@@ -199,11 +200,11 @@ fn chalk_glow(app: &mut App, zone: ZoneId) -> f32 {
 #[test]
 fn chalk_glows_faintly_only_in_dark_zones() {
     let mut app = playing(MapId::Dam);
-    assert_eq!(chalk_glow(&mut app, ZoneId::CrestRoad), CHALK_FAINT_GLOW, "lit chalk glows only faintly");
-    assert_eq!(chalk_glow(&mut app, ZoneId::TowerHead), CHALK_GLOW);
+    assert_eq!(chalk_glow(&mut app, zones::dam::CREST_ROAD), CHALK_FAINT_GLOW, "lit chalk glows only faintly");
+    assert_eq!(chalk_glow(&mut app, zones::dam::TOWER_HEAD), CHALK_GLOW);
     show(&mut app, INTAKE, HELD);
     app.update();
-    assert_eq!(chalk_glow(&mut app, ZoneId::TowerHead), CHALK_FAINT_GLOW);
+    assert_eq!(chalk_glow(&mut app, zones::dam::TOWER_HEAD), CHALK_FAINT_GLOW);
     let mut app = playing(MapId::Greybox);
     let zone = MapId::Greybox.layout().wall_weapons[0].1;
     assert_eq!(chalk_glow(&mut app, zone), CHALK_FAINT_GLOW);

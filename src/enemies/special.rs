@@ -12,6 +12,8 @@
 //!
 //! Their own kills are Unpaid. The Sapper has its own counter and lives in its own module.
 
+#[cfg(test)]
+use crate::maps::map::zones;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use bevy_transform_interpolation::TranslationEasingState;
@@ -618,7 +620,7 @@ pub(crate) fn spawn_requested_napalms(
         }
         match barrier {
             Some(barrier) => {
-                entity.insert(Entering::new(barrier));
+                entity.insert(Entering::new(entry.map(), barrier));
             }
             None => {
                 spawn_pool(&mut commands, &assets, at, None, NAPALM_SPAWN_POOL_DAMAGE, NAPALM_SPAWN_POOL_SECS);
@@ -1265,27 +1267,26 @@ mod tests {
 
     #[test]
     fn specials_rise_in_the_players_zone_first_never_within_five_metres() {
-        use ZoneId::*;
-        let player = [(StartRoom, Vec3::ZERO)];
+        let player = [(zones::greybox::START_ROOM, Vec3::ZERO)];
         let points = [
-            (StartRoom, Vec3::new(3.0, 0.0, 0.0)),
-            (StartRoom, Vec3::new(8.0, 0.0, 0.0)),
-            (WestHall, Vec3::new(12.0, 0.0, 0.0)),
-            (Yard, Vec3::new(20.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(3.0, 0.0, 0.0)),
+            (zones::greybox::START_ROOM, Vec3::new(8.0, 0.0, 0.0)),
+            (zones::greybox::WEST_HALL, Vec3::new(12.0, 0.0, 0.0)),
+            (zones::greybox::YARD, Vec3::new(20.0, 0.0, 0.0)),
         ];
-        let active = ZoneSet::from_iter([StartRoom, WestHall]);
+        let active = ZoneSet::from_iter([zones::greybox::START_ROOM, zones::greybox::WEST_HALL]);
         assert_eq!(special_spawn_candidates(points, &player, active), [Vec3::new(8.0, 0.0, 0.0)]);
         // With no spot in the Player's Zone, any Active Zone's.
-        let far = [(StartRoom, Vec3::new(3.0, 0.0, 0.0)), (WestHall, Vec3::new(12.0, 0.0, 0.0))];
+        let far = [(zones::greybox::START_ROOM, Vec3::new(3.0, 0.0, 0.0)), (zones::greybox::WEST_HALL, Vec3::new(12.0, 0.0, 0.0))];
         assert_eq!(special_spawn_candidates(far, &player, active), [Vec3::new(12.0, 0.0, 0.0)]);
-        assert!(special_spawn_candidates([(StartRoom, Vec3::X)], &player, active).is_empty());
+        assert!(special_spawn_candidates([(zones::greybox::START_ROOM, Vec3::X)], &player, active).is_empty());
         // Two Players: never within five metres of either, in either's Zone first.
-        let apart = [(StartRoom, Vec3::ZERO), (WestHall, Vec3::new(20.0, 0.0, 0.0))];
+        let apart = [(zones::greybox::START_ROOM, Vec3::ZERO), (zones::greybox::WEST_HALL, Vec3::new(20.0, 0.0, 0.0))];
         assert_eq!(
             special_spawn_candidates(points, &apart, active),
             [Vec3::new(8.0, 0.0, 0.0), Vec3::new(12.0, 0.0, 0.0)]
         );
-        let near = [(StartRoom, Vec3::ZERO), (WestHall, Vec3::new(10.0, 0.0, 0.0))];
+        let near = [(zones::greybox::START_ROOM, Vec3::ZERO), (zones::greybox::WEST_HALL, Vec3::new(10.0, 0.0, 0.0))];
         assert!(special_spawn_candidates(points, &near, active).is_empty());
     }
 
@@ -1379,7 +1380,7 @@ mod tests {
         for fps in [144.0, 60.0, 90.0] {
             for offset in 0..3 {
                 let mut sim = Sim::new(fps, |app| {
-                    app.insert_resource(ActiveZones(ZoneId::ALL.into_iter().collect()))
+                    app.insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
                         .add_systems(FixedUpdate, unstick);
                 });
                 let points = special_spawn_points(sim.world_mut());

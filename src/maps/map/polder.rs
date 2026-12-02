@@ -24,6 +24,8 @@
 //! The whole Map is centred on the world's origin along x (ADR 0009). Its path
 //! nodes and pools (in `data`) are laid out from this file's walls, Props and canals.
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::sapper::SapperTiming;
@@ -54,13 +56,6 @@ const BED: f32 = -4.5;
 const BERM: f32 = -1.6;
 const CHANNEL: f32 = -2.2;
 
-/// The first of the Polder's windows in `WINDOWS`, after the other Maps'.
-const W0: u8 = (super::greybox::WINDOWS.len()
-    + super::quarry::WINDOWS.len()
-    + super::village::WINDOWS.len()
-    + super::dam::WINDOWS.len()
-    + super::cove::WINDOWS.len()) as u8;
-
 /// How wide the stairs are: the two with a Trap at their foot are as wide as the Dam's.
 const FLIGHT: f32 = 4.0;
 const TRAP_FLIGHT: f32 = 5.6;
@@ -84,14 +79,12 @@ const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32
 }
 
 pub(super) const POLDER: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [TownSquare, WeighHouse, Brewery, CheeseMarket, AlmshouseCourt, Windmill, Warehouse, LockYard, SluiceHouse, TollQuay, Shipyard, CoalYard, HerringQuay, CustomsHouse, DykeRoad, PumpingStation]
-    },
+    zones: zones::ZONES,
     // In a row across the Square's south side, facing the Canal.
     seats: [at(-10.0, GROUND, -32.0), at(-6.5, GROUND, -32.0), at(-3.0, GROUND, -32.0), at(0.5, GROUND, -32.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &[],
     wading: &WADING_POINTS,
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -119,16 +112,16 @@ pub(super) const POLDER: Layout = Layout {
     generators: &[],
     darkness: false,
     outdoor: &[
-        ZoneId::TownSquare,
-        ZoneId::CheeseMarket,
-        ZoneId::AlmshouseCourt,
-        ZoneId::Windmill,
-        ZoneId::LockYard,
-        ZoneId::TollQuay,
-        ZoneId::Shipyard,
-        ZoneId::CoalYard,
-        ZoneId::HerringQuay,
-        ZoneId::DykeRoad,
+        zones::TOWN_SQUARE,
+        zones::CHEESE_MARKET,
+        zones::ALMSHOUSE_COURT,
+        zones::WINDMILL,
+        zones::LOCK_YARD,
+        zones::TOLL_QUAY,
+        zones::SHIPYARD,
+        zones::COAL_YARD,
+        zones::HERRING_QUAY,
+        zones::DYKE_ROAD,
     ],
     roofed: true,
     sun: Vec3::new(1.0, -3.4, 4.7),
@@ -170,98 +163,98 @@ const fn gate_leaf(x: f32, z: f32, across: f32) -> Leaf {
 /// its bank, joining nothing). Each has a Lever outside its pen at either landing.
 const SHIFTING: [Piece; 6] = [
     Piece {
-        zone: ZoneId::TownSquare,
+        zone: zones::TOWN_SQUARE,
         leaves: &[deck_leaf(-22.0, -12.0, true)],
         rests: &[
-            Rest { at: &[0.0], joins: &[(ZoneId::TownSquare, ZoneId::LockYard)] },
+            Rest { at: &[0.0], joins: &[(zones::TOWN_SQUARE, zones::LOCK_YARD)] },
             Rest { at: &[SPAN_ALONG], joins: &[] },
         ],
         start: 0,
         driver: Driver::Levers(&[
-            (ZoneId::TownSquare, at(-25.0, GROUND, -13.2), Vec2::new(0.0, -1.0)),
-            (ZoneId::LockYard, at(-25.0, GROUND, 1.6), Vec2::new(0.0, 1.0)),
+            (zones::TOWN_SQUARE, at(-25.0, GROUND, -13.2), Vec2::new(0.0, -1.0)),
+            (zones::LOCK_YARD, at(-25.0, GROUND, 1.6), Vec2::new(0.0, 1.0)),
         ]),
-        door: Some((ZoneId::TownSquare, ZoneId::LockYard)),
+        door: Some((zones::TOWN_SQUARE, zones::LOCK_YARD)),
     },
     Piece {
-        zone: ZoneId::LockYard,
+        zone: zones::LOCK_YARD,
         leaves: &[deck_leaf(-24.0, 24.0, false)],
         rests: &[
-            Rest { at: &[0.0], joins: &[(ZoneId::LockYard, ZoneId::HerringQuay)] },
+            Rest { at: &[0.0], joins: &[(zones::LOCK_YARD, zones::HERRING_QUAY)] },
             Rest { at: &[-SPAN_ALONG], joins: &[] },
         ],
         start: 0,
         driver: Driver::Levers(&[
-            (ZoneId::LockYard, at(-20.5, GROUND, 22.8), Vec2::new(0.0, -1.0)),
-            (ZoneId::HerringQuay, at(-20.5, GROUND, 37.4), Vec2::new(0.0, 1.0)),
+            (zones::LOCK_YARD, at(-20.5, GROUND, 22.8), Vec2::new(0.0, -1.0)),
+            (zones::HERRING_QUAY, at(-20.5, GROUND, 37.4), Vec2::new(0.0, 1.0)),
         ]),
-        door: Some((ZoneId::LockYard, ZoneId::HerringQuay)),
+        door: Some((zones::LOCK_YARD, zones::HERRING_QUAY)),
     },
     Piece {
-        zone: ZoneId::CheeseMarket,
+        zone: zones::CHEESE_MARKET,
         leaves: &[deck_leaf(44.0, -12.0, true)],
         rests: &[
-            Rest { at: &[0.0], joins: &[(ZoneId::CheeseMarket, ZoneId::Shipyard)] },
+            Rest { at: &[0.0], joins: &[(zones::CHEESE_MARKET, zones::SHIPYARD)] },
             Rest { at: &[SPAN_ALONG], joins: &[] },
         ],
         start: 0,
         driver: Driver::Levers(&[
-            (ZoneId::CheeseMarket, at(40.0, GROUND, -13.2), Vec2::new(0.0, -1.0)),
-            (ZoneId::Shipyard, at(40.0, GROUND, 1.6), Vec2::new(0.0, 1.0)),
+            (zones::CHEESE_MARKET, at(40.0, GROUND, -13.2), Vec2::new(0.0, -1.0)),
+            (zones::SHIPYARD, at(40.0, GROUND, 1.6), Vec2::new(0.0, 1.0)),
         ]),
-        door: Some((ZoneId::CheeseMarket, ZoneId::Shipyard)),
+        door: Some((zones::CHEESE_MARKET, zones::SHIPYARD)),
     },
     Piece {
-        zone: ZoneId::TollQuay,
+        zone: zones::TOLL_QUAY,
         leaves: &[deck_leaf(24.0, 24.0, true)],
         rests: &[
-            Rest { at: &[0.0], joins: &[(ZoneId::TollQuay, ZoneId::CustomsHouse)] },
+            Rest { at: &[0.0], joins: &[(zones::TOLL_QUAY, zones::CUSTOMS_HOUSE)] },
             Rest { at: &[SPAN_ALONG], joins: &[] },
         ],
         start: 0,
         driver: Driver::Levers(&[
-            (ZoneId::TollQuay, at(19.5, GROUND, 22.8), Vec2::new(0.0, -1.0)),
-            (ZoneId::CustomsHouse, at(19.5, GROUND, 37.4), Vec2::new(0.0, 1.0)),
+            (zones::TOLL_QUAY, at(19.5, GROUND, 22.8), Vec2::new(0.0, -1.0)),
+            (zones::CUSTOMS_HOUSE, at(19.5, GROUND, 37.4), Vec2::new(0.0, 1.0)),
         ]),
-        door: Some((ZoneId::TollQuay, ZoneId::CustomsHouse)),
+        door: Some((zones::TOLL_QUAY, zones::CUSTOMS_HOUSE)),
     },
     // The Inland Gate (the West Chamber's south end): Shut at Low and Rising, Open at High and
     // Falling. The Leaves are hinged on the lock wall (x -13) and the island's (x -6) and meet
     // mid-chamber; Open, they fold north against the walls.
     Piece {
-        zone: ZoneId::SluiceHouse,
+        zone: zones::SLUICE_HOUSE,
         leaves: &[gate_leaf(-13.0, 3.2, 0.7), gate_leaf(-6.0, 3.2, -0.7)],
         rests: &[
-            Rest { at: &[FRAC_PI_2, -FRAC_PI_2], joins: &[(ZoneId::LockYard, ZoneId::SluiceHouse)] },
+            Rest { at: &[FRAC_PI_2, -FRAC_PI_2], joins: &[(zones::LOCK_YARD, zones::SLUICE_HOUSE)] },
             Rest { at: &[0.0, 0.0], joins: &[] },
         ],
         start: 0,
         driver: Driver::Tide([SHUT, SHUT, OPEN_GATE, OPEN_GATE]),
-        door: Some((ZoneId::LockYard, ZoneId::SluiceHouse)),
+        door: Some((zones::LOCK_YARD, zones::SLUICE_HOUSE)),
     },
     // The Sea Gate (the East Chamber's north end): Open at Low and Rising, Shut at High and
     // Falling. Open, its Leaves fold south against the walls.
     Piece {
-        zone: ZoneId::SluiceHouse,
+        zone: zones::SLUICE_HOUSE,
         leaves: &[gate_leaf(6.0, 20.8, -0.7), gate_leaf(13.0, 20.8, 0.7)],
         rests: &[
-            Rest { at: &[FRAC_PI_2, -FRAC_PI_2], joins: &[(ZoneId::TollQuay, ZoneId::SluiceHouse)] },
+            Rest { at: &[FRAC_PI_2, -FRAC_PI_2], joins: &[(zones::TOLL_QUAY, zones::SLUICE_HOUSE)] },
             Rest { at: &[std::f32::consts::PI, -std::f32::consts::PI], joins: &[] },
         ],
         start: 1,
         driver: Driver::Tide([OPEN_GATE, OPEN_GATE, SHUT, SHUT]),
-        door: Some((ZoneId::TollQuay, ZoneId::SluiceHouse)),
+        door: Some((zones::TOLL_QUAY, zones::SLUICE_HOUSE)),
     },
 ];
 
 /// The chalk outlines: the cheap guns either side of Quick Revive on the Square's south wall, and
 /// one gun in each of four other Zones.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
-    (WeaponId::M14, ZoneId::TownSquare, at(0.0, GROUND + CHALK, -39.8), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::TownSquare, at(10.0, GROUND + CHALK, -39.8), Vec2::Y),
-    (WeaponId::Mp40, ZoneId::WeighHouse, at(-26.2, GROUND + CHALK, -18.0), Vec2::NEG_X),
-    (WeaponId::TrenchGun, ZoneId::LockYard, at(-33.8, GROUND + CHALK, 6.0), Vec2::X),
-    (WeaponId::Ak74u, ZoneId::CustomsHouse, at(30.0, GROUND + CHALK, 47.8), Vec2::NEG_Y),
+    (WeaponId::M14, zones::TOWN_SQUARE, at(0.0, GROUND + CHALK, -39.8), Vec2::Y),
+    (WeaponId::Olympia, zones::TOWN_SQUARE, at(10.0, GROUND + CHALK, -39.8), Vec2::Y),
+    (WeaponId::Mp40, zones::WEIGH_HOUSE, at(-26.2, GROUND + CHALK, -18.0), Vec2::NEG_X),
+    (WeaponId::TrenchGun, zones::LOCK_YARD, at(-33.8, GROUND + CHALK, 6.0), Vec2::X),
+    (WeaponId::Ak74u, zones::CUSTOMS_HOUSE, at(30.0, GROUND + CHALK, 47.8), Vec2::NEG_Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Brewery, two Doors
@@ -269,17 +262,17 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 /// the Dyke Road.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Brewery's west wall.
-    (ZoneId::Brewery, at(-79.35, GROUND, -26.0), Vec2::X),
+    (zones::BREWERY, at(-79.35, GROUND, -26.0), Vec2::X),
     // Against the Almshouse Court's south wall.
-    (ZoneId::AlmshouseCourt, at(0.0, GROUND, -55.35), Vec2::Y),
+    (zones::ALMSHOUSE_COURT, at(0.0, GROUND, -55.35), Vec2::Y),
     // Against the Warehouse's west wall, north of its Door.
-    (ZoneId::Warehouse, at(-55.35, GROUND, 20.0), Vec2::X),
+    (zones::WAREHOUSE, at(-55.35, GROUND, 20.0), Vec2::X),
     // Against the Shipyard's east wall.
-    (ZoneId::Shipyard, at(57.35, GROUND, 20.0), Vec2::NEG_X),
+    (zones::SHIPYARD, at(57.35, GROUND, 20.0), Vec2::NEG_X),
     // Against the Customs House's north wall.
-    (ZoneId::CustomsHouse, at(50.0, GROUND, 47.35), Vec2::NEG_Y),
+    (zones::CUSTOMS_HOUSE, at(50.0, GROUND, 47.35), Vec2::NEG_Y),
     // Against the Coal Yard's east wall.
-    (ZoneId::CoalYard, at(79.35, GROUND, 30.0), Vec2::NEG_X),
+    (zones::COAL_YARD, at(79.35, GROUND, 30.0), Vec2::NEG_X),
 ];
 
 const fn window(zone: ZoneId, x: f32, y: f32, z: f32, out: Vec2) -> (ZoneId, Vec3, Vec2) {
@@ -290,88 +283,87 @@ const fn window(zone: ZoneId, x: f32, y: f32, z: f32, out: Vec2) -> (ZoneId, Vec
 /// ground round the south of the town, some in a partition that fences a strip off a Zone's own
 /// floor, and the Dyke's two over the sea.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 30] = {
-    use ZoneId::*;
     [
         // 0-1: the Town Square's shopfronts, in a partition across its south-west corner.
-        window(TownSquare, -22.0, GROUND, -36.0, Vec2::NEG_Y),
-        window(TownSquare, -18.0, GROUND, -36.0, Vec2::NEG_Y),
+        window(zones::TOWN_SQUARE, -22.0, GROUND, -36.0, Vec2::NEG_Y),
+        window(zones::TOWN_SQUARE, -18.0, GROUND, -36.0, Vec2::NEG_Y),
         // 2-3: the Weigh House's hall windows, over the ground south of it.
-        window(WeighHouse, -50.0, GROUND, -40.0, Vec2::NEG_Y),
-        window(WeighHouse, -42.0, GROUND, -40.0, Vec2::NEG_Y),
+        window(zones::WEIGH_HOUSE, -50.0, GROUND, -40.0, Vec2::NEG_Y),
+        window(zones::WEIGH_HOUSE, -42.0, GROUND, -40.0, Vec2::NEG_Y),
         // 4-5: the Brewery's brewhouse windows.
-        window(Brewery, -56.0, GROUND, -52.0, Vec2::X),
-        window(Brewery, -56.0, GROUND, -46.0, Vec2::X),
+        window(zones::BREWERY, -56.0, GROUND, -52.0, Vec2::X),
+        window(zones::BREWERY, -56.0, GROUND, -46.0, Vec2::X),
         // 6-7: the Cheese Market's shutters.
-        window(CheeseMarket, 45.0, GROUND, -40.0, Vec2::NEG_Y),
-        window(CheeseMarket, 50.0, GROUND, -40.0, Vec2::NEG_Y),
+        window(zones::CHEESE_MARKET, 45.0, GROUND, -40.0, Vec2::NEG_Y),
+        window(zones::CHEESE_MARKET, 50.0, GROUND, -40.0, Vec2::NEG_Y),
         // 8-9: the almshouses' windows.
-        window(AlmshouseCourt, -26.0, GROUND, -52.0, Vec2::NEG_X),
-        window(AlmshouseCourt, -26.0, GROUND, -46.0, Vec2::NEG_X),
+        window(zones::ALMSHOUSE_COURT, -26.0, GROUND, -52.0, Vec2::NEG_X),
+        window(zones::ALMSHOUSE_COURT, -26.0, GROUND, -46.0, Vec2::NEG_X),
         // 10-11: the Windmill's: one at the foot, one onto the stage from the cap.
-        window(Windmill, -76.0, GROUND, 6.0, Vec2::NEG_X),
-        window(Windmill, -68.0, CREST, 36.0, Vec2::Y),
+        window(zones::WINDMILL, -76.0, GROUND, 6.0, Vec2::NEG_X),
+        window(zones::WINDMILL, -68.0, CREST, 36.0, Vec2::Y),
         // 12-13: the Warehouse's loading hatches.
-        window(Warehouse, -38.0, GROUND, 4.0, Vec2::X),
-        window(Warehouse, -38.0, GROUND, 8.0, Vec2::X),
+        window(zones::WAREHOUSE, -38.0, GROUND, 4.0, Vec2::X),
+        window(zones::WAREHOUSE, -38.0, GROUND, 8.0, Vec2::X),
         // 14-15: the lock keeper's hut window and a culvert grate.
-        window(LockYard, -32.0, GROUND, 20.0, Vec2::Y),
-        window(LockYard, -28.0, GROUND, 20.0, Vec2::Y),
+        window(zones::LOCK_YARD, -32.0, GROUND, 20.0, Vec2::Y),
+        window(zones::LOCK_YARD, -28.0, GROUND, 20.0, Vec2::Y),
         // 16: the sluice culvert grate at the island's north tip.
-        window(SluiceHouse, 0.0, GROUND, 20.0, Vec2::Y),
+        window(zones::SLUICE_HOUSE, 0.0, GROUND, 20.0, Vec2::Y),
         // 17: the tollhouse window.
-        window(TollQuay, 30.0, GROUND, 19.0, Vec2::X),
+        window(zones::TOLL_QUAY, 30.0, GROUND, 19.0, Vec2::X),
         // 18-19: the shipyard's shed windows.
-        window(Shipyard, 54.0, GROUND, 4.0, Vec2::X),
-        window(Shipyard, 54.0, GROUND, 8.0, Vec2::X),
+        window(zones::SHIPYARD, 54.0, GROUND, 4.0, Vec2::X),
+        window(zones::SHIPYARD, 54.0, GROUND, 8.0, Vec2::X),
         // 20-21: the bunker hatches.
-        window(CoalYard, 76.0, GROUND, 6.0, Vec2::X),
-        window(CoalYard, 76.0, GROUND, 10.0, Vec2::X),
+        window(zones::COAL_YARD, 76.0, GROUND, 6.0, Vec2::X),
+        window(zones::COAL_YARD, 76.0, GROUND, 10.0, Vec2::X),
         // 22-23: the smokehouse windows.
-        window(HerringQuay, -42.0, GROUND, 44.0, Vec2::Y),
-        window(HerringQuay, -38.0, GROUND, 44.0, Vec2::Y),
+        window(zones::HERRING_QUAY, -42.0, GROUND, 44.0, Vec2::Y),
+        window(zones::HERRING_QUAY, -38.0, GROUND, 44.0, Vec2::Y),
         // 24-25: the bonded stores' windows.
-        window(CustomsHouse, 30.0, GROUND, 44.0, Vec2::Y),
-        window(CustomsHouse, 34.0, GROUND, 44.0, Vec2::Y),
+        window(zones::CUSTOMS_HOUSE, 30.0, GROUND, 44.0, Vec2::Y),
+        window(zones::CUSTOMS_HOUSE, 34.0, GROUND, 44.0, Vec2::Y),
         // 26-27: the dyke's seaward parapet, where Zombies climb the sea face.
-        window(DykeRoad, -30.0, CREST, 60.0, Vec2::Y),
-        window(DykeRoad, 10.0, CREST, 60.0, Vec2::Y),
+        window(zones::DYKE_ROAD, -30.0, CREST, 60.0, Vec2::Y),
+        window(zones::DYKE_ROAD, 10.0, CREST, 60.0, Vec2::Y),
         // 28-29: the boiler house's windows.
-        window(PumpingStation, 55.0, CREST, 60.0, Vec2::Y),
-        window(PumpingStation, 70.0, CREST, 60.0, Vec2::Y),
+        window(zones::PUMPING_STATION, 55.0, CREST, 60.0, Vec2::Y),
+        window(zones::PUMPING_STATION, 70.0, CREST, 60.0, Vec2::Y),
     ]
 };
 
 /// The Hellhound Spawn Points: one in every Zone, and two each in the Town Square, the Herring
 /// Quay and the Shipyard.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 19] = [
-    (ZoneId::TownSquare, at(-8.0, GROUND, -20.0)),
-    (ZoneId::TownSquare, at(8.0, GROUND, -26.0)),
-    (ZoneId::WeighHouse, at(-34.0, GROUND, -30.0)),
-    (ZoneId::Brewery, at(-68.0, GROUND, -38.0)),
-    (ZoneId::CheeseMarket, at(36.0, GROUND, -18.0)),
-    (ZoneId::AlmshouseCourt, at(10.0, GROUND, -48.0)),
-    (ZoneId::Windmill, at(-68.0, GROUND, 12.0)),
-    (ZoneId::Warehouse, at(-46.0, GROUND, 16.0)),
-    (ZoneId::LockYard, at(-24.0, GROUND, 9.0)),
-    (ZoneId::SluiceHouse, at(0.0, GROUND, 2.5)),
-    (ZoneId::TollQuay, at(24.0, GROUND, 9.0)),
-    (ZoneId::Shipyard, at(46.0, GROUND, 8.0)),
-    (ZoneId::Shipyard, at(46.0, GROUND, 16.0)),
-    (ZoneId::CoalYard, at(68.0, GROUND, 20.0)),
-    (ZoneId::HerringQuay, at(-30.0, GROUND, 40.0)),
-    (ZoneId::HerringQuay, at(0.0, GROUND, 40.0)),
-    (ZoneId::CustomsHouse, at(44.0, GROUND, 40.0)),
-    (ZoneId::DykeRoad, at(-45.0, CREST, 54.0)),
-    (ZoneId::PumpingStation, at(54.0, CREST, 56.0)),
+    (zones::TOWN_SQUARE, at(-8.0, GROUND, -20.0)),
+    (zones::TOWN_SQUARE, at(8.0, GROUND, -26.0)),
+    (zones::WEIGH_HOUSE, at(-34.0, GROUND, -30.0)),
+    (zones::BREWERY, at(-68.0, GROUND, -38.0)),
+    (zones::CHEESE_MARKET, at(36.0, GROUND, -18.0)),
+    (zones::ALMSHOUSE_COURT, at(10.0, GROUND, -48.0)),
+    (zones::WINDMILL, at(-68.0, GROUND, 12.0)),
+    (zones::WAREHOUSE, at(-46.0, GROUND, 16.0)),
+    (zones::LOCK_YARD, at(-24.0, GROUND, 9.0)),
+    (zones::SLUICE_HOUSE, at(0.0, GROUND, 2.5)),
+    (zones::TOLL_QUAY, at(24.0, GROUND, 9.0)),
+    (zones::SHIPYARD, at(46.0, GROUND, 8.0)),
+    (zones::SHIPYARD, at(46.0, GROUND, 16.0)),
+    (zones::COAL_YARD, at(68.0, GROUND, 20.0)),
+    (zones::HERRING_QUAY, at(-30.0, GROUND, 40.0)),
+    (zones::HERRING_QUAY, at(0.0, GROUND, 40.0)),
+    (zones::CUSTOMS_HOUSE, at(44.0, GROUND, 40.0)),
+    (zones::DYKE_ROAD, at(-45.0, CREST, 54.0)),
+    (zones::PUMPING_STATION, at(54.0, CREST, 56.0)),
 ];
 
 /// The Special Spawn Points, where a Napalm or a Shrieker rises: the Town Square, the Herring
 /// Quay, the Shipyard and the Dyke Road.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::TownSquare, at(-14.0, GROUND, -28.0)),
-    (ZoneId::HerringQuay, at(-16.0, GROUND, 41.0)),
-    (ZoneId::Shipyard, at(52.0, GROUND, 14.0)),
-    (ZoneId::DykeRoad, at(-6.0, CREST, 54.0)),
+    (zones::TOWN_SQUARE, at(-14.0, GROUND, -28.0)),
+    (zones::HERRING_QUAY, at(-16.0, GROUND, 41.0)),
+    (zones::SHIPYARD, at(52.0, GROUND, 14.0)),
+    (zones::DYKE_ROAD, at(-6.0, CREST, 54.0)),
 ];
 
 /// The Canals, each at the layout's levels: the channel (-2.2) is Shallow at Low, the berms (-1.6)
@@ -386,18 +378,18 @@ const CANALS: [Canal; 3] = [
 /// Low), and two on its own berm, the pool Zone's side (active at Rising and Falling, at Mid). None
 /// is on a far berm.
 const WADING_POINTS: [(ZoneId, Vec3); 12] = [
-    (ZoneId::WeighHouse, at(-47.0, -2.2, -6.0)),
-    (ZoneId::CheeseMarket, at(22.0, -2.2, -6.0)),
-    (ZoneId::HerringQuay, at(-52.0, -2.2, 30.0)),
-    (ZoneId::CustomsHouse, at(43.0, -2.2, 30.0)),
-    (ZoneId::WeighHouse, at(-47.0, BERM, -10.25)),
-    (ZoneId::WeighHouse, at(-39.0, BERM, -10.25)),
-    (ZoneId::CheeseMarket, at(22.5, BERM, -10.25)),
-    (ZoneId::CheeseMarket, at(29.5, BERM, -10.25)),
-    (ZoneId::HerringQuay, at(-51.5, BERM, 34.25)),
-    (ZoneId::HerringQuay, at(-44.5, BERM, 34.25)),
-    (ZoneId::CustomsHouse, at(43.0, BERM, 34.25)),
-    (ZoneId::CustomsHouse, at(51.0, BERM, 34.25)),
+    (zones::WEIGH_HOUSE, at(-47.0, -2.2, -6.0)),
+    (zones::CHEESE_MARKET, at(22.0, -2.2, -6.0)),
+    (zones::HERRING_QUAY, at(-52.0, -2.2, 30.0)),
+    (zones::CUSTOMS_HOUSE, at(43.0, -2.2, 30.0)),
+    (zones::WEIGH_HOUSE, at(-47.0, BERM, -10.25)),
+    (zones::WEIGH_HOUSE, at(-39.0, BERM, -10.25)),
+    (zones::CHEESE_MARKET, at(22.5, BERM, -10.25)),
+    (zones::CHEESE_MARKET, at(29.5, BERM, -10.25)),
+    (zones::HERRING_QUAY, at(-51.5, BERM, 34.25)),
+    (zones::HERRING_QUAY, at(-44.5, BERM, 34.25)),
+    (zones::CUSTOMS_HOUSE, at(43.0, BERM, 34.25)),
+    (zones::CUSTOMS_HOUSE, at(51.0, BERM, 34.25)),
 ];
 
 /// Quay stone, timber and iron, for the pieces that aren't a Zone's wall.
@@ -409,15 +401,15 @@ const WHITE: Color = Color::srgb(0.9, 0.9, 0.86);
 
 // The Raised Floors.
 /// Pack-a-Punch's winch platform, between the two sluice winches, up steps from the north.
-const WINCH: RaisedFloor = RaisedFloor { zone: ZoneId::SluiceHouse, min: v(-2.5, 7.0), max: v(2.5, 13.0), height: GROUND + 0.6, colour: IRON };
+const WINCH: RaisedFloor = RaisedFloor { zone: zones::SLUICE_HOUSE, min: v(-2.5, 7.0), max: v(2.5, 13.0), height: GROUND + 0.6, colour: IRON };
 /// The Weigh House's scale dais, a step up with a ramp.
-const SCALE: RaisedFloor = RaisedFloor { zone: ZoneId::WeighHouse, min: v(-46.0, -32.0), max: v(-38.0, -26.0), height: GROUND + 0.4, colour: TIMBER };
+const SCALE: RaisedFloor = RaisedFloor { zone: zones::WEIGH_HOUSE, min: v(-46.0, -32.0), max: v(-38.0, -26.0), height: GROUND + 0.4, colour: TIMBER };
 /// The Cheese Market's weighing dais, a low stage with steps at both ends.
-const WEIGHING: RaisedFloor = RaisedFloor { zone: ZoneId::CheeseMarket, min: v(28.0, -32.0), max: v(38.0, -26.0), height: GROUND + 0.5, colour: TIMBER };
+const WEIGHING: RaisedFloor = RaisedFloor { zone: zones::CHEESE_MARKET, min: v(28.0, -32.0), max: v(38.0, -26.0), height: GROUND + 0.5, colour: TIMBER };
 /// The Windmill's stage at the dyke's height, on the mill's stone base.
-const STAGE: RaisedFloor = RaisedFloor { zone: ZoneId::Windmill, min: v(-73.0, 25.0), max: v(-63.0, 41.0), height: CREST, colour: STONE };
+const STAGE: RaisedFloor = RaisedFloor { zone: zones::WINDMILL, min: v(-73.0, 25.0), max: v(-63.0, 41.0), height: CREST, colour: STONE };
 /// The Humpback Bridge's deck, 4 m wide over the Town Canal, at the top of its two Slopes.
-const HUMPBACK: RaisedFloor = RaisedFloor { zone: ZoneId::Brewery, min: v(-70.0, -12.0), max: v(-66.0, 0.0), height: GROUND + 1.5, colour: STONE };
+const HUMPBACK: RaisedFloor = RaisedFloor { zone: zones::BREWERY, min: v(-70.0, -12.0), max: v(-66.0, 0.0), height: GROUND + 1.5, colour: STONE };
 
 const RAISED_FLOORS: [RaisedFloor; 5] = [WINCH, SCALE, WEIGHING, STAGE, HUMPBACK];
 
@@ -438,45 +430,45 @@ const fn ford_ramp(zone: ZoneId, x: f32, foot_z: f32, up: Vec2) -> Slope {
 /// approaches, and the little ones up onto the Raised Floors.
 const SLOPES: [Slope; 26] = [
     // The Windmill Ramp (D11), the Dyke Steps (D12, Trap 2) and the Coal Stair (PD3, Trap 3).
-    Slope { zone: ZoneId::DykeRoad, foot: at(-70.0, GROUND, 48.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: false, colour: STONE },
-    Slope { zone: ZoneId::DykeRoad, foot: at(-20.0, GROUND, 48.2 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: STONE },
-    Slope { zone: ZoneId::PumpingStation, foot: at(68.0, GROUND, 48.2 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: STONE },
+    Slope { zone: zones::DYKE_ROAD, foot: at(-70.0, GROUND, 48.2), up: Vec2::Y, run: RUN, rise: STOREY, width: FLIGHT, steps: false, colour: STONE },
+    Slope { zone: zones::DYKE_ROAD, foot: at(-20.0, GROUND, 48.2 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: STONE },
+    Slope { zone: zones::PUMPING_STATION, foot: at(68.0, GROUND, 48.2 + LANDING), up: Vec2::Y, run: RUN, rise: STOREY, width: TRAP_FLIGHT, steps: true, colour: STONE },
     // The Windmill's stage.
-    Slope { zone: ZoneId::Windmill, foot: at(-68.0, GROUND, 19.0), up: Vec2::Y, run: RUN, rise: STOREY, width: 3.0, steps: true, colour: STONE },
+    Slope { zone: zones::WINDMILL, foot: at(-68.0, GROUND, 19.0), up: Vec2::Y, run: RUN, rise: STOREY, width: 3.0, steps: true, colour: STONE },
     // The water stairs, an own one and a far one at each Ford.
-    water_stair(ZoneId::WeighHouse, -43.0, -12.0, Vec2::NEG_Y),
-    water_stair(ZoneId::WeighHouse, -43.0, 0.0, Vec2::Y),
-    water_stair(ZoneId::CheeseMarket, 26.0, -12.0, Vec2::NEG_Y),
-    water_stair(ZoneId::CheeseMarket, 26.0, 0.0, Vec2::Y),
-    water_stair(ZoneId::HerringQuay, -48.0, 36.0, Vec2::Y),
-    water_stair(ZoneId::HerringQuay, -48.0, 24.0, Vec2::NEG_Y),
-    water_stair(ZoneId::CustomsHouse, 47.0, 36.0, Vec2::Y),
-    water_stair(ZoneId::CustomsHouse, 47.0, 24.0, Vec2::NEG_Y),
+    water_stair(zones::WEIGH_HOUSE, -43.0, -12.0, Vec2::NEG_Y),
+    water_stair(zones::WEIGH_HOUSE, -43.0, 0.0, Vec2::Y),
+    water_stair(zones::CHEESE_MARKET, 26.0, -12.0, Vec2::NEG_Y),
+    water_stair(zones::CHEESE_MARKET, 26.0, 0.0, Vec2::Y),
+    water_stair(zones::HERRING_QUAY, -48.0, 36.0, Vec2::Y),
+    water_stair(zones::HERRING_QUAY, -48.0, 24.0, Vec2::NEG_Y),
+    water_stair(zones::CUSTOMS_HOUSE, 47.0, 36.0, Vec2::Y),
+    water_stair(zones::CUSTOMS_HOUSE, 47.0, 24.0, Vec2::NEG_Y),
     // The Humpback Bridge: up from the Brewery's yard to the deck, and down to the Windmill's.
-    Slope { zone: ZoneId::Brewery, foot: at(-68.0, GROUND, -20.0), up: Vec2::Y, run: 8.0, rise: 1.5, width: 4.0, steps: false, colour: STONE },
-    Slope { zone: ZoneId::Windmill, foot: at(-68.0, GROUND, 8.0), up: Vec2::NEG_Y, run: 8.0, rise: 1.5, width: 4.0, steps: false, colour: STONE },
+    Slope { zone: zones::BREWERY, foot: at(-68.0, GROUND, -20.0), up: Vec2::Y, run: 8.0, rise: 1.5, width: 4.0, steps: false, colour: STONE },
+    Slope { zone: zones::WINDMILL, foot: at(-68.0, GROUND, 8.0), up: Vec2::NEG_Y, run: 8.0, rise: 1.5, width: 4.0, steps: false, colour: STONE },
     // Up onto the winch platform, the scale dais and the weighing dais (from both ends).
-    Slope { zone: ZoneId::SluiceHouse, foot: at(0.0, GROUND, 14.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.6, width: 3.0, steps: true, colour: IRON },
-    Slope { zone: ZoneId::WeighHouse, foot: at(-42.0, GROUND, -24.8), up: Vec2::NEG_Y, run: 1.2, rise: 0.4, width: 3.0, steps: false, colour: TIMBER },
-    Slope { zone: ZoneId::CheeseMarket, foot: at(26.8, GROUND, -29.0), up: Vec2::X, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: TIMBER },
-    Slope { zone: ZoneId::CheeseMarket, foot: at(39.2, GROUND, -29.0), up: Vec2::NEG_X, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: TIMBER },
+    Slope { zone: zones::SLUICE_HOUSE, foot: at(0.0, GROUND, 14.2), up: Vec2::NEG_Y, run: 1.2, rise: 0.6, width: 3.0, steps: true, colour: IRON },
+    Slope { zone: zones::WEIGH_HOUSE, foot: at(-42.0, GROUND, -24.8), up: Vec2::NEG_Y, run: 1.2, rise: 0.4, width: 3.0, steps: false, colour: TIMBER },
+    Slope { zone: zones::CHEESE_MARKET, foot: at(26.8, GROUND, -29.0), up: Vec2::X, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: TIMBER },
+    Slope { zone: zones::CHEESE_MARKET, foot: at(39.2, GROUND, -29.0), up: Vec2::NEG_X, run: 1.2, rise: 0.5, width: 3.0, steps: true, colour: TIMBER },
     // The Fords' ramps, from each berm down to the channel, in line with its stair.
-    ford_ramp(ZoneId::WeighHouse, -43.0, -7.0, Vec2::NEG_Y),
-    ford_ramp(ZoneId::WeighHouse, -43.0, -5.0, Vec2::Y),
-    ford_ramp(ZoneId::CheeseMarket, 26.0, -7.0, Vec2::NEG_Y),
-    ford_ramp(ZoneId::CheeseMarket, 26.0, -5.0, Vec2::Y),
-    ford_ramp(ZoneId::HerringQuay, -48.0, 31.0, Vec2::Y),
-    ford_ramp(ZoneId::HerringQuay, -48.0, 29.0, Vec2::NEG_Y),
-    ford_ramp(ZoneId::CustomsHouse, 47.0, 31.0, Vec2::Y),
-    ford_ramp(ZoneId::CustomsHouse, 47.0, 29.0, Vec2::NEG_Y),
+    ford_ramp(zones::WEIGH_HOUSE, -43.0, -7.0, Vec2::NEG_Y),
+    ford_ramp(zones::WEIGH_HOUSE, -43.0, -5.0, Vec2::Y),
+    ford_ramp(zones::CHEESE_MARKET, 26.0, -7.0, Vec2::NEG_Y),
+    ford_ramp(zones::CHEESE_MARKET, 26.0, -5.0, Vec2::Y),
+    ford_ramp(zones::HERRING_QUAY, -48.0, 31.0, Vec2::Y),
+    ford_ramp(zones::HERRING_QUAY, -48.0, 29.0, Vec2::NEG_Y),
+    ford_ramp(zones::CUSTOMS_HOUSE, 47.0, 31.0, Vec2::Y),
+    ford_ramp(zones::CUSTOMS_HOUSE, 47.0, 29.0, Vec2::NEG_Y),
 ];
 
 /// The wells the three flights up the dyke climb out of, each in the floor of the Zone at its top,
 /// a storey deep, with a balustrade along each side.
 pub(super) const WELLS: [Sunken; 3] = [
-    Sunken { zone: ZoneId::DykeRoad, min: v(-72.0, 48.0), max: v(-68.0, 48.2 + RUN), depth: STOREY, rim: false },
-    Sunken { zone: ZoneId::DykeRoad, min: v(-22.8, 48.0), max: v(-17.2, 48.2 + LANDING + RUN), depth: STOREY, rim: false },
-    Sunken { zone: ZoneId::PumpingStation, min: v(65.2, 48.0), max: v(70.8, 48.2 + LANDING + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::DYKE_ROAD, min: v(-72.0, 48.0), max: v(-68.0, 48.2 + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::DYKE_ROAD, min: v(-22.8, 48.0), max: v(-17.2, 48.2 + LANDING + RUN), depth: STOREY, rim: false },
+    Sunken { zone: zones::PUMPING_STATION, min: v(65.2, 48.0), max: v(70.8, 48.2 + LANDING + RUN), depth: STOREY, rim: false },
 ];
 
 /// The Infills, one to three in each indoor Zone, so no two rooms share a shape. Each keeps clear
@@ -484,36 +476,35 @@ pub(super) const WELLS: [Sunken; 3] = [
 /// 1.1 m out of a wall, and none stands in or beside a Canal, a Ford, a stairwell or a Swing
 /// Bridge's span or landings: the water's extent is its highest, so they clear it at every Tide.
 const INFILLS: [Infill; 17] = {
-    use ZoneId::*;
     [
         // The Weigh House: a chimney breast in the west wall, a stair core in the east wall's
         // dry corner, and a pier in the south wall between the two windows.
-        infill(WeighHouse, (-56.0, -20.5), (-55.0, -17.5)),
-        infill(WeighHouse, (-27.0, -16.0), (-26.0, -13.6)),
-        infill(WeighHouse, (-46.8, -40.0), (-45.2, -39.0)),
+        infill(zones::WEIGH_HOUSE, (-56.0, -20.5), (-55.0, -17.5)),
+        infill(zones::WEIGH_HOUSE, (-27.0, -16.0), (-26.0, -13.6)),
+        infill(zones::WEIGH_HOUSE, (-46.8, -40.0), (-45.2, -39.0)),
         // The Brewery: a cupboard in the north-west corner, a flue breast in the west wall past
         // the Box, and a pier in the north wall.
-        infill(Brewery, (-80.0, -56.0), (-79.0, -55.0)),
-        infill(Brewery, (-80.0, -35.5), (-79.0, -32.5)),
-        infill(Brewery, (-68.5, -56.0), (-67.0, -55.0)),
+        infill(zones::BREWERY, (-80.0, -56.0), (-79.0, -55.0)),
+        infill(zones::BREWERY, (-80.0, -35.5), (-79.0, -32.5)),
+        infill(zones::BREWERY, (-68.5, -56.0), (-67.0, -55.0)),
         // The Warehouse: a hoist-motor cupboard in the north-west corner, a nib in the west wall
         // between its Door and the Box, and a buttress in the east wall past Speed Cola.
-        infill(Warehouse, (-56.0, 0.0), (-54.9, 1.4)),
-        infill(Warehouse, (-56.0, 14.6), (-55.1, 17.2)),
-        infill(Warehouse, (-35.0, 20.0), (-34.0, 22.0)),
+        infill(zones::WAREHOUSE, (-56.0, 0.0), (-54.9, 1.4)),
+        infill(zones::WAREHOUSE, (-56.0, 14.6), (-55.1, 17.2)),
+        infill(zones::WAREHOUSE, (-35.0, 20.0), (-34.0, 22.0)),
         // The Sluice House: a gear housing against each long wall inside, offset along it.
-        infill(SluiceHouse, (-5.0, 8.5), (-4.1, 11.5)),
-        infill(SluiceHouse, (4.1, 12.4), (5.0, 14.0)),
+        infill(zones::SLUICE_HOUSE, (-5.0, 8.5), (-4.1, 11.5)),
+        infill(zones::SLUICE_HOUSE, (4.1, 12.4), (5.0, 14.0)),
         // The Customs House: a pier in the north wall, a strongroom in the north-west corner and
         // a bonded-store nib in the east wall.
-        infill(CustomsHouse, (38.5, 47.0), (40.0, 48.0)),
-        infill(CustomsHouse, (14.0, 44.8), (15.0, 48.0)),
-        infill(CustomsHouse, (57.0, 44.5), (58.0, 47.0)),
+        infill(zones::CUSTOMS_HOUSE, (38.5, 47.0), (40.0, 48.0)),
+        infill(zones::CUSTOMS_HOUSE, (14.0, 44.8), (15.0, 48.0)),
+        infill(zones::CUSTOMS_HOUSE, (57.0, 44.5), (58.0, 47.0)),
         // The Pumping Station: a stair core in the corner by the dyke's edge, a pier in the
         // seaward wall between the windows, and a cupboard in the far corner.
-        infill(PumpingStation, (44.0, 48.0), (45.0, 49.0)),
-        infill(PumpingStation, (59.6, 58.9), (60.8, 60.0)),
-        infill(PumpingStation, (78.9, 58.9), (80.0, 60.0)),
+        infill(zones::PUMPING_STATION, (44.0, 48.0), (45.0, 49.0)),
+        infill(zones::PUMPING_STATION, (59.6, 58.9), (60.8, 60.0)),
+        infill(zones::PUMPING_STATION, (78.9, 58.9), (80.0, 60.0)),
     ]
 };
 
@@ -522,112 +513,111 @@ const INFILLS: [Infill; 17] = {
 /// the Coal Yard's heaps. The Levers' plinths (8) and the tide boards (6) are here too.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Town Square: the pump on its 5 m base, stalls, bollards, and a Lever for the
         // Market Bridge.
-        p(Barrel, TownSquare, -4.0, GROUND, -24.0, (5.0, 1.4, 5.0)),
-        p(Counter, TownSquare, 8.0, GROUND, -18.0, (3.0, 1.1, 1.2)),
-        p(Counter, TownSquare, -14.0, GROUND, -16.0, (3.0, 1.1, 1.2)),
-        p(Crate, TownSquare, 14.0, GROUND, -30.0, (1.2, 1.0, 1.2)),
-        p(Barrel, TownSquare, 15.5, GROUND, -14.0, (0.5, 0.9, 0.5)),
-        p(Barrel, TownSquare, 1.0, GROUND, -13.6, (0.5, 0.9, 0.5)),
-        p(Machine, TownSquare, -16.5, GROUND, -13.0, (0.5, 1.1, 0.5)),
-        p(Shelf, TownSquare, -12.0, GROUND, -11.6, (0.3, 2.0, 1.0)),
+        p(Barrel, zones::TOWN_SQUARE, -4.0, GROUND, -24.0, (5.0, 1.4, 5.0)),
+        p(Counter, zones::TOWN_SQUARE, 8.0, GROUND, -18.0, (3.0, 1.1, 1.2)),
+        p(Counter, zones::TOWN_SQUARE, -14.0, GROUND, -16.0, (3.0, 1.1, 1.2)),
+        p(Crate, zones::TOWN_SQUARE, 14.0, GROUND, -30.0, (1.2, 1.0, 1.2)),
+        p(Barrel, zones::TOWN_SQUARE, 15.5, GROUND, -14.0, (0.5, 0.9, 0.5)),
+        p(Barrel, zones::TOWN_SQUARE, 1.0, GROUND, -13.6, (0.5, 0.9, 0.5)),
+        p(Machine, zones::TOWN_SQUARE, -16.5, GROUND, -13.0, (0.5, 1.1, 0.5)),
+        p(Shelf, zones::TOWN_SQUARE, -12.0, GROUND, -11.6, (0.3, 2.0, 1.0)),
         // The Weigh House: the great beam scale on its dais, sacks and barrels.
-        p(Machine, WeighHouse, -42.0, GROUND + 0.4, -29.0, (2.4, 2.4, 1.0)),
-        p(Crate, WeighHouse, -53.5, GROUND, -37.0, (1.4, 1.2, 1.4)),
-        p(Barrel, WeighHouse, -30.0, GROUND, -37.5, (0.9, 1.0, 0.9)),
-        p(Barrel, WeighHouse, -52.5, GROUND, -20.0, (0.9, 1.0, 0.9)),
-        p(Crate, WeighHouse, -32.0, GROUND, -36.0, (1.2, 1.2, 1.2)),
+        p(Machine, zones::WEIGH_HOUSE, -42.0, GROUND + 0.4, -29.0, (2.4, 2.4, 1.0)),
+        p(Crate, zones::WEIGH_HOUSE, -53.5, GROUND, -37.0, (1.4, 1.2, 1.4)),
+        p(Barrel, zones::WEIGH_HOUSE, -30.0, GROUND, -37.5, (0.9, 1.0, 0.9)),
+        p(Barrel, zones::WEIGH_HOUSE, -52.5, GROUND, -20.0, (0.9, 1.0, 0.9)),
+        p(Crate, zones::WEIGH_HOUSE, -32.0, GROUND, -36.0, (1.2, 1.2, 1.2)),
         // The Brewery: copper vats, barrel stacks, a dray cart in the yard.
-        p(Barrel, Brewery, -72.0, GROUND, -44.0, (2.4, 3.0, 2.4)),
-        p(Barrel, Brewery, -66.0, GROUND, -44.0, (2.4, 3.0, 2.4)),
-        p(Barrel, Brewery, -72.0, GROUND, -34.0, (2.4, 3.0, 2.4)),
-        p(Crate, Brewery, -78.5, GROUND, -50.0, (1.6, 1.4, 1.6)),
-        p(Barrel, Brewery, -77.5, GROUND, -40.0, (0.9, 1.0, 0.9)),
-        p(Counter, Brewery, -64.0, GROUND, -28.0, (3.0, 0.9, 1.4)),
+        p(Barrel, zones::BREWERY, -72.0, GROUND, -44.0, (2.4, 3.0, 2.4)),
+        p(Barrel, zones::BREWERY, -66.0, GROUND, -44.0, (2.4, 3.0, 2.4)),
+        p(Barrel, zones::BREWERY, -72.0, GROUND, -34.0, (2.4, 3.0, 2.4)),
+        p(Crate, zones::BREWERY, -78.5, GROUND, -50.0, (1.6, 1.4, 1.6)),
+        p(Barrel, zones::BREWERY, -77.5, GROUND, -40.0, (0.9, 1.0, 0.9)),
+        p(Counter, zones::BREWERY, -64.0, GROUND, -28.0, (3.0, 0.9, 1.4)),
         // The Cheese Market: waist-high cheese racks, porters' sledges.
-        p(Shelf, CheeseMarket, 24.0, GROUND, -36.0, (0.5, 1.0, 4.0)),
-        p(Shelf, CheeseMarket, 34.0, GROUND, -20.0, (4.0, 1.0, 0.5)),
-        p(Shelf, CheeseMarket, 44.0, GROUND, -30.0, (0.5, 1.0, 4.0)),
-        p(Crate, CheeseMarket, 50.0, GROUND, -20.0, (1.2, 0.9, 1.2)),
-        p(Machine, CheeseMarket, 35.0, GROUND + 0.5, -29.0, (1.4, 1.2, 0.8)),
-        p(Machine, CheeseMarket, 47.5, GROUND, -15.0, (0.5, 1.1, 0.5)),
-        p(Shelf, CheeseMarket, 51.0, GROUND, -13.6, (0.3, 2.0, 1.0)),
+        p(Shelf, zones::CHEESE_MARKET, 24.0, GROUND, -36.0, (0.5, 1.0, 4.0)),
+        p(Shelf, zones::CHEESE_MARKET, 34.0, GROUND, -20.0, (4.0, 1.0, 0.5)),
+        p(Shelf, zones::CHEESE_MARKET, 44.0, GROUND, -30.0, (0.5, 1.0, 4.0)),
+        p(Crate, zones::CHEESE_MARKET, 50.0, GROUND, -20.0, (1.2, 0.9, 1.2)),
+        p(Machine, zones::CHEESE_MARKET, 35.0, GROUND + 0.5, -29.0, (1.4, 1.2, 0.8)),
+        p(Machine, zones::CHEESE_MARKET, 47.5, GROUND, -15.0, (0.5, 1.1, 0.5)),
+        p(Shelf, zones::CHEESE_MARKET, 51.0, GROUND, -13.6, (0.3, 2.0, 1.0)),
         // The Almshouse Court: a small garden, a well, benches.
-        p(Barrel, AlmshouseCourt, 8.0, GROUND, -48.0, (1.6, 0.9, 1.6)),
-        p(Bench, AlmshouseCourt, -16.0, GROUND, -52.0, (3.0, 0.9, 0.7)),
-        p(Bench, AlmshouseCourt, 22.0, GROUND, -52.0, (3.0, 0.9, 0.7)),
-        p(Rubble, AlmshouseCourt, 30.0, GROUND, -46.0, (1.6, 0.9, 1.6)),
-        p(Rubble, AlmshouseCourt, -10.0, GROUND, -44.0, (1.4, 0.8, 1.4)),
+        p(Barrel, zones::ALMSHOUSE_COURT, 8.0, GROUND, -48.0, (1.6, 0.9, 1.6)),
+        p(Bench, zones::ALMSHOUSE_COURT, -16.0, GROUND, -52.0, (3.0, 0.9, 0.7)),
+        p(Bench, zones::ALMSHOUSE_COURT, 22.0, GROUND, -52.0, (3.0, 0.9, 0.7)),
+        p(Rubble, zones::ALMSHOUSE_COURT, 30.0, GROUND, -46.0, (1.6, 0.9, 1.6)),
+        p(Rubble, zones::ALMSHOUSE_COURT, -10.0, GROUND, -44.0, (1.4, 0.8, 1.4)),
         // The Windmill: millstones, sacks, still sails; the stage's cap on the stone base.
-        p(Barrel, Windmill, -64.0, GROUND, 6.0, (1.4, 0.6, 1.4)),
-        p(Crate, Windmill, -78.0, GROUND, 18.0, (1.6, 1.2, 1.6)),
-        p(Crate, Windmill, -60.0, GROUND, 22.0, (1.4, 1.1, 1.4)),
-        p(Counter, Windmill, -60.0, GROUND, 40.0, (2.0, 1.0, 1.2)),
-        p(Pillar, Windmill, -72.0, CREST, 40.0, (0.5, 3.0, 0.5)),
-        p(Pillar, Windmill, -64.0, CREST, 40.0, (0.5, 3.0, 0.5)),
+        p(Barrel, zones::WINDMILL, -64.0, GROUND, 6.0, (1.4, 0.6, 1.4)),
+        p(Crate, zones::WINDMILL, -78.0, GROUND, 18.0, (1.6, 1.2, 1.6)),
+        p(Crate, zones::WINDMILL, -60.0, GROUND, 22.0, (1.4, 1.1, 1.4)),
+        p(Counter, zones::WINDMILL, -60.0, GROUND, 40.0, (2.0, 1.0, 1.2)),
+        p(Pillar, zones::WINDMILL, -72.0, CREST, 40.0, (0.5, 3.0, 0.5)),
+        p(Pillar, zones::WINDMILL, -64.0, CREST, 40.0, (0.5, 3.0, 0.5)),
         // The Warehouse: hoist beams, crates, sacks by both water doors.
-        p(Crate, Warehouse, -52.0, GROUND, 4.0, (1.6, 1.4, 1.6)),
-        p(Crate, Warehouse, -50.0, GROUND, 20.0, (1.6, 1.4, 1.6)),
-        p(Crate, Warehouse, -42.0, GROUND, 12.0, (1.2, 1.2, 1.2)),
-        p(Pillar, Warehouse, -45.0, GROUND, 8.0, (0.6, 4.0, 0.6)),
-        p(Pillar, Warehouse, -45.0, GROUND, 17.0, (0.6, 4.0, 0.6)),
-        p(Shelf, Warehouse, -36.5, GROUND, 17.5, (0.5, 2.2, 3.0)),
+        p(Crate, zones::WAREHOUSE, -52.0, GROUND, 4.0, (1.6, 1.4, 1.6)),
+        p(Crate, zones::WAREHOUSE, -50.0, GROUND, 20.0, (1.6, 1.4, 1.6)),
+        p(Crate, zones::WAREHOUSE, -42.0, GROUND, 12.0, (1.2, 1.2, 1.2)),
+        p(Pillar, zones::WAREHOUSE, -45.0, GROUND, 8.0, (0.6, 4.0, 0.6)),
+        p(Pillar, zones::WAREHOUSE, -45.0, GROUND, 17.0, (0.6, 4.0, 0.6)),
+        p(Shelf, zones::WAREHOUSE, -36.5, GROUND, 17.5, (0.5, 2.2, 3.0)),
         // The Lock Yard: the lock keeper's hut, capstans, bollards, a tide board.
-        p(Crate, LockYard, -29.0, GROUND, 8.0, (2.4, 2.2, 2.4)),
-        p(Barrel, LockYard, -18.0, GROUND, 14.0, (0.7, 0.9, 0.7)),
-        p(Barrel, LockYard, -26.0, GROUND, 16.0, (0.7, 0.9, 0.7)),
-        p(Shelf, LockYard, -17.5, GROUND, 1.6, (0.3, 2.0, 1.0)),
-        p(Machine, LockYard, -17.5, GROUND, 4.0, (0.5, 1.1, 0.5)),
-        p(Machine, LockYard, -18.5, GROUND, 21.5, (0.5, 1.1, 0.5)),
-        p(Shelf, LockYard, -20.5, GROUND, 22.0, (1.0, 2.0, 0.3)),
+        p(Crate, zones::LOCK_YARD, -29.0, GROUND, 8.0, (2.4, 2.2, 2.4)),
+        p(Barrel, zones::LOCK_YARD, -18.0, GROUND, 14.0, (0.7, 0.9, 0.7)),
+        p(Barrel, zones::LOCK_YARD, -26.0, GROUND, 16.0, (0.7, 0.9, 0.7)),
+        p(Shelf, zones::LOCK_YARD, -17.5, GROUND, 1.6, (0.3, 2.0, 1.0)),
+        p(Machine, zones::LOCK_YARD, -17.5, GROUND, 4.0, (0.5, 1.1, 0.5)),
+        p(Machine, zones::LOCK_YARD, -18.5, GROUND, 21.5, (0.5, 1.1, 0.5)),
+        p(Shelf, zones::LOCK_YARD, -20.5, GROUND, 22.0, (1.0, 2.0, 0.3)),
         // The Sluice House: the two winches and their gear wheels.
-        p(Machine, SluiceHouse, -2.0, GROUND + 0.6, 11.0, (0.9, 1.6, 0.9)),
-        p(Machine, SluiceHouse, 2.0, GROUND + 0.6, 11.0, (0.9, 1.6, 0.9)),
+        p(Machine, zones::SLUICE_HOUSE, -2.0, GROUND + 0.6, 11.0, (0.9, 1.6, 0.9)),
+        p(Machine, zones::SLUICE_HOUSE, 2.0, GROUND + 0.6, 11.0, (0.9, 1.6, 0.9)),
         // The Toll Quay: the tollhouse booth, a barrier pole, a tide board.
-        p(Crate, TollQuay, 20.0, GROUND, 8.0, (1.8, 2.2, 1.8)),
-        p(Counter, TollQuay, 26.0, GROUND, 15.0, (1.0, 1.0, 2.2)),
-        p(Shelf, TollQuay, 17.0, GROUND, 18.0, (0.3, 2.0, 1.0)),
-        p(Machine, TollQuay, 31.5, GROUND, 23.3, (0.5, 1.1, 0.5)),
-        p(Machine, TollQuay, 20.5, GROUND, 22.5, (0.5, 1.1, 0.5)),
+        p(Crate, zones::TOLL_QUAY, 20.0, GROUND, 8.0, (1.8, 2.2, 1.8)),
+        p(Counter, zones::TOLL_QUAY, 26.0, GROUND, 15.0, (1.0, 1.0, 2.2)),
+        p(Shelf, zones::TOLL_QUAY, 17.0, GROUND, 18.0, (0.3, 2.0, 1.0)),
+        p(Machine, zones::TOLL_QUAY, 31.5, GROUND, 23.3, (0.5, 1.1, 0.5)),
+        p(Machine, zones::TOLL_QUAY, 20.5, GROUND, 22.5, (0.5, 1.1, 0.5)),
         // The Shipyard: a hull on the stocks (a wall to weave round), timber stacks.
-        p(Counter, Shipyard, 44.0, GROUND, 12.0, (10.0, 2.4, 3.0)),
-        p(Crate, Shipyard, 38.0, GROUND, 4.0, (3.0, 1.6, 1.4)),
-        p(Crate, Shipyard, 38.0, GROUND, 20.0, (3.0, 1.6, 1.4)),
-        p(Machine, Shipyard, 48.0, GROUND, 1.2, (0.5, 1.1, 0.5)),
-        p(Machine, Shipyard, 39.0, GROUND, 1.3, (0.5, 1.1, 0.5)),
+        p(Counter, zones::SHIPYARD, 44.0, GROUND, 12.0, (10.0, 2.4, 3.0)),
+        p(Crate, zones::SHIPYARD, 38.0, GROUND, 4.0, (3.0, 1.6, 1.4)),
+        p(Crate, zones::SHIPYARD, 38.0, GROUND, 20.0, (3.0, 1.6, 1.4)),
+        p(Machine, zones::SHIPYARD, 48.0, GROUND, 1.2, (0.5, 1.1, 0.5)),
+        p(Machine, zones::SHIPYARD, 39.0, GROUND, 1.3, (0.5, 1.1, 0.5)),
         // The Coal Yard: coal heaps (tall), a hoist frame, wagons on rails.
-        p(Rubble, CoalYard, 68.0, GROUND, 8.0, (4.0, 2.4, 4.0)),
-        p(Rubble, CoalYard, 72.0, GROUND, 30.0, (4.0, 2.4, 4.0)),
-        p(Rubble, CoalYard, 64.0, GROUND, 38.0, (3.0, 2.0, 3.0)),
-        p(Machine, CoalYard, 66.0, GROUND, 24.0, (2.4, 1.4, 1.4)),
-        p(Pillar, CoalYard, 78.0, GROUND, 24.0, (0.6, 3.5, 0.6)),
+        p(Rubble, zones::COAL_YARD, 68.0, GROUND, 8.0, (4.0, 2.4, 4.0)),
+        p(Rubble, zones::COAL_YARD, 72.0, GROUND, 30.0, (4.0, 2.4, 4.0)),
+        p(Rubble, zones::COAL_YARD, 64.0, GROUND, 38.0, (3.0, 2.0, 3.0)),
+        p(Machine, zones::COAL_YARD, 66.0, GROUND, 24.0, (2.4, 1.4, 1.4)),
+        p(Pillar, zones::COAL_YARD, 78.0, GROUND, 24.0, (0.6, 3.5, 0.6)),
         // The Herring Quay: herring barrels, net racks, the smokehouse; barges lie beyond the rail.
-        p(Barrel, HerringQuay, -50.0, GROUND, 40.0, (0.9, 1.0, 0.9)),
-        p(Barrel, HerringQuay, -34.0, GROUND, 39.0, (0.9, 1.0, 0.9)),
-        p(Shelf, HerringQuay, -28.0, GROUND, 41.0, (3.0, 2.2, 0.5)),
-        p(Shelf, HerringQuay, -6.0, GROUND, 42.0, (3.0, 2.2, 0.5)),
-        p(Crate, HerringQuay, 6.0, GROUND, 41.0, (1.4, 1.2, 1.4)),
-        p(Machine, HerringQuay, -26.5, GROUND, 38.0, (0.5, 1.1, 0.5)),
-        p(Shelf, HerringQuay, -22.0, GROUND, 38.0, (1.0, 2.0, 0.3)),
+        p(Barrel, zones::HERRING_QUAY, -50.0, GROUND, 40.0, (0.9, 1.0, 0.9)),
+        p(Barrel, zones::HERRING_QUAY, -34.0, GROUND, 39.0, (0.9, 1.0, 0.9)),
+        p(Shelf, zones::HERRING_QUAY, -28.0, GROUND, 41.0, (3.0, 2.2, 0.5)),
+        p(Shelf, zones::HERRING_QUAY, -6.0, GROUND, 42.0, (3.0, 2.2, 0.5)),
+        p(Crate, zones::HERRING_QUAY, 6.0, GROUND, 41.0, (1.4, 1.2, 1.4)),
+        p(Machine, zones::HERRING_QUAY, -26.5, GROUND, 38.0, (0.5, 1.1, 0.5)),
+        p(Shelf, zones::HERRING_QUAY, -22.0, GROUND, 38.0, (1.0, 2.0, 0.3)),
         // The Customs House: counters, bonded casks, a wall clock.
-        p(Counter, CustomsHouse, 24.0, GROUND, 42.0, (4.0, 1.1, 1.0)),
-        p(Barrel, CustomsHouse, 46.0, GROUND, 41.0, (0.9, 1.0, 0.9)),
-        p(Barrel, CustomsHouse, 54.0, GROUND, 41.0, (0.9, 1.0, 0.9)),
-        p(Machine, CustomsHouse, 28.0, GROUND, 38.5, (0.5, 1.1, 0.5)),
-        p(Shelf, CustomsHouse, 20.0, GROUND, 37.5, (0.3, 2.0, 1.0)),
+        p(Counter, zones::CUSTOMS_HOUSE, 24.0, GROUND, 42.0, (4.0, 1.1, 1.0)),
+        p(Barrel, zones::CUSTOMS_HOUSE, 46.0, GROUND, 41.0, (0.9, 1.0, 0.9)),
+        p(Barrel, zones::CUSTOMS_HOUSE, 54.0, GROUND, 41.0, (0.9, 1.0, 0.9)),
+        p(Machine, zones::CUSTOMS_HOUSE, 28.0, GROUND, 38.5, (0.5, 1.1, 0.5)),
+        p(Shelf, zones::CUSTOMS_HOUSE, 20.0, GROUND, 37.5, (0.3, 2.0, 1.0)),
         // The Dyke Road: bollards, low sandbag stacks, a beacon mast.
-        p(Sandbags, DykeRoad, -50.0, CREST, 56.0, (2.4, 1.0, 0.8)),
-        p(Sandbags, DykeRoad, -2.0, CREST, 56.0, (2.4, 1.0, 0.8)),
-        p(Barrel, DykeRoad, 20.0, CREST, 55.0, (0.5, 0.8, 0.5)),
-        p(Pillar, DykeRoad, 30.0, CREST, 55.0, (0.5, 6.0, 0.5)),
-        p(Crate, DykeRoad, -60.0, CREST, 56.0, (1.2, 1.0, 1.2)),
+        p(Sandbags, zones::DYKE_ROAD, -50.0, CREST, 56.0, (2.4, 1.0, 0.8)),
+        p(Sandbags, zones::DYKE_ROAD, -2.0, CREST, 56.0, (2.4, 1.0, 0.8)),
+        p(Barrel, zones::DYKE_ROAD, 20.0, CREST, 55.0, (0.5, 0.8, 0.5)),
+        p(Pillar, zones::DYKE_ROAD, 30.0, CREST, 55.0, (0.5, 6.0, 0.5)),
+        p(Crate, zones::DYKE_ROAD, -60.0, CREST, 56.0, (1.2, 1.0, 1.2)),
         // The Pumping Station: the beam engine (the centrepiece), boilers.
-        p(Machine, PumpingStation, 62.0, CREST, 54.0, (6.0, 2.6, 2.4)),
-        p(Machine, PumpingStation, 49.0, CREST, 52.0, (2.0, 2.2, 2.0)),
-        p(Machine, PumpingStation, 76.0, CREST, 52.0, (2.0, 2.2, 2.0)),
+        p(Machine, zones::PUMPING_STATION, 62.0, CREST, 54.0, (6.0, 2.6, 2.4)),
+        p(Machine, zones::PUMPING_STATION, 49.0, CREST, 52.0, (2.0, 2.2, 2.0)),
+        p(Machine, zones::PUMPING_STATION, 76.0, CREST, 52.0, (2.0, 2.2, 2.0)),
     ]
 };
 
@@ -668,7 +658,7 @@ fn pocket(b: &mut Builder, centre: Vec3, out: Vec2) {
     const POCKET: f32 = 4.0;
     const WALL: f32 = 0.3;
     const HEIGHT: f32 = 2.6;
-    let outside = palette(None);
+    let outside = palette(MapId::Polder, None);
     let out3 = Vec3::new(out.x, 0.0, out.y);
     let across = Vec3::new(out.y.abs(), 0.0, out.x.abs());
     let depth = out3.abs();
@@ -688,7 +678,6 @@ fn pocket(b: &mut Builder, centre: Vec3, out: Vec2) {
 
 /// The walls and Doors of the town, the dyke and the bridges.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
     // The town wall: the Brewery's, the canal's culverts, the Windmill's, and the dyke's ends.
     zwall(b, -80.0, (-56.0, -12.0), GROUND, H, vec![]);
     zwall(b, -80.0, (-12.0, 0.0), -4.5, 8.5, vec![]);
@@ -703,17 +692,17 @@ fn build(b: &mut Builder) {
     // The south bank's south wall: the Weigh House's, the Square's and the Cheese Market's over
     // the Almshouse Court, with the Doors to the Court, and the shopfronts' strip.
     xwall(b, (-56.0, -26.0), -40.0, GROUND, H, vec![(-50.0, Gap::Window), (-42.0, Gap::Window)]);
-    xwall(b, (-26.0, 18.0), -40.0, GROUND, H, vec![(-6.0, door(TownSquare, AlmshouseCourt, DOOR_PRICE_TOWN_SQUARE_ALMSHOUSE_COURT))]);
-    xwall(b, (18.0, 54.0), -40.0, GROUND, H, vec![(29.0, door(CheeseMarket, AlmshouseCourt, DOOR_PRICE_CHEESE_MARKET_ALMSHOUSE_COURT)), (45.0, Gap::Window), (50.0, Gap::Window)]);
+    xwall(b, (-26.0, 18.0), -40.0, GROUND, H, vec![(-6.0, door(zones::TOWN_SQUARE, zones::ALMSHOUSE_COURT, DOOR_PRICE_TOWN_SQUARE_ALMSHOUSE_COURT))]);
+    xwall(b, (18.0, 54.0), -40.0, GROUND, H, vec![(29.0, door(zones::CHEESE_MARKET, zones::ALMSHOUSE_COURT, DOOR_PRICE_CHEESE_MARKET_ALMSHOUSE_COURT)), (45.0, Gap::Window), (50.0, Gap::Window)]);
     xwall(b, (-24.0, -16.0), -36.0, GROUND, H, vec![(-22.0, Gap::Window), (-18.0, Gap::Window)]);
     zwall(b, -24.0, (-40.0, -36.0), GROUND, H, vec![]);
     zwall(b, -16.0, (-40.0, -36.0), GROUND, H, vec![]);
     // West and east walls of the south bank, and the Court's ends.
     zwall(b, -56.0, (-56.0, -40.0), GROUND, H, vec![(-52.0, Gap::Window), (-46.0, Gap::Window)]);
-    zwall(b, -56.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(WeighHouse, Brewery, DOOR_PRICE_WEIGH_HOUSE_BREWERY))]);
+    zwall(b, -56.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(zones::WEIGH_HOUSE, zones::BREWERY, DOOR_PRICE_WEIGH_HOUSE_BREWERY))]);
     zwall(b, -26.0, (-56.0, -40.0), GROUND, H, vec![(-52.0, Gap::Window), (-46.0, Gap::Window)]);
-    zwall(b, -26.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(TownSquare, WeighHouse, DOOR_PRICE_TOWN_SQUARE_WEIGH_HOUSE))]);
-    zwall(b, 18.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(TownSquare, CheeseMarket, DOOR_PRICE_TOWN_SQUARE_CHEESE_MARKET))]);
+    zwall(b, -26.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(zones::TOWN_SQUARE, zones::WEIGH_HOUSE, DOOR_PRICE_TOWN_SQUARE_WEIGH_HOUSE))]);
+    zwall(b, 18.0, (-40.0, -12.0), GROUND, H, vec![(-26.0, door(zones::TOWN_SQUARE, zones::CHEESE_MARKET, DOOR_PRICE_TOWN_SQUARE_CHEESE_MARKET))]);
     zwall(b, 40.0, (-56.0, -40.0), GROUND, H, vec![]);
     zwall(b, 54.0, (-40.0, -12.0), GROUND, H, vec![]);
 
@@ -730,10 +719,10 @@ fn build(b: &mut Builder) {
     xwall(b, (27.0, 42.0), -12.0, GROUND, RAIL, vec![]);
     xwall(b, (46.0, 54.0), -12.0, GROUND, RAIL, vec![]);
     // The Market Bridge's pen (D4) and the Cheese Bridge's (D6).
-    xwall(b, (-24.0, -20.0), -16.0, GROUND, FENCE, vec![(-22.0, gate(TownSquare, LockYard, DOOR_PRICE_TOWN_SQUARE_LOCK_YARD))]);
+    xwall(b, (-24.0, -20.0), -16.0, GROUND, FENCE, vec![(-22.0, gate(zones::TOWN_SQUARE, zones::LOCK_YARD, DOOR_PRICE_TOWN_SQUARE_LOCK_YARD))]);
     zwall(b, -24.0, (-16.0, -12.0), GROUND, FENCE, vec![]);
     zwall(b, -20.0, (-16.0, -12.0), GROUND, FENCE, vec![]);
-    xwall(b, (42.0, 46.0), -16.0, GROUND, FENCE, vec![(44.0, gate(CheeseMarket, Shipyard, DOOR_PRICE_CHEESE_MARKET_SHIPYARD))]);
+    xwall(b, (42.0, 46.0), -16.0, GROUND, FENCE, vec![(44.0, gate(zones::CHEESE_MARKET, zones::SHIPYARD, DOOR_PRICE_CHEESE_MARKET_SHIPYARD))]);
     zwall(b, 42.0, (-16.0, -12.0), GROUND, FENCE, vec![]);
     zwall(b, 46.0, (-16.0, -12.0), GROUND, FENCE, vec![]);
 
@@ -743,48 +732,48 @@ fn build(b: &mut Builder) {
     // Shipyard's (the Cheese Bridge lands here) and the Coal Yard's.
     xwall(b, (-80.0, -70.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (-66.0, -56.0), 0.0, GROUND, RAIL, vec![]);
-    xwall(b, (-56.0, -34.0), 0.0, GROUND, H, vec![(-43.0, door(WeighHouse, Warehouse, DOOR_PRICE_WEIGH_HOUSE_WAREHOUSE))]);
+    xwall(b, (-56.0, -34.0), 0.0, GROUND, H, vec![(-43.0, door(zones::WEIGH_HOUSE, zones::WAREHOUSE, DOOR_PRICE_WEIGH_HOUSE_WAREHOUSE))]);
     xwall(b, (-34.0, -24.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (-20.0, -13.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (-6.0, 6.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (13.0, 20.0), 0.0, GROUND, RAIL, vec![]);
-    xwall(b, (20.0, 32.0), 0.0, GROUND, FENCE, vec![(26.0, door(CheeseMarket, TollQuay, DOOR_PRICE_CHEESE_MARKET_TOLL_QUAY))]);
+    xwall(b, (20.0, 32.0), 0.0, GROUND, FENCE, vec![(26.0, door(zones::CHEESE_MARKET, zones::TOLL_QUAY, DOOR_PRICE_CHEESE_MARKET_TOLL_QUAY))]);
     xwall(b, (32.0, 34.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (34.0, 42.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (46.0, 58.0), 0.0, GROUND, RAIL, vec![]);
     xwall(b, (58.0, 80.0), 0.0, GROUND, RAIL, vec![]);
     // The Humpback Bridge's end: the Windmill's gate across the deck (D8), and the deck's rails.
-    xwall(b, (-70.0, -66.0), -0.2, GROUND + 1.5, H, vec![(-68.0, door(Brewery, Windmill, DOOR_PRICE_BREWERY_WINDMILL))]);
+    xwall(b, (-70.0, -66.0), -0.2, GROUND + 1.5, H, vec![(-68.0, door(zones::BREWERY, zones::WINDMILL, DOOR_PRICE_BREWERY_WINDMILL))]);
     zwall(b, -70.1, (-12.0, -0.2), GROUND + 1.5, RAIL, vec![]);
     zwall(b, -65.9, (-12.0, -0.2), GROUND + 1.5, RAIL, vec![]);
 
     // The walls between the Zones on the town's middle band.
-    zwall(b, -56.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(Windmill, Warehouse, DOOR_PRICE_WINDMILL_WAREHOUSE))]);
+    zwall(b, -56.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(zones::WINDMILL, zones::WAREHOUSE, DOOR_PRICE_WINDMILL_WAREHOUSE))]);
     zwall(b, -56.0, (24.0, 36.0), -4.5, 8.5, vec![]);
     zwall(b, -56.0, (36.0, 48.0), GROUND, H, vec![]);
-    zwall(b, -34.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(Warehouse, LockYard, DOOR_PRICE_WAREHOUSE_LOCK_YARD))]);
-    zwall(b, 34.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(TollQuay, Shipyard, DOOR_PRICE_TOLL_QUAY_SHIPYARD))]);
-    zwall(b, 58.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(Shipyard, CoalYard, DOOR_PRICE_SHIPYARD_COAL_YARD))]);
+    zwall(b, -34.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(zones::WAREHOUSE, zones::LOCK_YARD, DOOR_PRICE_WAREHOUSE_LOCK_YARD))]);
+    zwall(b, 34.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(zones::TOLL_QUAY, zones::SHIPYARD, DOOR_PRICE_TOLL_QUAY_SHIPYARD))]);
+    zwall(b, 58.0, (0.0, 24.0), GROUND, H, vec![(12.0, door(zones::SHIPYARD, zones::COAL_YARD, DOOR_PRICE_SHIPYARD_COAL_YARD))]);
     zwall(b, 58.0, (24.0, 36.0), -4.5, 8.5, vec![]);
-    zwall(b, 58.0, (36.0, 48.0), GROUND, H, vec![(42.0, door(CustomsHouse, CoalYard, DOOR_PRICE_CUSTOMS_HOUSE_COAL_YARD))]);
-    zwall(b, 14.0, (36.0, 48.0), GROUND, H, vec![(42.0, door(HerringQuay, CustomsHouse, DOOR_PRICE_HERRING_QUAY_CUSTOMS_HOUSE))]);
+    zwall(b, 58.0, (36.0, 48.0), GROUND, H, vec![(42.0, door(zones::CUSTOMS_HOUSE, zones::COAL_YARD, DOOR_PRICE_CUSTOMS_HOUSE_COAL_YARD))]);
+    zwall(b, 14.0, (36.0, 48.0), GROUND, H, vec![(42.0, door(zones::HERRING_QUAY, zones::CUSTOMS_HOUSE, DOOR_PRICE_HERRING_QUAY_CUSTOMS_HOUSE))]);
 
     // The Harbour's south bank: the Warehouse's wall with its water door D19 (Ford F3's far
     // bank), the Lock Yard's rail round the Herring Bridge's pen (D5), the island's rail, the Toll
     // Quay's round the Customs Bridge's pen (D7), and the Shipyard's iron fence with F4's gate (D21).
-    xwall(b, (-56.0, -34.0), 24.0, GROUND, H, vec![(-48.0, door(HerringQuay, Warehouse, DOOR_PRICE_HERRING_QUAY_WAREHOUSE))]);
+    xwall(b, (-56.0, -34.0), 24.0, GROUND, H, vec![(-48.0, door(zones::HERRING_QUAY, zones::WAREHOUSE, DOOR_PRICE_HERRING_QUAY_WAREHOUSE))]);
     xwall(b, (-34.0, -26.0), 24.0, GROUND, RAIL, vec![]);
     xwall(b, (-22.0, -13.0), 24.0, GROUND, RAIL, vec![]);
     xwall(b, (-6.0, 6.0), 24.0, GROUND, RAIL, vec![]);
     xwall(b, (13.0, 22.0), 24.0, GROUND, RAIL, vec![]);
     xwall(b, (26.0, 34.0), 24.0, GROUND, RAIL, vec![]);
     xwall(b, (34.0, 40.0), 24.0, GROUND, RAIL, vec![]);
-    xwall(b, (40.0, 54.0), 24.0, GROUND, FENCE, vec![(47.0, door(CustomsHouse, Shipyard, DOOR_PRICE_CUSTOMS_HOUSE_SHIPYARD))]);
+    xwall(b, (40.0, 54.0), 24.0, GROUND, FENCE, vec![(47.0, door(zones::CUSTOMS_HOUSE, zones::SHIPYARD, DOOR_PRICE_CUSTOMS_HOUSE_SHIPYARD))]);
     xwall(b, (54.0, 58.0), 24.0, GROUND, RAIL, vec![]);
-    xwall(b, (-26.0, -22.0), 20.0, GROUND, FENCE, vec![(-24.0, gate(LockYard, HerringQuay, DOOR_PRICE_LOCK_YARD_HERRING_QUAY))]);
+    xwall(b, (-26.0, -22.0), 20.0, GROUND, FENCE, vec![(-24.0, gate(zones::LOCK_YARD, zones::HERRING_QUAY, DOOR_PRICE_LOCK_YARD_HERRING_QUAY))]);
     zwall(b, -26.0, (20.0, 24.0), GROUND, FENCE, vec![]);
     zwall(b, -22.0, (20.0, 24.0), GROUND, FENCE, vec![]);
-    xwall(b, (22.0, 26.0), 20.0, GROUND, FENCE, vec![(24.0, gate(TollQuay, CustomsHouse, DOOR_PRICE_TOLL_QUAY_CUSTOMS_HOUSE))]);
+    xwall(b, (22.0, 26.0), 20.0, GROUND, FENCE, vec![(24.0, gate(zones::TOLL_QUAY, zones::CUSTOMS_HOUSE, DOOR_PRICE_TOLL_QUAY_CUSTOMS_HOUSE))]);
     zwall(b, 22.0, (20.0, 24.0), GROUND, FENCE, vec![]);
     zwall(b, 26.0, (20.0, 24.0), GROUND, FENCE, vec![]);
     // The north bank: the Herring Quay's rail (Ford F3's stair, the Herring Bridge lands), the
@@ -798,8 +787,8 @@ fn build(b: &mut Builder) {
 
     // The lock: the Lock Yard's rail along the West Chamber with PD1's wicket at the Inland Gate,
     // the Toll Quay's along the East Chamber with PD2's at the Sea Gate, and the island's.
-    zwall(b, -13.0, (0.0, 24.0), GROUND, RAIL, vec![(2.5, pgate(LockYard, SluiceHouse))]);
-    zwall(b, 13.0, (0.0, 24.0), GROUND, RAIL, vec![(21.5, pgate(TollQuay, SluiceHouse))]);
+    zwall(b, -13.0, (0.0, 24.0), GROUND, RAIL, vec![(2.5, pgate(zones::LOCK_YARD, zones::SLUICE_HOUSE))]);
+    zwall(b, 13.0, (0.0, 24.0), GROUND, RAIL, vec![(21.5, pgate(zones::TOLL_QUAY, zones::SLUICE_HOUSE))]);
     // The island's rail, open where each gate's top lands (1.4 m: the walkway and its rails).
     zwall(b, -6.0, (0.0, 1.8), GROUND, RAIL, vec![]);
     zwall(b, -6.0, (3.2, 24.0), GROUND, RAIL, vec![]);
@@ -827,12 +816,12 @@ fn build(b: &mut Builder) {
         GROUND,
         H,
         vec![
-            (-70.0, door(Windmill, DykeRoad, DOOR_PRICE_WINDMILL_DYKE_ROAD)),
-            (-20.0, door(HerringQuay, DykeRoad, DOOR_PRICE_HERRING_QUAY_DYKE_ROAD)),
-            (68.0, pdoor(CoalYard, PumpingStation)),
+            (-70.0, door(zones::WINDMILL, zones::DYKE_ROAD, DOOR_PRICE_WINDMILL_DYKE_ROAD)),
+            (-20.0, door(zones::HERRING_QUAY, zones::DYKE_ROAD, DOOR_PRICE_HERRING_QUAY_DYKE_ROAD)),
+            (68.0, pdoor(zones::COAL_YARD, zones::PUMPING_STATION)),
         ],
     );
-    zwall(b, 44.0, (48.0, 60.0), CREST, H, vec![(53.0, door(DykeRoad, PumpingStation, DOOR_PRICE_DYKE_ROAD_PUMPING_STATION))]);
+    zwall(b, 44.0, (48.0, 60.0), CREST, H, vec![(53.0, door(zones::DYKE_ROAD, zones::PUMPING_STATION, DOOR_PRICE_DYKE_ROAD_PUMPING_STATION))]);
     // The crest's inner parapet, with a gap over each drop (beside D11, D12 and PD3).
     xwall(b, (-80.0, -72.0), 48.0, CREST, PARAPET, vec![]);
     xwall(b, (-68.0, -64.0), 48.0, CREST, PARAPET, vec![]);
@@ -852,8 +841,8 @@ fn build(b: &mut Builder) {
     xwall(b, (44.0, 80.0), 60.0, CREST, H, vec![(55.0, Gap::Window), (70.0, Gap::Window)]);
     // A balustrade along each side of every stairwell, so nothing walks over a well's rim.
     for well in &WELLS {
-        let (floor, length) = (well.zone.floor(), well.max.y - well.min.y);
-        let paint = palette(Some(well.zone)).trim;
+        let (floor, length) = (MapId::Polder.layout().floor(well.zone), well.max.y - well.min.y);
+        let paint = palette(MapId::Polder, Some(well.zone)).trim;
         for x in [well.min.x + 0.1, well.max.x - 0.1] {
             b.block(Vec3::new(0.2, RAIL, length), Vec3::new(x, floor + RAIL / 2.0, (well.min.y + well.max.y) / 2.0), paint);
         }
@@ -896,7 +885,6 @@ mod tests {
     use super::*;
     use crate::enemies::nav::Gate;
     use crate::maps::map::MapId;
-    use ZoneId::*;
 
     fn polder() -> &'static Layout {
         MapId::Polder.layout()
@@ -904,10 +892,10 @@ mod tests {
 
     #[test]
     fn sixteen_zones_starting_in_the_town_square_centred_on_the_origin() {
-        assert_eq!(polder().zones.len(), 16);
-        assert_eq!(polder().start_zone(), TownSquare);
+        assert_eq!(polder().ids().len(), 16);
+        assert_eq!(polder().start_zone(), zones::TOWN_SQUARE);
         assert_eq!(polder().plan, (Vec2::new(-80.0, -56.0), Vec2::new(80.0, 66.0)));
-        assert_eq!((DykeRoad.floor(), PumpingStation.floor(), TownSquare.floor()), (CREST, CREST, GROUND));
+        assert_eq!((crate::maps::map::MapId::Polder.layout().floor(zones::DYKE_ROAD), crate::maps::map::MapId::Polder.layout().floor(zones::PUMPING_STATION), crate::maps::map::MapId::Polder.layout().floor(zones::TOWN_SQUARE)), (CREST, CREST, GROUND));
     }
 
     /// 23 bought Doors and 3 Power Doors, and the cheapest way to the Power costs 5500.
@@ -925,7 +913,7 @@ mod tests {
             .unwrap();
         assert_eq!(doors.len(), 26);
         assert_eq!(doors.iter().filter(|(_, price)| price.is_none()).count(), 3);
-        let mut cost: HashMap<ZoneId, u64> = HashMap::from([(TownSquare, 0)]);
+        let mut cost: HashMap<ZoneId, u64> = HashMap::from([(zones::TOWN_SQUARE, 0)]);
         for _ in 0..16 {
             for &(joins, price) in &doors {
                 let (Some((a, b)), Some(price)) = (joins, price) else { continue };
@@ -936,7 +924,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(cost[&PumpingStation], 5500);
+        assert_eq!(cost[&zones::PUMPING_STATION], 5500);
     }
 
     #[test]
@@ -945,14 +933,14 @@ mod tests {
         assert!(polder().risers.is_empty() && polder().vents.is_empty());
         assert!(polder().sections.is_empty() && polder().generators.is_empty() && !polder().darkness);
         assert_eq!(polder().hellhound_spawns.len(), 19);
-        for &zone in polder().zones {
-            let want = if matches!(zone, TownSquare | HerringQuay | Shipyard) { 2 } else { 1 };
-            assert_eq!(polder().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", zone.name());
+        for &zone in polder().ids() {
+            let want = if matches!(zone, zones::TOWN_SQUARE | zones::HERRING_QUAY | zones::SHIPYARD) { 2 } else { 1 };
+            assert_eq!(polder().hellhound_spawns.iter().filter(|(z, _)| *z == zone).count(), want, "{}", crate::maps::map::MapId::Polder.layout().zone_name(zone));
         }
         let specials: Vec<ZoneId> = polder().special_spawns.iter().map(|&(zone, _)| zone).collect();
-        assert_eq!(specials, [TownSquare, HerringQuay, Shipyard, DykeRoad]);
+        assert_eq!(specials, [zones::TOWN_SQUARE, zones::HERRING_QUAY, zones::SHIPYARD, zones::DYKE_ROAD]);
         let boxes: Vec<ZoneId> = MapId::Polder.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
-        assert_eq!(boxes, [Brewery, AlmshouseCourt, Warehouse, Shipyard, CustomsHouse, CoalYard]);
+        assert_eq!(boxes, [zones::BREWERY, zones::ALMSHOUSE_COURT, zones::WAREHOUSE, zones::SHIPYARD, zones::CUSTOMS_HOUSE, zones::COAL_YARD]);
     }
 
     /// The three drops are one-way edges gated on the Door beside each, and none is a fixed join.
@@ -966,7 +954,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(drops, [(Windmill, DykeRoad), (HerringQuay, DykeRoad), (CoalYard, PumpingStation)]);
+        assert_eq!(drops, [(zones::WINDMILL, zones::DYKE_ROAD), (zones::HERRING_QUAY, zones::DYKE_ROAD), (zones::COAL_YARD, zones::PUMPING_STATION)]);
     }
 
     /// Each Ford's channel is Shallow at Low and Deep above, its berms dry at Low, Shallow at Mid
@@ -997,8 +985,8 @@ mod tests {
     /// Every dry point of an indoor Zone's floor, clear of walls, is within reach of a lamp.
     #[test]
     fn every_dry_point_of_an_indoor_zone_is_within_reach_of_a_lamp() {
-        for &zone in polder().zones.iter().filter(|&&zone| polder().indoor(zone)) {
-            let (lo, hi) = zone.volume();
+        for &zone in polder().ids().iter().filter(|&&zone| polder().indoor(zone)) {
+            let (lo, hi) = crate::maps::map::MapId::Polder.layout().volume(zone);
             let lamps: Vec<Vec2> = polder().lamps.iter().filter(|(lamp, _)| *lamp == zone).map(|(_, at)| Vec2::new(at.x, at.z)).collect();
             assert!(!lamps.is_empty(), "{zone:?} has no lamps");
             let mut x = lo.x + 1.0;
@@ -1030,7 +1018,7 @@ mod tests {
         let mut bad = Vec::new();
         for infill in polder().infills {
             let at = (infill.min, infill.max);
-            let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, infill.zone.name());
+            let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, crate::maps::map::MapId::Polder.layout().zone_name(infill.zone));
             for pool in polder().water {
                 if overlap(at, (pool.min, pool.max)) {
                     bad.push(format!("{what} stands in the water at {}..{}", pool.min, pool.max));

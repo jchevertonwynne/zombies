@@ -18,7 +18,7 @@ use crate::state::world_runs;
 use crate::maps::barrier::Entering;
 use crate::maps::barrier::Barriers;
 use crate::maps::map::{BarrierId, MapId, SpawnKind, SpawnPoint};
-use crate::maps::zone::{ActiveZones, ZoneId};
+use crate::maps::zone::ActiveZones;
 use crate::run::round::zombie_health;
 
 /// The kinds of Zombie a `SpawnZombie` can ask for.
@@ -145,6 +145,11 @@ pub struct Entry<'w, 's> {
 }
 
 impl Entry<'_, '_> {
+    /// The Map the Run is on.
+    pub fn map(&self) -> MapId {
+        self.map.as_ref().map_or_else(MapId::default, |map| **map)
+    }
+
     /// Plays a special's cue, for the kinds that announce their entry.
     pub fn cue(&mut self, cue: Cue, at: Vec3) {
         self.cues.write(SpecialCue { cue, at: Some(at) });
@@ -153,17 +158,17 @@ impl Entry<'_, '_> {
     /// A Hellhound Spawn Point to strike at: one in an Active Zone picked as a Round's hound is,
     /// or, with none in an Active Zone, any on this Map. `None` if the Map has none.
     pub fn hellhound_point(&mut self) -> Option<Vec3> {
-        let map = self.map.as_ref().map_or_else(MapId::default, |map| **map);
+        let map = self.map();
         let points = || {
             self.spawn_points
                 .iter()
-                .filter(|(_, point)| point.kind == SpawnKind::Hellhound && point.zone.map() == map)
+                .filter(|(_, point)| point.kind == SpawnKind::Hellhound)
                 .map(|(t, point)| (point.zone, t.translation))
         };
         let anchors: Vec<Vec3> = self.players.spawn_anchors().iter().map(|spot| spot.centre).collect();
         let mut candidates = hellhound_spawn_candidates(points(), self.active.0, &anchors);
         if candidates.is_empty() {
-            candidates = hellhound_spawn_candidates(points(), ZoneId::ALL.into_iter().collect(), &anchors);
+            candidates = hellhound_spawn_candidates(points(), map.layout().zone_ids().collect(), &anchors);
         }
         (!candidates.is_empty()).then(|| candidates[rand::random_range(0..candidates.len())])
     }
@@ -235,7 +240,7 @@ pub(crate) fn spawn_requested_walkers(
             entity.insert(heavyweight);
         }
         if let Some(barrier) = barrier {
-            entity.insert(Entering::new(barrier));
+            entity.insert(Entering::new(entry.map(), barrier));
         }
     }
 }

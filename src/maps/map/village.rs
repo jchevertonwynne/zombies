@@ -13,6 +13,8 @@
 //!
 //! The whole Map is centred on the world's origin along x (ADR 0009).
 
+pub mod zones;
+use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use crate::enemies::nav::Gate;
@@ -24,9 +26,6 @@ use crate::weapons::arsenal::WeaponId;
 
 use super::build::{Builder, Gap};
 use super::{DOOR_HEIGHT, Infill, Layout, Prop, PropKind, RaisedFloor, STOREY, Slope, door, infill, palette, prop};
-
-/// The first of the Village's windows in `WINDOWS`, after the Greybox's and the Quarry's.
-const W0: u8 = (super::greybox::WINDOWS.len() + super::quarry::WINDOWS.len()) as u8;
 
 /// How high a chalk outline's centre sits on its wall.
 const CHALK: f32 = 1.5;
@@ -42,18 +41,16 @@ const fn v(x: f32, z: f32) -> Vec2 {
 }
 
 const fn barrier(i: u8) -> Gate {
-    Gate::Barrier(BarrierId(W0 + i))
+    Gate::Barrier(BarrierId(i))
 }
 
 pub(super) const VILLAGE: Layout = Layout {
-    zones: &{
-        use ZoneId::*;
-        [Inn, Market, BackLane, Bakery, WestEnd, EastEnd, Smithy, Mill, Schoolhouse, Church, MillLane, ChurchLane, Orchard, Graveyard]
-    },
+    zones: zones::ZONES,
     // In the middle of the Inn, clear of its tables, its bar and the Doors.
     seats: [at(0.0, 0.0, 14.0), at(-3.0, 0.0, 14.0), at(3.0, 0.0, 14.0), at(0.0, 0.0, 17.0)],
     wall_weapons: &WALL_WEAPONS,
     windows: &WINDOWS,
+    box_locations: &BOX_LOCATIONS,
     risers: &RISERS,
     wading: &[],
     hellhound_spawns: &HELLHOUND_SPAWNS,
@@ -80,7 +77,7 @@ pub(super) const VILLAGE: Layout = Layout {
     sections: &[],
     generators: &[],
     darkness: false,
-    outdoor: &[ZoneId::Market, ZoneId::WestEnd, ZoneId::EastEnd, ZoneId::BackLane, ZoneId::MillLane, ZoneId::ChurchLane, ZoneId::Orchard, ZoneId::Graveyard],
+    outdoor: &[zones::MARKET, zones::WEST_END, zones::EAST_END, zones::BACK_LANE, zones::MILL_LANE, zones::CHURCH_LANE, zones::ORCHARD, zones::GRAVEYARD],
     roofed: true,
     outside: Some(super::Outside { floor: super::textures::Material::LeafyGrass, wall: super::textures::Material::PlasteredStoneWall }),
     sun: Vec3::new(-1.0, -3.0, 1.5),
@@ -96,32 +93,32 @@ pub(super) const VILLAGE: Layout = Layout {
 /// along the High Street.
 const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
     // Either side of the Inn's Door to the Market, facing the Players at the start.
-    (WeaponId::M14, ZoneId::Inn, at(-4.5, CHALK, 6.2), Vec2::Y),
-    (WeaponId::Olympia, ZoneId::Inn, at(4.5, CHALK, 6.2), Vec2::Y),
+    (WeaponId::M14, zones::INN, at(-4.5, CHALK, 6.2), Vec2::Y),
+    (WeaponId::Olympia, zones::INN, at(4.5, CHALK, 6.2), Vec2::Y),
     // On the Bakery's front, across the Market from the cross.
-    (WeaponId::Mp40, ZoneId::Market, at(-10.0, CHALK, 5.8), Vec2::NEG_Y),
+    (WeaponId::Mp40, zones::MARKET, at(-10.0, CHALK, 5.8), Vec2::NEG_Y),
     // On the south side of the street at each end.
-    (WeaponId::TrenchGun, ZoneId::WestEnd, at(-48.0, CHALK, -5.8), Vec2::Y),
-    (WeaponId::Ak74u, ZoneId::EastEnd, at(48.0, CHALK, -5.8), Vec2::Y),
+    (WeaponId::TrenchGun, zones::WEST_END, at(-48.0, CHALK, -5.8), Vec2::Y),
+    (WeaponId::Ak74u, zones::EAST_END, at(48.0, CHALK, -5.8), Vec2::Y),
 ];
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Bakery, two Doors
 /// from the Inn either way round.
 pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
     // Against the Bakery's wall to the Inn.
-    (ZoneId::Bakery, at(-8.65, 0.0, 14.0), Vec2::NEG_X),
+    (zones::BAKERY, at(-8.65, 0.0, 14.0), Vec2::NEG_X),
     // Against the south side of the West End.
-    (ZoneId::WestEnd, at(-54.0, 0.0, -5.35), Vec2::Y),
+    (zones::WEST_END, at(-54.0, 0.0, -5.35), Vec2::Y),
     // Against the Orchard's north wall.
-    (ZoneId::Orchard, at(-64.0, 0.0, 53.35), Vec2::NEG_Y),
+    (zones::ORCHARD, at(-64.0, 0.0, 53.35), Vec2::NEG_Y),
     // In the Schoolhouse, by the Door from the East End.
-    (ZoneId::Schoolhouse, at(27.0, 0.0, 6.65), Vec2::Y),
+    (zones::SCHOOLHOUSE, at(27.0, 0.0, 6.65), Vec2::Y),
     // Against the Back Lane's north wall.
-    (ZoneId::BackLane, at(-6.0, 0.0, 29.35), Vec2::NEG_Y),
+    (zones::BACK_LANE, at(-6.0, 0.0, 29.35), Vec2::NEG_Y),
     // Against Church Lane's north wall.
-    (ZoneId::ChurchLane, at(44.0, 0.0, 29.35), Vec2::NEG_Y),
+    (zones::CHURCH_LANE, at(44.0, 0.0, 29.35), Vec2::NEG_Y),
     // Against the Market's south wall.
-    (ZoneId::Market, at(-18.0, 0.0, -21.35), Vec2::Y),
+    (zones::MARKET, at(-18.0, 0.0, -21.35), Vec2::Y),
 ];
 
 /// The 32 windows. The buildings' are in their side walls, onto the walled gardens between them;
@@ -129,211 +126,211 @@ pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
 /// and the river bank to the north.
 pub(super) const WINDOWS: [(ZoneId, Vec3, Vec2); 32] = [
     // 0-1: the Inn, onto the garden east of it.
-    (ZoneId::Inn, at(8.0, 0.0, 10.0), Vec2::X),
-    (ZoneId::Inn, at(8.0, 0.0, 18.0), Vec2::X),
+    (zones::INN, at(8.0, 0.0, 10.0), Vec2::X),
+    (zones::INN, at(8.0, 0.0, 18.0), Vec2::X),
     // 2-6: the Market: two onto the fields, one each side and one into the Inn's garden.
-    (ZoneId::Market, at(-12.0, 0.0, -22.0), Vec2::NEG_Y),
-    (ZoneId::Market, at(12.0, 0.0, -22.0), Vec2::NEG_Y),
-    (ZoneId::Market, at(-24.0, 0.0, -14.0), Vec2::NEG_X),
-    (ZoneId::Market, at(24.0, 0.0, -14.0), Vec2::X),
-    (ZoneId::Market, at(16.0, 0.0, 6.0), Vec2::Y),
+    (zones::MARKET, at(-12.0, 0.0, -22.0), Vec2::NEG_Y),
+    (zones::MARKET, at(12.0, 0.0, -22.0), Vec2::NEG_Y),
+    (zones::MARKET, at(-24.0, 0.0, -14.0), Vec2::NEG_X),
+    (zones::MARKET, at(24.0, 0.0, -14.0), Vec2::X),
+    (zones::MARKET, at(16.0, 0.0, 6.0), Vec2::Y),
     // 7-12: the West End and the East End, onto the fields and off their far ends.
-    (ZoneId::WestEnd, at(-60.0, 0.0, -6.0), Vec2::NEG_Y),
-    (ZoneId::WestEnd, at(-36.0, 0.0, -6.0), Vec2::NEG_Y),
-    (ZoneId::WestEnd, at(-72.0, 0.0, 0.0), Vec2::NEG_X),
-    (ZoneId::EastEnd, at(36.0, 0.0, -6.0), Vec2::NEG_Y),
-    (ZoneId::EastEnd, at(60.0, 0.0, -6.0), Vec2::NEG_Y),
-    (ZoneId::EastEnd, at(72.0, 0.0, 0.0), Vec2::X),
+    (zones::WEST_END, at(-60.0, 0.0, -6.0), Vec2::NEG_Y),
+    (zones::WEST_END, at(-36.0, 0.0, -6.0), Vec2::NEG_Y),
+    (zones::WEST_END, at(-72.0, 0.0, 0.0), Vec2::NEG_X),
+    (zones::EAST_END, at(36.0, 0.0, -6.0), Vec2::NEG_Y),
+    (zones::EAST_END, at(60.0, 0.0, -6.0), Vec2::NEG_Y),
+    (zones::EAST_END, at(72.0, 0.0, 0.0), Vec2::X),
     // 13-18: the buildings: the Mill's ends, the Smithy's, the Schoolhouse's and the Church's.
-    (ZoneId::Mill, at(-72.0, 0.0, 14.0), Vec2::NEG_X),
-    (ZoneId::Mill, at(-52.0, 0.0, 14.0), Vec2::X),
-    (ZoneId::Smithy, at(-40.0, 0.0, 14.0), Vec2::NEG_X),
-    (ZoneId::Schoolhouse, at(24.0, 0.0, 14.0), Vec2::NEG_X),
-    (ZoneId::Schoolhouse, at(40.0, 0.0, 14.0), Vec2::X),
-    (ZoneId::Church, at(52.0, 0.0, 14.0), Vec2::NEG_X),
+    (zones::MILL, at(-72.0, 0.0, 14.0), Vec2::NEG_X),
+    (zones::MILL, at(-52.0, 0.0, 14.0), Vec2::X),
+    (zones::SMITHY, at(-40.0, 0.0, 14.0), Vec2::NEG_X),
+    (zones::SCHOOLHOUSE, at(24.0, 0.0, 14.0), Vec2::NEG_X),
+    (zones::SCHOOLHOUSE, at(40.0, 0.0, 14.0), Vec2::X),
+    (zones::CHURCH, at(52.0, 0.0, 14.0), Vec2::NEG_X),
     // 19-25: the lanes, onto the river bank, off their ends and into the Inn's garden.
-    (ZoneId::BackLane, at(-12.0, 0.0, 30.0), Vec2::Y),
-    (ZoneId::BackLane, at(12.0, 0.0, 30.0), Vec2::Y),
-    (ZoneId::BackLane, at(16.0, 0.0, 22.0), Vec2::NEG_Y),
-    (ZoneId::MillLane, at(-32.0, 0.0, 30.0), Vec2::Y),
-    (ZoneId::MillLane, at(-72.0, 0.0, 26.0), Vec2::NEG_X),
-    (ZoneId::ChurchLane, at(32.0, 0.0, 30.0), Vec2::Y),
-    (ZoneId::ChurchLane, at(72.0, 0.0, 26.0), Vec2::X),
+    (zones::BACK_LANE, at(-12.0, 0.0, 30.0), Vec2::Y),
+    (zones::BACK_LANE, at(12.0, 0.0, 30.0), Vec2::Y),
+    (zones::BACK_LANE, at(16.0, 0.0, 22.0), Vec2::NEG_Y),
+    (zones::MILL_LANE, at(-32.0, 0.0, 30.0), Vec2::Y),
+    (zones::MILL_LANE, at(-72.0, 0.0, 26.0), Vec2::NEG_X),
+    (zones::CHURCH_LANE, at(32.0, 0.0, 30.0), Vec2::Y),
+    (zones::CHURCH_LANE, at(72.0, 0.0, 26.0), Vec2::X),
     // 26-31: the Orchard and the Graveyard, one in each of their outer walls.
-    (ZoneId::Orchard, at(-72.0, 0.0, 42.0), Vec2::NEG_X),
-    (ZoneId::Orchard, at(-56.0, 0.0, 54.0), Vec2::Y),
-    (ZoneId::Orchard, at(-40.0, 0.0, 44.0), Vec2::X),
-    (ZoneId::Graveyard, at(40.0, 0.0, 44.0), Vec2::NEG_X),
-    (ZoneId::Graveyard, at(56.0, 0.0, 54.0), Vec2::Y),
-    (ZoneId::Graveyard, at(72.0, 0.0, 42.0), Vec2::X),
+    (zones::ORCHARD, at(-72.0, 0.0, 42.0), Vec2::NEG_X),
+    (zones::ORCHARD, at(-56.0, 0.0, 54.0), Vec2::Y),
+    (zones::ORCHARD, at(-40.0, 0.0, 44.0), Vec2::X),
+    (zones::GRAVEYARD, at(40.0, 0.0, 44.0), Vec2::NEG_X),
+    (zones::GRAVEYARD, at(56.0, 0.0, 54.0), Vec2::Y),
+    (zones::GRAVEYARD, at(72.0, 0.0, 42.0), Vec2::X),
 ];
 
 /// The Risers: all out of doors, most of all among the graves.
 const RISERS: [(ZoneId, Vec3); 18] = [
-    (ZoneId::Market, at(-10.0, 0.0, -12.0)),
-    (ZoneId::Market, at(10.0, 0.0, -12.0)),
-    (ZoneId::Market, at(-6.0, 0.0, -18.0)),
-    (ZoneId::Market, at(7.0, 0.0, 1.0)),
-    (ZoneId::WestEnd, at(-56.0, 0.0, 2.0)),
-    (ZoneId::WestEnd, at(-38.0, 0.0, -2.0)),
-    (ZoneId::EastEnd, at(56.0, 0.0, 2.0)),
-    (ZoneId::EastEnd, at(38.0, 0.0, -2.0)),
-    (ZoneId::MillLane, at(-48.0, 0.0, 26.0)),
-    (ZoneId::ChurchLane, at(52.0, 0.0, 26.0)),
-    (ZoneId::Orchard, at(-62.0, 0.0, 42.0)),
-    (ZoneId::Orchard, at(-54.0, 0.0, 37.5)),
-    (ZoneId::Orchard, at(-46.0, 0.0, 49.0)),
-    (ZoneId::Graveyard, at(50.0, 0.0, 33.0)),
-    (ZoneId::Graveyard, at(62.0, 0.0, 33.0)),
-    (ZoneId::Graveyard, at(49.5, 0.0, 50.0)),
-    (ZoneId::Graveyard, at(62.5, 0.0, 50.0)),
-    (ZoneId::Graveyard, at(56.0, 0.0, 50.5)),
+    (zones::MARKET, at(-10.0, 0.0, -12.0)),
+    (zones::MARKET, at(10.0, 0.0, -12.0)),
+    (zones::MARKET, at(-6.0, 0.0, -18.0)),
+    (zones::MARKET, at(7.0, 0.0, 1.0)),
+    (zones::WEST_END, at(-56.0, 0.0, 2.0)),
+    (zones::WEST_END, at(-38.0, 0.0, -2.0)),
+    (zones::EAST_END, at(56.0, 0.0, 2.0)),
+    (zones::EAST_END, at(38.0, 0.0, -2.0)),
+    (zones::MILL_LANE, at(-48.0, 0.0, 26.0)),
+    (zones::CHURCH_LANE, at(52.0, 0.0, 26.0)),
+    (zones::ORCHARD, at(-62.0, 0.0, 42.0)),
+    (zones::ORCHARD, at(-54.0, 0.0, 37.5)),
+    (zones::ORCHARD, at(-46.0, 0.0, 49.0)),
+    (zones::GRAVEYARD, at(50.0, 0.0, 33.0)),
+    (zones::GRAVEYARD, at(62.0, 0.0, 33.0)),
+    (zones::GRAVEYARD, at(49.5, 0.0, 50.0)),
+    (zones::GRAVEYARD, at(62.5, 0.0, 50.0)),
+    (zones::GRAVEYARD, at(56.0, 0.0, 50.5)),
 ];
 
 /// The Hellhound Spawn Points, two in every Zone.
 const HELLHOUND_SPAWNS: [(ZoneId, Vec3); 28] = [
-    (ZoneId::Inn, at(5.0, 0.0, 9.0)),
-    (ZoneId::Inn, at(2.5, 0.0, 19.5)),
-    (ZoneId::Market, at(-10.0, 0.0, -6.0)),
-    (ZoneId::Market, at(10.0, 0.0, -6.0)),
-    (ZoneId::WestEnd, at(-56.0, 0.0, -2.0)),
-    (ZoneId::WestEnd, at(-38.0, 0.0, 2.0)),
-    (ZoneId::EastEnd, at(56.0, 0.0, -2.0)),
-    (ZoneId::EastEnd, at(38.0, 0.0, 2.0)),
-    (ZoneId::BackLane, at(-8.0, 0.0, 26.0)),
-    (ZoneId::BackLane, at(8.0, 0.0, 26.0)),
-    (ZoneId::MillLane, at(-44.0, 0.0, 26.0)),
-    (ZoneId::MillLane, at(-66.0, 0.0, 26.0)),
-    (ZoneId::ChurchLane, at(48.0, 0.0, 26.0)),
-    (ZoneId::ChurchLane, at(66.0, 0.0, 26.0)),
-    (ZoneId::Mill, at(-68.0, 0.0, 16.0)),
-    (ZoneId::Mill, at(-56.0, 0.0, 16.0)),
-    (ZoneId::Smithy, at(-35.0, 0.0, 11.0)),
-    (ZoneId::Smithy, at(-29.0, 0.0, 18.0)),
-    (ZoneId::Bakery, at(-19.0, 0.0, 18.0)),
-    (ZoneId::Bakery, at(-12.0, 0.0, 10.0)),
-    (ZoneId::Schoolhouse, at(32.0, 0.0, 12.0)),
-    (ZoneId::Schoolhouse, at(32.0, 0.0, 19.0)),
-    (ZoneId::Church, at(55.0, 0.0, 10.0)),
-    (ZoneId::Church, at(55.0, 0.0, 18.0)),
-    (ZoneId::Orchard, at(-62.0, 0.0, 33.0)),
-    (ZoneId::Orchard, at(-50.0, 0.0, 51.0)),
-    (ZoneId::Graveyard, at(51.0, 0.0, 33.0)),
-    (ZoneId::Graveyard, at(61.0, 0.0, 51.5)),
+    (zones::INN, at(5.0, 0.0, 9.0)),
+    (zones::INN, at(2.5, 0.0, 19.5)),
+    (zones::MARKET, at(-10.0, 0.0, -6.0)),
+    (zones::MARKET, at(10.0, 0.0, -6.0)),
+    (zones::WEST_END, at(-56.0, 0.0, -2.0)),
+    (zones::WEST_END, at(-38.0, 0.0, 2.0)),
+    (zones::EAST_END, at(56.0, 0.0, -2.0)),
+    (zones::EAST_END, at(38.0, 0.0, 2.0)),
+    (zones::BACK_LANE, at(-8.0, 0.0, 26.0)),
+    (zones::BACK_LANE, at(8.0, 0.0, 26.0)),
+    (zones::MILL_LANE, at(-44.0, 0.0, 26.0)),
+    (zones::MILL_LANE, at(-66.0, 0.0, 26.0)),
+    (zones::CHURCH_LANE, at(48.0, 0.0, 26.0)),
+    (zones::CHURCH_LANE, at(66.0, 0.0, 26.0)),
+    (zones::MILL, at(-68.0, 0.0, 16.0)),
+    (zones::MILL, at(-56.0, 0.0, 16.0)),
+    (zones::SMITHY, at(-35.0, 0.0, 11.0)),
+    (zones::SMITHY, at(-29.0, 0.0, 18.0)),
+    (zones::BAKERY, at(-19.0, 0.0, 18.0)),
+    (zones::BAKERY, at(-12.0, 0.0, 10.0)),
+    (zones::SCHOOLHOUSE, at(32.0, 0.0, 12.0)),
+    (zones::SCHOOLHOUSE, at(32.0, 0.0, 19.0)),
+    (zones::CHURCH, at(55.0, 0.0, 10.0)),
+    (zones::CHURCH, at(55.0, 0.0, 18.0)),
+    (zones::ORCHARD, at(-62.0, 0.0, 33.0)),
+    (zones::ORCHARD, at(-50.0, 0.0, 51.0)),
+    (zones::GRAVEYARD, at(51.0, 0.0, 33.0)),
+    (zones::GRAVEYARD, at(61.0, 0.0, 51.5)),
 ];
 
 /// The Special Spawn Points, one in each of the bigger Zones.
 const SPECIAL_SPAWNS: [(ZoneId, Vec3); 8] = [
-    (ZoneId::Market, at(-10.0, 0.0, -6.0)),
-    (ZoneId::WestEnd, at(-56.0, 0.0, -2.0)),
-    (ZoneId::EastEnd, at(56.0, 0.0, -2.0)),
-    (ZoneId::BackLane, at(-8.0, 0.0, 26.0)),
-    (ZoneId::Mill, at(-56.0, 0.0, 16.0)),
-    (ZoneId::Church, at(55.0, 0.0, 10.0)),
-    (ZoneId::Orchard, at(-62.0, 0.0, 33.0)),
-    (ZoneId::Graveyard, at(51.0, 0.0, 33.0)),
+    (zones::MARKET, at(-10.0, 0.0, -6.0)),
+    (zones::WEST_END, at(-56.0, 0.0, -2.0)),
+    (zones::EAST_END, at(56.0, 0.0, -2.0)),
+    (zones::BACK_LANE, at(-8.0, 0.0, 26.0)),
+    (zones::MILL, at(-56.0, 0.0, 16.0)),
+    (zones::CHURCH, at(55.0, 0.0, 10.0)),
+    (zones::ORCHARD, at(-62.0, 0.0, 33.0)),
+    (zones::GRAVEYARD, at(51.0, 0.0, 33.0)),
 ];
 
 /// The Vents, in the rafters of four of the buildings.
 const VENTS: [(ZoneId, Vec3); 4] = [
-    (ZoneId::Bakery, at(-18.0, 0.0, 14.0)),
-    (ZoneId::Smithy, at(-32.0, 0.0, 14.0)),
-    (ZoneId::Schoolhouse, at(32.0, 0.0, 14.0)),
-    (ZoneId::Church, at(58.0, 0.0, 14.0)),
+    (zones::BAKERY, at(-18.0, 0.0, 14.0)),
+    (zones::SMITHY, at(-32.0, 0.0, 14.0)),
+    (zones::SCHOOLHOUSE, at(32.0, 0.0, 14.0)),
+    (zones::CHURCH, at(58.0, 0.0, 14.0)),
 ];
 
 /// The gateways off the lanes into the Orchard and the Graveyard, always open.
-const FIXED_JOINS: [(ZoneId, ZoneId); 2] = [(ZoneId::MillLane, ZoneId::Orchard), (ZoneId::ChurchLane, ZoneId::Graveyard)];
+const FIXED_JOINS: [(ZoneId, ZoneId); 2] = [(zones::MILL_LANE, zones::ORCHARD), (zones::CHURCH_LANE, zones::GRAVEYARD)];
 
 /// The lamps: four in each building, and gas lamps on posts down every street, lane and field, so
 /// no point of any Zone's floor is further than `LAMP_REACH` from one in its Zone (a test checks).
 const LAMPS: [(ZoneId, Vec3); 86] = [
-    (ZoneId::Inn, at(-3.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Inn, at(-3.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Inn, at(3.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Inn, at(3.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Bakery, at(-19.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Bakery, at(-19.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Bakery, at(-12.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Bakery, at(-12.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Smithy, at(-35.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Smithy, at(-35.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Smithy, at(-28.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Smithy, at(-28.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Schoolhouse, at(28.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Schoolhouse, at(28.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Schoolhouse, at(35.5, STOREY - 0.5, 10.5)),
-    (ZoneId::Schoolhouse, at(35.5, STOREY - 0.5, 17.5)),
-    (ZoneId::Mill, at(-66.0, STOREY - 0.5, 10.5)),
-    (ZoneId::Mill, at(-66.0, STOREY - 0.5, 17.5)),
-    (ZoneId::Mill, at(-58.0, STOREY - 0.5, 10.5)),
-    (ZoneId::Mill, at(-58.0, STOREY - 0.5, 17.5)),
-    (ZoneId::Church, at(58.0, STOREY - 0.5, 10.5)),
-    (ZoneId::Church, at(58.0, STOREY - 0.5, 17.5)),
-    (ZoneId::Church, at(66.0, STOREY - 0.5, 10.5)),
-    (ZoneId::Church, at(66.0, STOREY - 0.5, 17.5)),
-    (ZoneId::Market, at(-18.4, STOREY - 0.3, -16.7)),
-    (ZoneId::Market, at(-18.4, STOREY - 0.3, -8.0)),
-    (ZoneId::Market, at(-18.4, STOREY - 0.3, 0.7)),
-    (ZoneId::Market, at(-9.2, STOREY - 0.3, -16.7)),
-    (ZoneId::Market, at(-9.2, STOREY - 0.3, -8.0)),
-    (ZoneId::Market, at(-9.2, STOREY - 0.3, 0.7)),
-    (ZoneId::Market, at(0.0, STOREY - 0.3, -16.7)),
-    (ZoneId::Market, at(0.0, STOREY - 0.3, -8.0)),
-    (ZoneId::Market, at(0.0, STOREY - 0.3, 0.7)),
-    (ZoneId::Market, at(9.2, STOREY - 0.3, -16.7)),
-    (ZoneId::Market, at(9.2, STOREY - 0.3, -8.0)),
-    (ZoneId::Market, at(9.2, STOREY - 0.3, 0.7)),
-    (ZoneId::Market, at(18.4, STOREY - 0.3, -16.7)),
-    (ZoneId::Market, at(18.4, STOREY - 0.3, -8.0)),
-    (ZoneId::Market, at(18.4, STOREY - 0.3, 0.7)),
-    (ZoneId::WestEnd, at(-67.7, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-61.1, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-54.6, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-48.0, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-41.4, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-34.9, STOREY - 0.3, 0.0)),
-    (ZoneId::WestEnd, at(-28.3, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(28.3, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(34.9, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(41.4, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(48.0, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(54.6, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(61.1, STOREY - 0.3, 0.0)),
-    (ZoneId::EastEnd, at(67.7, STOREY - 0.3, 0.0)),
-    (ZoneId::BackLane, at(-18.4, STOREY - 0.3, 26.0)),
-    (ZoneId::BackLane, at(-9.2, STOREY - 0.3, 26.0)),
-    (ZoneId::BackLane, at(0.0, STOREY - 0.3, 26.0)),
-    (ZoneId::BackLane, at(9.2, STOREY - 0.3, 26.0)),
-    (ZoneId::BackLane, at(18.4, STOREY - 0.3, 26.0)),
-    (ZoneId::MillLane, at(-66.4, STOREY - 0.3, 26.0)),
-    (ZoneId::MillLane, at(-57.2, STOREY - 0.3, 26.0)),
-    (ZoneId::MillLane, at(-48.0, STOREY - 0.3, 26.0)),
-    (ZoneId::MillLane, at(-38.8, STOREY - 0.3, 26.0)),
-    (ZoneId::MillLane, at(-29.6, STOREY - 0.3, 26.0)),
-    (ZoneId::ChurchLane, at(29.6, STOREY - 0.3, 26.0)),
-    (ZoneId::ChurchLane, at(38.8, STOREY - 0.3, 26.0)),
-    (ZoneId::ChurchLane, at(48.0, STOREY - 0.3, 26.0)),
-    (ZoneId::ChurchLane, at(57.2, STOREY - 0.3, 26.0)),
-    (ZoneId::ChurchLane, at(66.4, STOREY - 0.3, 26.0)),
-    (ZoneId::Orchard, at(-66.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Orchard, at(-66.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Orchard, at(-66.0, STOREY - 0.3, 49.3)),
-    (ZoneId::Orchard, at(-56.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Orchard, at(-56.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Orchard, at(-56.0, STOREY - 0.3, 49.3)),
-    (ZoneId::Orchard, at(-46.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Orchard, at(-46.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Orchard, at(-46.0, STOREY - 0.3, 49.3)),
-    (ZoneId::Graveyard, at(46.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Graveyard, at(46.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Graveyard, at(46.0, STOREY - 0.3, 49.3)),
-    (ZoneId::Graveyard, at(56.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Graveyard, at(56.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Graveyard, at(56.0, STOREY - 0.3, 49.3)),
-    (ZoneId::Graveyard, at(66.0, STOREY - 0.3, 34.7)),
-    (ZoneId::Graveyard, at(66.0, STOREY - 0.3, 42.0)),
-    (ZoneId::Graveyard, at(66.0, STOREY - 0.3, 49.3)),
+    (zones::INN, at(-3.5, STOREY - 0.5, 10.5)),
+    (zones::INN, at(-3.5, STOREY - 0.5, 17.5)),
+    (zones::INN, at(3.5, STOREY - 0.5, 10.5)),
+    (zones::INN, at(3.5, STOREY - 0.5, 17.5)),
+    (zones::BAKERY, at(-19.5, STOREY - 0.5, 10.5)),
+    (zones::BAKERY, at(-19.5, STOREY - 0.5, 17.5)),
+    (zones::BAKERY, at(-12.5, STOREY - 0.5, 10.5)),
+    (zones::BAKERY, at(-12.5, STOREY - 0.5, 17.5)),
+    (zones::SMITHY, at(-35.5, STOREY - 0.5, 10.5)),
+    (zones::SMITHY, at(-35.5, STOREY - 0.5, 17.5)),
+    (zones::SMITHY, at(-28.5, STOREY - 0.5, 10.5)),
+    (zones::SMITHY, at(-28.5, STOREY - 0.5, 17.5)),
+    (zones::SCHOOLHOUSE, at(28.5, STOREY - 0.5, 10.5)),
+    (zones::SCHOOLHOUSE, at(28.5, STOREY - 0.5, 17.5)),
+    (zones::SCHOOLHOUSE, at(35.5, STOREY - 0.5, 10.5)),
+    (zones::SCHOOLHOUSE, at(35.5, STOREY - 0.5, 17.5)),
+    (zones::MILL, at(-66.0, STOREY - 0.5, 10.5)),
+    (zones::MILL, at(-66.0, STOREY - 0.5, 17.5)),
+    (zones::MILL, at(-58.0, STOREY - 0.5, 10.5)),
+    (zones::MILL, at(-58.0, STOREY - 0.5, 17.5)),
+    (zones::CHURCH, at(58.0, STOREY - 0.5, 10.5)),
+    (zones::CHURCH, at(58.0, STOREY - 0.5, 17.5)),
+    (zones::CHURCH, at(66.0, STOREY - 0.5, 10.5)),
+    (zones::CHURCH, at(66.0, STOREY - 0.5, 17.5)),
+    (zones::MARKET, at(-18.4, STOREY - 0.3, -16.7)),
+    (zones::MARKET, at(-18.4, STOREY - 0.3, -8.0)),
+    (zones::MARKET, at(-18.4, STOREY - 0.3, 0.7)),
+    (zones::MARKET, at(-9.2, STOREY - 0.3, -16.7)),
+    (zones::MARKET, at(-9.2, STOREY - 0.3, -8.0)),
+    (zones::MARKET, at(-9.2, STOREY - 0.3, 0.7)),
+    (zones::MARKET, at(0.0, STOREY - 0.3, -16.7)),
+    (zones::MARKET, at(0.0, STOREY - 0.3, -8.0)),
+    (zones::MARKET, at(0.0, STOREY - 0.3, 0.7)),
+    (zones::MARKET, at(9.2, STOREY - 0.3, -16.7)),
+    (zones::MARKET, at(9.2, STOREY - 0.3, -8.0)),
+    (zones::MARKET, at(9.2, STOREY - 0.3, 0.7)),
+    (zones::MARKET, at(18.4, STOREY - 0.3, -16.7)),
+    (zones::MARKET, at(18.4, STOREY - 0.3, -8.0)),
+    (zones::MARKET, at(18.4, STOREY - 0.3, 0.7)),
+    (zones::WEST_END, at(-67.7, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-61.1, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-54.6, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-48.0, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-41.4, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-34.9, STOREY - 0.3, 0.0)),
+    (zones::WEST_END, at(-28.3, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(28.3, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(34.9, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(41.4, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(48.0, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(54.6, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(61.1, STOREY - 0.3, 0.0)),
+    (zones::EAST_END, at(67.7, STOREY - 0.3, 0.0)),
+    (zones::BACK_LANE, at(-18.4, STOREY - 0.3, 26.0)),
+    (zones::BACK_LANE, at(-9.2, STOREY - 0.3, 26.0)),
+    (zones::BACK_LANE, at(0.0, STOREY - 0.3, 26.0)),
+    (zones::BACK_LANE, at(9.2, STOREY - 0.3, 26.0)),
+    (zones::BACK_LANE, at(18.4, STOREY - 0.3, 26.0)),
+    (zones::MILL_LANE, at(-66.4, STOREY - 0.3, 26.0)),
+    (zones::MILL_LANE, at(-57.2, STOREY - 0.3, 26.0)),
+    (zones::MILL_LANE, at(-48.0, STOREY - 0.3, 26.0)),
+    (zones::MILL_LANE, at(-38.8, STOREY - 0.3, 26.0)),
+    (zones::MILL_LANE, at(-29.6, STOREY - 0.3, 26.0)),
+    (zones::CHURCH_LANE, at(29.6, STOREY - 0.3, 26.0)),
+    (zones::CHURCH_LANE, at(38.8, STOREY - 0.3, 26.0)),
+    (zones::CHURCH_LANE, at(48.0, STOREY - 0.3, 26.0)),
+    (zones::CHURCH_LANE, at(57.2, STOREY - 0.3, 26.0)),
+    (zones::CHURCH_LANE, at(66.4, STOREY - 0.3, 26.0)),
+    (zones::ORCHARD, at(-66.0, STOREY - 0.3, 34.7)),
+    (zones::ORCHARD, at(-66.0, STOREY - 0.3, 42.0)),
+    (zones::ORCHARD, at(-66.0, STOREY - 0.3, 49.3)),
+    (zones::ORCHARD, at(-56.0, STOREY - 0.3, 34.7)),
+    (zones::ORCHARD, at(-56.0, STOREY - 0.3, 42.0)),
+    (zones::ORCHARD, at(-56.0, STOREY - 0.3, 49.3)),
+    (zones::ORCHARD, at(-46.0, STOREY - 0.3, 34.7)),
+    (zones::ORCHARD, at(-46.0, STOREY - 0.3, 42.0)),
+    (zones::ORCHARD, at(-46.0, STOREY - 0.3, 49.3)),
+    (zones::GRAVEYARD, at(46.0, STOREY - 0.3, 34.7)),
+    (zones::GRAVEYARD, at(46.0, STOREY - 0.3, 42.0)),
+    (zones::GRAVEYARD, at(46.0, STOREY - 0.3, 49.3)),
+    (zones::GRAVEYARD, at(56.0, STOREY - 0.3, 34.7)),
+    (zones::GRAVEYARD, at(56.0, STOREY - 0.3, 42.0)),
+    (zones::GRAVEYARD, at(56.0, STOREY - 0.3, 49.3)),
+    (zones::GRAVEYARD, at(66.0, STOREY - 0.3, 34.7)),
+    (zones::GRAVEYARD, at(66.0, STOREY - 0.3, 42.0)),
+    (zones::GRAVEYARD, at(66.0, STOREY - 0.3, 49.3)),
 ];
 
 /// Old dark stone, for the chancel and its steps.
@@ -341,39 +338,38 @@ const CHANCEL_STONE: Color = Color::srgb(0.38, 0.35, 0.33);
 
 /// The Church's chancel: a dais across its east end, Pack-a-Punch at its south end and the altar
 /// against the east wall, up a flight of steps from the aisle.
-const CHANCEL: RaisedFloor = RaisedFloor { zone: ZoneId::Church, min: v(66.0, 8.0), max: v(71.8, 20.0), height: 0.45, colour: CHANCEL_STONE };
+const CHANCEL: RaisedFloor = RaisedFloor { zone: zones::CHURCH, min: v(66.0, 8.0), max: v(71.8, 20.0), height: 0.45, colour: CHANCEL_STONE };
 
 /// The Infills, one to three in each building, so no two share a shape. Each keeps clear of the
 /// Doors, windows, Buyables and Spawn Points, and of every path-node edge.
 const INFILLS: [Infill; 14] = {
-    use ZoneId::*;
     [
         // The Inn: a chimney breast in the north-west corner, behind the bar, and a cupboard in the
         // south-east corner.
-        infill(Inn, (-8.0, 21.0), (-6.6, 22.0)),
-        infill(Inn, (6.4, 6.0), (8.0, 7.4)),
+        infill(zones::INN, (-8.0, 21.0), (-6.6, 22.0)),
+        infill(zones::INN, (6.4, 6.0), (8.0, 7.4)),
         // The Bakery: a chimney in the south-west corner and a flue in the north-west.
-        infill(Bakery, (-24.0, 6.0), (-22.2, 7.6)),
-        infill(Bakery, (-24.0, 20.8), (-22.8, 22.0)),
+        infill(zones::BAKERY, (-24.0, 6.0), (-22.2, 7.6)),
+        infill(zones::BAKERY, (-24.0, 20.8), (-22.8, 22.0)),
         // The Smithy: the forge chimney in the south-west corner and a quench-room nook in the south-east.
-        infill(Smithy, (-40.0, 6.0), (-38.6, 7.4)),
-        infill(Smithy, (-25.8, 6.0), (-24.0, 7.2)),
+        infill(zones::SMITHY, (-40.0, 6.0), (-38.6, 7.4)),
+        infill(zones::SMITHY, (-25.8, 6.0), (-24.0, 7.2)),
         // The Schoolhouse: a stove in the north-west corner, a pier on the north wall and a cupboard in the south-east.
-        infill(Schoolhouse, (24.0, 21.0), (25.2, 22.0)),
-        infill(Schoolhouse, (27.5, 21.0), (28.5, 22.0)),
-        infill(Schoolhouse, (38.6, 6.0), (40.0, 7.4)),
+        infill(zones::SCHOOLHOUSE, (24.0, 21.0), (25.2, 22.0)),
+        infill(zones::SCHOOLHOUSE, (27.5, 21.0), (28.5, 22.0)),
+        infill(zones::SCHOOLHOUSE, (38.6, 6.0), (40.0, 7.4)),
         // The Mill: a grain bin in the south-west, the loft stair on the north wall, and the wheel chute in the south-east.
-        infill(Mill, (-72.0, 6.0), (-70.0, 8.0)),
-        infill(Mill, (-68.5, 20.6), (-66.5, 22.0)),
-        infill(Mill, (-53.6, 6.0), (-52.0, 7.6)),
+        infill(zones::MILL, (-72.0, 6.0), (-70.0, 8.0)),
+        infill(zones::MILL, (-68.5, 20.6), (-66.5, 22.0)),
+        infill(zones::MILL, (-53.6, 6.0), (-52.0, 7.6)),
         // The Church: a vestry in the north-west corner and a buttress in the south-west.
-        infill(Church, (52.0, 20.0), (54.2, 22.0)),
-        infill(Church, (52.0, 6.0), (53.6, 7.8)),
+        infill(zones::CHURCH, (52.0, 20.0), (54.2, 22.0)),
+        infill(zones::CHURCH, (52.0, 6.0), (53.6, 7.8)),
     ]
 };
 
 const SLOPES: [Slope; 1] = [Slope {
-    zone: ZoneId::Church,
+    zone: zones::CHURCH,
     foot: at(66.0 - 1.2, 0.0, 14.0),
     up: Vec2::X,
     run: 1.2,
@@ -388,77 +384,76 @@ const SLOPES: [Slope; 1] = [Slope {
 /// Mill's millstones.
 const PROPS: &[Prop] = {
     use PropKind::*;
-    use ZoneId::*;
     &[
         // The Inn: the bar along its wall to the Bakery, and two tables.
-        prop(Counter, Inn, (-7.4, 0.0, 14.0), (0.8, 1.1, 5.0)),
-        prop(Table, Inn, (-3.5, 0.0, 9.5), (1.4, 0.76, 1.4)),
-        prop(Table, Inn, (-3.5, 0.0, 18.5), (1.4, 0.76, 1.4)),
+        prop(Counter, zones::INN, (-7.4, 0.0, 14.0), (0.8, 1.1, 5.0)),
+        prop(Table, zones::INN, (-3.5, 0.0, 9.5), (1.4, 0.76, 1.4)),
+        prop(Table, zones::INN, (-3.5, 0.0, 18.5), (1.4, 0.76, 1.4)),
         // The Market: a stall either side of the market cross (built with the walls).
-        prop(Counter, Market, (-14.0, 0.0, -16.0), (2.6, 1.0, 1.0)),
-        prop(Counter, Market, (14.0, 0.0, -16.0), (2.6, 1.0, 1.0)),
+        prop(Counter, zones::MARKET, (-14.0, 0.0, -16.0), (2.6, 1.0, 1.0)),
+        prop(Counter, zones::MARKET, (14.0, 0.0, -16.0), (2.6, 1.0, 1.0)),
         // The West End and the East End: a cart against the south side, and drums against the
         // garden walls.
-        prop(Machine, WestEnd, (-42.0, 0.0, -5.1), (3.0, 1.4, 1.4)),
-        prop(Barrel, WestEnd, (-46.0, 0.0, 5.4), (0.65, 0.95, 0.65)),
-        prop(Barrel, WestEnd, (-45.2, 0.0, 5.45), (0.65, 0.95, 0.65)),
-        prop(Machine, EastEnd, (42.0, 0.0, -5.1), (3.0, 1.4, 1.4)),
-        prop(Barrel, EastEnd, (46.0, 0.0, 5.4), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::WEST_END, (-42.0, 0.0, -5.1), (3.0, 1.4, 1.4)),
+        prop(Barrel, zones::WEST_END, (-46.0, 0.0, 5.4), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::WEST_END, (-45.2, 0.0, 5.45), (0.65, 0.95, 0.65)),
+        prop(Machine, zones::EAST_END, (42.0, 0.0, -5.1), (3.0, 1.4, 1.4)),
+        prop(Barrel, zones::EAST_END, (46.0, 0.0, 5.4), (0.65, 0.95, 0.65)),
         // The lanes: drums and a crate against their north walls.
-        prop(Barrel, BackLane, (20.5, 0.0, 29.4), (0.65, 0.95, 0.65)),
-        prop(Barrel, BackLane, (21.3, 0.0, 29.45), (0.65, 0.95, 0.65)),
-        prop(Crate, MillLane, (-28.5, 0.0, 29.3), (1.0, 0.8, 1.0)),
-        prop(Barrel, ChurchLane, (28.6, 0.0, 29.4), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::BACK_LANE, (20.5, 0.0, 29.4), (0.65, 0.95, 0.65)),
+        prop(Barrel, zones::BACK_LANE, (21.3, 0.0, 29.45), (0.65, 0.95, 0.65)),
+        prop(Crate, zones::MILL_LANE, (-28.5, 0.0, 29.3), (1.0, 0.8, 1.0)),
+        prop(Barrel, zones::CHURCH_LANE, (28.6, 0.0, 29.4), (0.65, 0.95, 0.65)),
         // The Mill: the millstones in the middle, and sacks in a corner.
-        prop(Machine, Mill, (-62.0, 0.0, 14.0), (3.0, 1.3, 3.0)),
-        prop(Crate, Mill, (-52.7, 0.0, 21.3), (1.0, 0.8, 1.0)),
+        prop(Machine, zones::MILL, (-62.0, 0.0, 14.0), (3.0, 1.3, 3.0)),
+        prop(Crate, zones::MILL, (-52.7, 0.0, 21.3), (1.0, 0.8, 1.0)),
         // The Smithy: the forge against its east wall, and the anvil before it.
-        prop(Machine, Smithy, (-25.2, 0.0, 14.0), (2.0, 1.6, 2.4)),
-        prop(Machine, Smithy, (-29.0, 0.0, 14.0), (0.6, 0.8, 1.0)),
+        prop(Machine, zones::SMITHY, (-25.2, 0.0, 14.0), (2.0, 1.6, 2.4)),
+        prop(Machine, zones::SMITHY, (-29.0, 0.0, 14.0), (0.6, 0.8, 1.0)),
         // The Bakery: the oven against its west wall, the kneading table, and flour sacks.
-        prop(Machine, Bakery, (-22.8, 0.0, 14.0), (2.0, 2.0, 3.0)),
-        prop(Table, Bakery, (-14.5, 0.0, 14.0), (2.4, 0.9, 1.0)),
-        prop(Sandbags, Bakery, (-10.0, 0.0, 21.4), (2.0, 0.6, 0.8)),
+        prop(Machine, zones::BAKERY, (-22.8, 0.0, 14.0), (2.0, 2.0, 3.0)),
+        prop(Table, zones::BAKERY, (-14.5, 0.0, 14.0), (2.4, 0.9, 1.0)),
+        prop(Sandbags, zones::BAKERY, (-10.0, 0.0, 21.4), (2.0, 0.6, 0.8)),
         // The Schoolhouse: two rows of desks either side of the aisle.
-        prop(Table, Schoolhouse, (28.5, 0.0, 10.5), (3.0, 0.76, 0.8)),
-        prop(Table, Schoolhouse, (35.5, 0.0, 10.5), (3.0, 0.76, 0.8)),
-        prop(Table, Schoolhouse, (28.5, 0.0, 17.5), (3.0, 0.76, 0.8)),
-        prop(Table, Schoolhouse, (35.5, 0.0, 17.5), (3.0, 0.76, 0.8)),
+        prop(Table, zones::SCHOOLHOUSE, (28.5, 0.0, 10.5), (3.0, 0.76, 0.8)),
+        prop(Table, zones::SCHOOLHOUSE, (35.5, 0.0, 10.5), (3.0, 0.76, 0.8)),
+        prop(Table, zones::SCHOOLHOUSE, (28.5, 0.0, 17.5), (3.0, 0.76, 0.8)),
+        prop(Table, zones::SCHOOLHOUSE, (35.5, 0.0, 17.5), (3.0, 0.76, 0.8)),
         // The Church: four pews either side of the aisle, and the altar up on the chancel.
-        prop(Bench, Church, (60.5, 0.0, 10.5), (0.6, 0.5, 3.0)),
-        prop(Bench, Church, (63.0, 0.0, 10.5), (0.6, 0.5, 3.0)),
-        prop(Bench, Church, (60.5, 0.0, 17.5), (0.6, 0.5, 3.0)),
-        prop(Bench, Church, (63.0, 0.0, 17.5), (0.6, 0.5, 3.0)),
-        prop(Altar, Church, (71.3, CHANCEL.height, 15.5), (0.9, 1.0, 2.4)),
+        prop(Bench, zones::CHURCH, (60.5, 0.0, 10.5), (0.6, 0.5, 3.0)),
+        prop(Bench, zones::CHURCH, (63.0, 0.0, 10.5), (0.6, 0.5, 3.0)),
+        prop(Bench, zones::CHURCH, (60.5, 0.0, 17.5), (0.6, 0.5, 3.0)),
+        prop(Bench, zones::CHURCH, (63.0, 0.0, 17.5), (0.6, 0.5, 3.0)),
+        prop(Altar, zones::CHURCH, (71.3, CHANCEL.height, 15.5), (0.9, 1.0, 2.4)),
         // The Orchard: two staggered rows of trees.
-        prop(Tree, Orchard, (-64.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-56.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-48.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-68.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-60.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-52.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
-        prop(Tree, Orchard, (-44.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-64.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-56.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-48.0, 0.0, 37.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-68.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-60.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-52.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
+        prop(Tree, zones::ORCHARD, (-44.0, 0.0, 46.5), (0.5, 3.2, 0.5)),
         // The Graveyard: rows of graves either side of the mausoleum.
-        prop(Headstone, Graveyard, (44.0, 0.0, 35.0), HEADSTONE),
-        prop(Headstone, Graveyard, (47.0, 0.0, 35.0), HEADSTONE),
-        prop(Headstone, Graveyard, (44.0, 0.0, 39.0), HEADSTONE),
-        prop(Headstone, Graveyard, (47.0, 0.0, 39.0), HEADSTONE),
-        prop(Headstone, Graveyard, (44.0, 0.0, 43.0), HEADSTONE),
-        prop(Headstone, Graveyard, (47.0, 0.0, 43.0), HEADSTONE),
-        prop(Headstone, Graveyard, (44.0, 0.0, 47.0), HEADSTONE),
-        prop(Headstone, Graveyard, (47.0, 0.0, 47.0), HEADSTONE),
-        prop(Headstone, Graveyard, (44.0, 0.0, 51.0), HEADSTONE),
-        prop(Headstone, Graveyard, (47.0, 0.0, 51.0), HEADSTONE),
-        prop(Headstone, Graveyard, (65.0, 0.0, 35.0), HEADSTONE),
-        prop(Headstone, Graveyard, (68.0, 0.0, 35.0), HEADSTONE),
-        prop(Headstone, Graveyard, (65.0, 0.0, 39.0), HEADSTONE),
-        prop(Headstone, Graveyard, (68.0, 0.0, 39.0), HEADSTONE),
-        prop(Headstone, Graveyard, (65.0, 0.0, 43.0), HEADSTONE),
-        prop(Headstone, Graveyard, (68.0, 0.0, 43.0), HEADSTONE),
-        prop(Headstone, Graveyard, (65.0, 0.0, 47.0), HEADSTONE),
-        prop(Headstone, Graveyard, (68.0, 0.0, 47.0), HEADSTONE),
-        prop(Headstone, Graveyard, (65.0, 0.0, 51.0), HEADSTONE),
-        prop(Headstone, Graveyard, (68.0, 0.0, 51.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (44.0, 0.0, 35.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (47.0, 0.0, 35.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (44.0, 0.0, 39.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (47.0, 0.0, 39.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (44.0, 0.0, 43.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (47.0, 0.0, 43.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (44.0, 0.0, 47.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (47.0, 0.0, 47.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (44.0, 0.0, 51.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (47.0, 0.0, 51.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (65.0, 0.0, 35.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (68.0, 0.0, 35.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (65.0, 0.0, 39.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (68.0, 0.0, 39.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (65.0, 0.0, 43.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (68.0, 0.0, 43.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (65.0, 0.0, 47.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (68.0, 0.0, 47.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (65.0, 0.0, 51.0), HEADSTONE),
+        prop(Headstone, zones::GRAVEYARD, (68.0, 0.0, 51.0), HEADSTONE),
     ]
 };
 
@@ -479,7 +474,6 @@ const MAUSOLEUM: (Vec2, Vec2, f32) = (v(53.0, 40.5), v(59.0, 45.5), 3.5);
 
 /// The walls, the Doors, the gates, the ground round the village and its landmarks.
 fn build(b: &mut Builder) {
-    use ZoneId::*;
 
     // Ground outside the walls, where Zombies gather at the windows: the fields to the south,
     // the verges at either end, the gardens between the buildings and the river bank to the
@@ -517,8 +511,8 @@ fn build(b: &mut Builder) {
 
     // The barricades across the High Street either side of the Market.
     let barricade = DOOR_HEIGHT + 0.4;
-    b.wall(v(-24.0, -6.0), v(-24.0, 6.0), 0.0, barricade, &[(6.0, door(Market, WestEnd, DOOR_PRICE_MARKET_WEST_END))]);
-    b.wall(v(24.0, -6.0), v(24.0, 6.0), 0.0, barricade, &[(6.0, door(Market, EastEnd, DOOR_PRICE_MARKET_EAST_END))]);
+    b.wall(v(-24.0, -6.0), v(-24.0, 6.0), 0.0, barricade, &[(6.0, door(zones::MARKET, zones::WEST_END, DOOR_PRICE_MARKET_WEST_END))]);
+    b.wall(v(24.0, -6.0), v(24.0, 6.0), 0.0, barricade, &[(6.0, door(zones::MARKET, zones::EAST_END, DOOR_PRICE_MARKET_EAST_END))]);
 
     // The fronts along the High Street, with a Door into every building and a window from the
     // Market into the Inn's garden; and the backs along the lanes, a Door out of every building
@@ -529,13 +523,13 @@ fn build(b: &mut Builder) {
         0.0,
         STOREY,
         &[
-            (10.0, door(WestEnd, Mill, DOOR_PRICE_WEST_END_MILL)),
-            (40.0, door(WestEnd, Smithy, DOOR_PRICE_WEST_END_SMITHY)),
-            (56.0, door(Market, Bakery, DOOR_PRICE_MARKET_BAKERY)),
-            (72.0, door(Inn, Market, DOOR_PRICE_INN_MARKET)),
+            (10.0, door(zones::WEST_END, zones::MILL, DOOR_PRICE_WEST_END_MILL)),
+            (40.0, door(zones::WEST_END, zones::SMITHY, DOOR_PRICE_WEST_END_SMITHY)),
+            (56.0, door(zones::MARKET, zones::BAKERY, DOOR_PRICE_MARKET_BAKERY)),
+            (72.0, door(zones::INN, zones::MARKET, DOOR_PRICE_INN_MARKET)),
             (88.0, Gap::Window),
-            (104.0, door(EastEnd, Schoolhouse, DOOR_PRICE_EAST_END_SCHOOLHOUSE)),
-            (130.0, door(EastEnd, Church, DOOR_PRICE_EAST_END_CHURCH)),
+            (104.0, door(zones::EAST_END, zones::SCHOOLHOUSE, DOOR_PRICE_EAST_END_SCHOOLHOUSE)),
+            (130.0, door(zones::EAST_END, zones::CHURCH, DOOR_PRICE_EAST_END_CHURCH)),
         ],
     );
     b.wall(
@@ -544,13 +538,13 @@ fn build(b: &mut Builder) {
         0.0,
         STOREY,
         &[
-            (10.0, door(Mill, MillLane, DOOR_PRICE_MILL_MILL_LANE)),
-            (40.0, door(Smithy, MillLane, DOOR_PRICE_SMITHY_MILL_LANE)),
-            (56.0, door(Bakery, BackLane, DOOR_PRICE_BAKERY_BACK_LANE)),
-            (72.0, door(Inn, BackLane, DOOR_PRICE_INN_BACK_LANE)),
+            (10.0, door(zones::MILL, zones::MILL_LANE, DOOR_PRICE_MILL_MILL_LANE)),
+            (40.0, door(zones::SMITHY, zones::MILL_LANE, DOOR_PRICE_SMITHY_MILL_LANE)),
+            (56.0, door(zones::BAKERY, zones::BACK_LANE, DOOR_PRICE_BAKERY_BACK_LANE)),
+            (72.0, door(zones::INN, zones::BACK_LANE, DOOR_PRICE_INN_BACK_LANE)),
             (88.0, Gap::Window),
-            (104.0, door(Schoolhouse, ChurchLane, DOOR_PRICE_SCHOOLHOUSE_CHURCH_LANE)),
-            (130.0, door(Church, ChurchLane, DOOR_PRICE_CHURCH_CHURCH_LANE)),
+            (104.0, door(zones::SCHOOLHOUSE, zones::CHURCH_LANE, DOOR_PRICE_SCHOOLHOUSE_CHURCH_LANE)),
+            (130.0, door(zones::CHURCH, zones::CHURCH_LANE, DOOR_PRICE_CHURCH_CHURCH_LANE)),
         ],
     );
 
@@ -572,8 +566,8 @@ fn build(b: &mut Builder) {
     }
 
     // The gates in the lanes either side of the Back Lane, opened by the Power.
-    b.wall(v(-24.0, 22.0), v(-24.0, 30.0), 0.0, STOREY, &[(4.0, Gap::Door(Some((BackLane, MillLane)), None))]);
-    b.wall(v(24.0, 22.0), v(24.0, 30.0), 0.0, STOREY, &[(4.0, Gap::Door(Some((BackLane, ChurchLane)), None))]);
+    b.wall(v(-24.0, 22.0), v(-24.0, 30.0), 0.0, STOREY, &[(4.0, Gap::Door(Some((zones::BACK_LANE, zones::MILL_LANE)), None))]);
+    b.wall(v(24.0, 22.0), v(24.0, 30.0), 0.0, STOREY, &[(4.0, Gap::Door(Some((zones::BACK_LANE, zones::CHURCH_LANE)), None))]);
 
     // The lanes' north wall, onto the river bank, with the gateways into the Orchard and the
     // Graveyard.
@@ -587,15 +581,15 @@ fn build(b: &mut Builder) {
     );
 
     // The mausoleum, an island in the middle of the Graveyard, under a heavier cap.
-    let stone = palette(Some(Graveyard)).wall;
+    let stone = palette(MapId::Village, Some(zones::GRAVEYARD)).wall;
     let (min, max, tall) = MAUSOLEUM;
     let (size, mid) = (max - min, (min + max) / 2.0);
-    b.block_in(Vec3::new(size.x, tall, size.y), Vec3::new(mid.x, tall / 2.0, mid.y), stone, super::materials(Some(Graveyard)).map(|set| set.wall));
-    b.block(Vec3::new(size.x + 0.4, 0.4, size.y + 0.4), Vec3::new(mid.x, tall + 0.2, mid.y), palette(Some(Graveyard)).trim);
+    b.block_in(Vec3::new(size.x, tall, size.y), Vec3::new(mid.x, tall / 2.0, mid.y), stone, super::materials(MapId::Village, Some(zones::GRAVEYARD)).map(|set| set.wall));
+    b.block(Vec3::new(size.x + 0.4, 0.4, size.y + 0.4), Vec3::new(mid.x, tall + 0.2, mid.y), palette(MapId::Village, Some(zones::GRAVEYARD)).trim);
 
     // The market cross in the middle of the Market: its shaft on a broad base of sheer stone, with
     // a moulding round the base's top and a cap on the shaft.
-    let trim = palette(Some(Market)).trim;
+    let trim = palette(MapId::Village, Some(zones::MARKET)).trim;
     let (base, high) = (MARKET_CROSS_BASE, MARKET_CROSS_BASE_HEIGHT);
     let cross = |y: f32| Vec3::new(MARKET_CROSS.x, y, MARKET_CROSS.y);
     b.block(Vec3::new(base, high, base), cross(high / 2.0), CROSS_STONE);
@@ -604,11 +598,11 @@ fn build(b: &mut Builder) {
     b.block(Vec3::new(1.3, 0.3, 1.3), cross(high + 3.15), trim);
 
     // The church tower, in the garden by the Church, standing over the whole village.
-    let tower = palette(Some(Church)).wall;
-    b.block_in(Vec3::new(4.0, 14.0, 4.0), at(46.0, 7.0, 19.5), tower, super::materials(Some(Church)).map(|set| set.wall));
-    b.block(Vec3::new(4.6, 0.6, 4.6), at(46.0, 14.3, 19.5), palette(Some(Church)).trim);
+    let tower = palette(MapId::Village, Some(zones::CHURCH)).wall;
+    b.block_in(Vec3::new(4.0, 14.0, 4.0), at(46.0, 7.0, 19.5), tower, super::materials(MapId::Village, Some(zones::CHURCH)).map(|set| set.wall));
+    b.block(Vec3::new(4.6, 0.6, 4.6), at(46.0, 14.3, 19.5), palette(MapId::Village, Some(zones::CHURCH)).trim);
     // The Mill's wheel, on its west end, out over the verge.
-    b.block(Vec3::new(0.6, 6.0, 6.0), at(-74.5, 2.0, 14.0), palette(Some(Mill)).trim);
+    b.block(Vec3::new(0.6, 6.0, 6.0), at(-74.5, 2.0, 14.0), palette(MapId::Village, Some(zones::MILL)).trim);
 }
 
 /// The path nodes: a name, then where a Zombie's feet stand there (x, y, z).
@@ -832,7 +826,6 @@ const OPEN: Gate = Gate::Open;
 
 /// The edges, by node name. Barrier and one-way edges run from the first node to the second.
 const EDGES: &[(&str, &str, Gate)] = {
-    use ZoneId::*;
     &[
         // The Inn
         ("inn", "inn_s", OPEN),
@@ -849,8 +842,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("inn_n", "w1_in", OPEN),
         ("w0_out", "w0_in", barrier(0)),
         ("w1_out", "w1_in", barrier(1)),
-        ("inn_s", "mk_inn", Gate::Door(Inn, Market)),
-        ("inn_n", "bl_inn", Gate::Door(Inn, BackLane)),
+        ("inn_s", "mk_inn", Gate::Door(zones::INN, zones::MARKET)),
+        ("inn_n", "bl_inn", Gate::Door(zones::INN, zones::BACK_LANE)),
         // The Market
         ("mk_inn", "mk_cn", OPEN),
         ("mk_inn", "mk_nw", OPEN),
@@ -889,9 +882,9 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w4_out", "w4_in", barrier(4)),
         ("w5_out", "w5_in", barrier(5)),
         ("w6_out", "w6_in", barrier(6)),
-        ("mk_bakery", "bk_s", Gate::Door(Market, Bakery)),
-        ("mk_wdoor", "we_door", Gate::Door(Market, WestEnd)),
-        ("mk_edoor", "ee_door", Gate::Door(Market, EastEnd)),
+        ("mk_bakery", "bk_s", Gate::Door(zones::MARKET, zones::BAKERY)),
+        ("mk_wdoor", "we_door", Gate::Door(zones::MARKET, zones::WEST_END)),
+        ("mk_edoor", "ee_door", Gate::Door(zones::MARKET, zones::EAST_END)),
         // The West End
         ("we_door", "we_1", OPEN),
         ("we_1", "we_smithy", OPEN),
@@ -908,8 +901,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w7_out", "w7_in", barrier(7)),
         ("w8_out", "w8_in", barrier(8)),
         ("w9_out", "w9_in", barrier(9)),
-        ("we_smithy", "sm_s", Gate::Door(WestEnd, Smithy)),
-        ("we_mill", "mill_s", Gate::Door(WestEnd, Mill)),
+        ("we_smithy", "sm_s", Gate::Door(zones::WEST_END, zones::SMITHY)),
+        ("we_mill", "mill_s", Gate::Door(zones::WEST_END, zones::MILL)),
         // The East End
         ("ee_door", "ee_1", OPEN),
         ("ee_1", "ee_school", OPEN),
@@ -927,8 +920,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w10_out", "w10_in", barrier(10)),
         ("w11_out", "w11_in", barrier(11)),
         ("w12_out", "w12_in", barrier(12)),
-        ("ee_school", "sc_s", Gate::Door(EastEnd, Schoolhouse)),
-        ("ee_church", "ch_s", Gate::Door(EastEnd, Church)),
+        ("ee_school", "sc_s", Gate::Door(zones::EAST_END, zones::SCHOOLHOUSE)),
+        ("ee_church", "ch_s", Gate::Door(zones::EAST_END, zones::CHURCH)),
         // The Mill
         ("mill_s", "mill_sw", OPEN),
         ("mill_s", "mill_se", OPEN),
@@ -942,7 +935,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("mill_ne", "w14_in", OPEN),
         ("w13_out", "w13_in", barrier(13)),
         ("w14_out", "w14_in", barrier(14)),
-        ("mill_n", "ml_mill", Gate::Door(Mill, MillLane)),
+        ("mill_n", "ml_mill", Gate::Door(zones::MILL, zones::MILL_LANE)),
         // The Smithy
         ("sm_s", "sm_c", OPEN),
         ("sm_c", "sm_n", OPEN),
@@ -955,7 +948,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("sm_n", "sm_ne", OPEN),
         ("sm_se", "sm_ne", OPEN),
         ("w15_out", "w15_in", barrier(15)),
-        ("sm_n", "ml_smithy", Gate::Door(Smithy, MillLane)),
+        ("sm_n", "ml_smithy", Gate::Door(zones::SMITHY, zones::MILL_LANE)),
         // The Bakery
         ("bk_s", "bk_c", OPEN),
         ("bk_c", "bk_n", OPEN),
@@ -968,7 +961,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("bk_se", "bk_e", OPEN),
         ("bk_e", "bk_ne", OPEN),
         ("bk_ne", "bk_n", OPEN),
-        ("bk_n", "bl_bakery", Gate::Door(Bakery, BackLane)),
+        ("bk_n", "bl_bakery", Gate::Door(zones::BAKERY, zones::BACK_LANE)),
         // The Schoolhouse
         ("sc_s", "sc_c", OPEN),
         ("sc_c", "sc_n", OPEN),
@@ -984,7 +977,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("sc_ne", "w17_in", OPEN),
         ("w16_out", "w16_in", barrier(16)),
         ("w17_out", "w17_in", barrier(17)),
-        ("sc_n", "cl_school", Gate::Door(Schoolhouse, ChurchLane)),
+        ("sc_n", "cl_school", Gate::Door(zones::SCHOOLHOUSE, zones::CHURCH_LANE)),
         // The Church
         ("ch_s", "ch_c", OPEN),
         ("ch_c", "ch_n", OPEN),
@@ -998,7 +991,7 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("ch_pew_n", "ch_ne", OPEN),
         ("ch_ne", "ch_e_n", OPEN),
         ("w18_out", "w18_in", barrier(18)),
-        ("ch_n", "cl_church", Gate::Door(Church, ChurchLane)),
+        ("ch_n", "cl_church", Gate::Door(zones::CHURCH, zones::CHURCH_LANE)),
         // The Back Lane, and the Power's gates at either end
         ("bl_w", "bl_a", OPEN),
         ("bl_a", "bl_bakery", OPEN),
@@ -1016,8 +1009,8 @@ const EDGES: &[(&str, &str, Gate)] = {
         ("w19_out", "w19_in", barrier(19)),
         ("w20_out", "w20_in", barrier(20)),
         ("w21_out", "w21_in", barrier(21)),
-        ("bl_w", "ml_e", Gate::Door(BackLane, MillLane)),
-        ("bl_e", "cl_w", Gate::Door(BackLane, ChurchLane)),
+        ("bl_w", "ml_e", Gate::Door(zones::BACK_LANE, zones::MILL_LANE)),
+        ("bl_e", "cl_w", Gate::Door(zones::BACK_LANE, zones::CHURCH_LANE)),
         // Mill Lane, and through its gateway into the Orchard
         ("ml_e", "ml_a", OPEN),
         ("ml_a", "ml_smithy", OPEN),
