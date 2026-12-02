@@ -22,7 +22,7 @@ use crate::economy::perk::Perk;
 use crate::enemies::nav::Gate;
 use crate::enemies::sapper::SapperTiming;
 use crate::maps::geometry::paths::PathGraph;
-use crate::maps::geometry::{Geometry, Mounted};
+use crate::maps::geometry::Geometry;
 use crate::maps::teleporter::TeleporterPlacement;
 use crate::maps::trap::TrapSpot;
 use crate::maps::zone::{ZoneDef, ZoneId};
@@ -34,6 +34,8 @@ use crate::storage::map_file::model::{
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
 use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
+
+mod chalk;
 
 use super::build::{Builder, Gap};
 use super::textures::Material;
@@ -425,37 +427,31 @@ impl Resolve<'_> {
     }
 
     fn wall_weapons(&mut self, geometry: &Geometry) -> Vec<(WeaponId, ZoneId, Vec3, Vec2)> {
-        if geometry.wall_weapons.len() != self.map.machines.wall_weapons.len() {
-            self.refuse("every Wall Weapon hangs on a Wall");
-        }
-        geometry
-            .wall_weapons
-            .iter()
-            .filter_map(|mount: &Mounted| {
-                let weapon = WeaponId::ALL.into_iter().find(|weapon| format!("{weapon:?}") == mount.kind);
+        let map = self.map;
+        self.chalk(geometry, &map.machines.wall_weapons, &geometry.wall_weapons, "Wall Weapon")
+            .into_iter()
+            .filter_map(|chalk| {
+                let weapon = WeaponId::ALL.into_iter().find(|weapon| format!("{weapon:?}") == chalk.kind);
                 let Some(weapon) = weapon.filter(|&weapon| crate::weapons::wall_weapon::wall_price(weapon).is_some()) else {
-                    self.refuse(format!("there is no Wall Weapon called {:?}", mount.kind));
+                    self.refuse(format!("there is no Wall Weapon called {:?}", chalk.kind));
                     return None;
                 };
-                Some((weapon, mount.zone, mount.centre, mount.facing))
+                Some((weapon, chalk.zone, chalk.centre, chalk.facing))
             })
             .collect()
     }
 
     fn equipment(&mut self, geometry: &Geometry) -> Vec<EquipmentSpot> {
-        if geometry.equipment_walls.len() != self.map.machines.equipment_walls.len() {
-            self.refuse("every Equipment wall hangs on a Wall");
-        }
-        geometry
-            .equipment_walls
-            .iter()
-            .filter_map(|mount| {
-                let wall = [EquipmentWall::Frags, EquipmentWall::Claymore, EquipmentWall::BowieKnife].into_iter().find(|wall| format!("{wall:?}") == mount.kind);
+        let map = self.map;
+        self.chalk(geometry, &map.machines.equipment_walls, &geometry.equipment_walls, "Equipment wall")
+            .into_iter()
+            .filter_map(|chalk| {
+                let wall = [EquipmentWall::Frags, EquipmentWall::Claymore, EquipmentWall::BowieKnife].into_iter().find(|wall| format!("{wall:?}") == chalk.kind);
                 let Some(wall) = wall else {
-                    self.refuse(format!("there is no Equipment wall called {:?}", mount.kind));
+                    self.refuse(format!("there is no Equipment wall called {:?}", chalk.kind));
                     return None;
                 };
-                Some((wall, mount.zone, mount.centre, Vec3::new(mount.facing.x, 0.0, mount.facing.y)))
+                Some((wall, chalk.zone, chalk.centre, Vec3::new(chalk.facing.x, 0.0, chalk.facing.y)))
             })
             .collect()
     }
@@ -722,7 +718,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 1] = ["greybox"];
+const SHIPPED_FOLDERS: [&str; 2] = ["greybox", "village"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)
