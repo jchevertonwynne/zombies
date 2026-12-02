@@ -376,7 +376,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Map Room, two Doors from the Catalogue Hall (G0 and
 /// D2). None is in the Catalogue Hall, the Pump Room or the Strong Room, and none is in a Range's sweep.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Map Room's south wall.
     (zones::MAP_ROOM, at(-26.0, READING, 12.65), Vec2::Y),
     // Against the Reading Room's west wall.
@@ -909,7 +909,7 @@ mod tests {
 
     #[test]
     fn nothing_else_stands_in_a_range_sweep() {
-        use crate::maps::map::{BOX_LOCATIONS, window_spawn};
+        use crate::maps::map::window_spawn;
         use crate::weapons::equipment::equipment_walls;
         let layout = archive();
         let mut things: Vec<(String, Vec3)> = Vec::new();
@@ -921,7 +921,7 @@ mod tests {
             things.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at));
         }
         for i in MapId::Archive.box_locations() {
-            things.push(("a Box Location".into(), BOX_LOCATIONS[i].1));
+            things.push(("a Box Location".into(), MapId::Archive.layout().box_locations[i].1));
         }
         for &(weapon, _, at, _) in layout.wall_weapons {
             things.push((format!("the {weapon:?} wall"), at));
@@ -1143,7 +1143,7 @@ mod tests {
         let mut sim = Sim::on(MapId::Archive, 60.0, |_| {});
         let doors = doors(&mut sim);
         let first = MapId::Archive.box_locations().next().unwrap();
-        let zone = crate::maps::map::BOX_LOCATIONS[first].0;
+        let zone = MapId::Archive.layout().box_locations[first].0;
         // Breadth first from the Catalogue Hall, one Door a step (the archway costs none).
         let mut hops = std::collections::HashMap::from([(zones::CATALOGUE_HALL, 0u32)]);
         for step in 0..8 {
@@ -1175,7 +1175,7 @@ mod tests {
         }
         let specials: Vec<ZoneId> = archive().special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::READING_ROOM, zones::BINDERY, zones::FLOODED_CELLAR, zones::UNDERCROFT]);
-        let boxes: Vec<ZoneId> = MapId::Archive.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Archive.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::MAP_ROOM, zones::READING_ROOM, zones::PERIODICAL_STACKS, zones::BINDERY, zones::UNDERCROFT, zones::FLOODED_CELLAR]);
         assert_eq!(archive().lamps.len(), 88);
         // Every window is in its own Zone's walls, 2 each but the Reading Room's 3 and the Well Stair's 1.
@@ -1668,7 +1668,7 @@ mod tests {
             points.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Archive.layout().zone_name(zone)), at, 1.0));
         }
         for i in MapId::Archive.box_locations() {
-            points.push(("a Box Location".into(), crate::maps::map::BOX_LOCATIONS[i].1, 1.6));
+            points.push(("a Box Location".into(), MapId::Archive.layout().box_locations[i].1, 1.6));
         }
         for &(weapon, _, at, _) in layout.wall_weapons {
             points.push((format!("the {weapon:?} wall"), at, 1.5));

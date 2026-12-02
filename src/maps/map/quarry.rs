@@ -125,7 +125,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the
 /// Incline, two Doors from the Pump House.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the south wall at the foot of the Incline.
     (zones::INCLINE, at(-25.0, 0.0, -11.35), Vec2::Y),
     // Against the pit's south wall, west of the Pump House.

@@ -104,7 +104,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Bakery, two Doors
 /// from the Inn either way round.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 7] = [
     // Against the Bakery's wall to the Inn.
     (zones::BAKERY, at(-8.65, 0.0, 14.0), Vec2::NEG_X),
     // Against the south side of the West End.

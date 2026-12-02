@@ -152,7 +152,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, at the foot of the Gate
 /// Shaft, two Doors from the Crest Road. None is on the crest or in the Control Room.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Gate Shaft's east wall, at the foot of its stairs.
     (zones::GATE_SHAFT, at(-38.65, GALLERY, 4.5), Vec2::NEG_X),
     // Against the Spillway Gallery's north wall.
@@ -1148,7 +1148,7 @@ mod tests {
     /// Six Box Locations, starting in the Gate Shaft, none on the crest or in the Control Room.
     #[test]
     fn six_box_locations_starting_in_the_gate_shaft() {
-        let zones: Vec<ZoneId> = MapId::Dam.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let zones: Vec<ZoneId> = MapId::Dam.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(zones, [zones::GATE_SHAFT, zones::SPILLWAY_GALLERY, zones::SPILLWAY_STAIR, zones::TURBINE_HALL, zones::DRAINAGE_GALLERY, zones::SWITCHGEAR_ROOM]);
     }
 

@@ -170,7 +170,9 @@ pub struct Layout {
     /// floor it lets onto, and the way out. A `BarrierId` is a window's place in this list; each is
     /// planked up by its Barrier.
     pub windows: &'static [(ZoneId, Vec3, Vec2)],
-    /// The Box Locations, as `BOX_LOCATIONS` has them: the first is where every Run starts the Box.
+    /// The Box Locations: the Zone, where the Box's centre sits on the floor, and which way its front
+    /// faces (where the Player stands). A Box Location's number is its place in this list, and the first
+    /// is where every Run starts the Box.
     pub box_locations: &'static [(ZoneId, Vec3, Vec2)],
     /// The Risers, where Zombies climb out of the ground, and the Zone each serves.
     pub risers: &'static [(ZoneId, Vec3)],
@@ -371,20 +373,6 @@ const fn concat<T: Copy, const A: usize, const B: usize, const N: usize>(a: [T; 
     out
 }
 
-/// Every Map's Box Locations, each Map's in a run of its own, in order: the Zone, where the Box's
-/// centre sits on the floor, and which way its front faces (where the Player stands). Every Run
-/// starts the Box at its Map's first.
-pub const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); BEFORE_THE_REFINERY_BOXES.len() + refinery::BOX_LOCATIONS.len()] = concat(BEFORE_THE_REFINERY_BOXES, refinery::BOX_LOCATIONS);
-const BEFORE_THE_REFINERY_BOXES: [(ZoneId, Vec3, Vec2); BEFORE_THE_ARCHIVE_BOXES.len() + archive::BOX_LOCATIONS.len()] = concat(BEFORE_THE_ARCHIVE_BOXES, archive::BOX_LOCATIONS);
-const BEFORE_THE_ARCHIVE_BOXES: [(ZoneId, Vec3, Vec2); BEFORE_THE_SANATORIUM_BOXES.len() + sanatorium::BOX_LOCATIONS.len()] = concat(BEFORE_THE_SANATORIUM_BOXES, sanatorium::BOX_LOCATIONS);
-const BEFORE_THE_SANATORIUM_BOXES: [(ZoneId, Vec3, Vec2); BEFORE_THE_POLDER_BOXES.len() + polder::BOX_LOCATIONS.len()] = concat(BEFORE_THE_POLDER_BOXES, polder::BOX_LOCATIONS);
-const BEFORE_THE_POLDER_BOXES: [(ZoneId, Vec3, Vec2); BEFORE_THE_COVE_BOXES.len() + cove::BOX_LOCATIONS.len()] = concat(BEFORE_THE_COVE_BOXES, cove::BOX_LOCATIONS);
-const BEFORE_THE_COVE_BOXES: [(ZoneId, Vec3, Vec2); BEFORE_THE_DAM_BOXES.len() + dam::BOX_LOCATIONS.len()] = concat(BEFORE_THE_DAM_BOXES, dam::BOX_LOCATIONS);
-const BEFORE_THE_DAM_BOXES: [(ZoneId, Vec3, Vec2); GREYBOX_AND_QUARRY_BOXES.len() + village::BOX_LOCATIONS.len()] =
-    concat(GREYBOX_AND_QUARRY_BOXES, village::BOX_LOCATIONS);
-const GREYBOX_AND_QUARRY_BOXES: [(ZoneId, Vec3, Vec2); greybox::BOX_LOCATIONS.len() + quarry::BOX_LOCATIONS.len()] =
-    concat(greybox::BOX_LOCATIONS, quarry::BOX_LOCATIONS);
-
 impl MapId {
     /// The Map's windows, as Barriers.
     pub fn barriers(self) -> impl Iterator<Item = BarrierId> + Clone {
@@ -409,11 +397,10 @@ impl MapId {
         props.iter().filter(move |prop| prop.zone == zone && prop.kind == PropKind::Machine).map(|prop| prop.at + Vec3::Y * prop.size.y / 2.0)
     }
 
-    /// The Map's Box Locations, as indices into `BOX_LOCATIONS`; the first is where every Run
-    /// starts the Box.
+    /// The Map's Box Locations, as their places in `Layout::box_locations`; the first is where every
+    /// Run starts the Box.
     pub fn box_locations(self) -> std::ops::Range<usize> {
-        let first = Self::ALL.iter().take_while(|&&map| map != self).map(|map| map.layout().box_locations.len()).sum();
-        first..first + self.layout().box_locations.len()
+        0..self.layout().box_locations.len()
     }
 }
 
@@ -2439,7 +2426,7 @@ pub(crate) mod tests {
             spots.extend(layout.special_spawns.iter().map(|&(zone, at)| (format!("a Special Spawn Point in {}", map.layout().zone_name(zone)), at)));
             spots.extend(layout.vents.iter().flat_map(|&(zone, at)| [(format!("a Vent in {}", map.layout().zone_name(zone)), at), (format!("a Vent's opening in {}", map.layout().zone_name(zone)), at + Vec3::Y * NOVA_VENT_HEIGHT)]));
             spots.extend(map.barriers().flat_map(|barrier| [("a window".to_string(), window_centre(map, barrier)), ("a window's Spawn Point".to_string(), window_spawn(map, barrier))]));
-            spots.extend(map.box_locations().map(|i| ("a Box Location".to_string(), BOX_LOCATIONS[i].1)));
+            spots.extend(map.layout().box_locations.iter().map(|location| ("a Box Location".to_string(), location.1)));
             spots.extend(layout.jump_pads.iter().flat_map(|pad| [("a Jump Pad".to_string(), pad.at), ("a Jump Pad's landing".to_string(), pad.to)]));
             spots.extend(layout.ziplines.iter().flat_map(|line| [("a Zipline's top".to_string(), line.from), ("a Zipline's landing".to_string(), line.to)]));
             for (what, at) in spots {
@@ -2550,7 +2537,7 @@ pub(crate) mod tests {
                 }
             }
             for i in map.box_locations() {
-                let (zone, at, _) = BOX_LOCATIONS[i];
+                let (zone, at, _) = map.layout().box_locations[i];
                 let spot = Vec2::new(at.x, at.z);
                 // Unless it stands on a Raised Floor above the water (the Archive's Causeway).
                 let on_a_raised_floor = layout.raised_floors.iter().any(|raised| raised.zone == zone && spot.cmpge(raised.min).all() && spot.cmple(raised.max).all() && (at.y - raised.height).abs() < 1e-3);
@@ -2834,7 +2821,7 @@ pub(crate) mod tests {
             fixtures.push((format!("{weapon:?} chalk"), at, 0.8));
         }
         for i in map.box_locations() {
-            let (zone, at, _) = BOX_LOCATIONS[i];
+            let (zone, at, _) = map.layout().box_locations[i];
             fixtures.push((format!("Box Location {i} ({})", map.layout().zone_name(zone)), at, 1.0));
         }
         for barrier in map.barriers() {
@@ -2897,7 +2884,7 @@ pub(crate) mod tests {
 
         use crate::layers::GameLayer;
         for map in MapId::ALL {
-            let mut standing: Vec<(String, Vec3)> = map.box_locations().map(|i| (format!("Box Location {i}"), BOX_LOCATIONS[i].1)).collect();
+            let mut standing: Vec<(String, Vec3)> = map.box_locations().map(|i| (format!("Box Location {i}"), map.layout().box_locations[i].1)).collect();
             standing.extend(crate::economy::perk::Perk::ALL.map(|perk| (format!("{perk:?}"), perk.machine_spot(map).0)));
             standing.push(("Pack-a-Punch".into(), crate::weapons::pack_a_punch::machine_at(map)));
             standing.extend(map.layout().jump_pads.iter().map(|pad| ("a Jump Pad".to_string(), pad.at)));
@@ -3474,16 +3461,16 @@ pub(crate) mod tests {
     fn every_box_location_sits_in_its_zone() {
         for map in MapId::ALL {
             for i in map.box_locations() {
-                let (zone, at, _) = BOX_LOCATIONS[i];
+                let (zone, at, _) = map.layout().box_locations[i];
                 assert!(inside(map, zone, at + Vec3::Y * 0.1), "a Box Location is outside {}", map.layout().zone_name(zone));
             }
             // Never in the first Zone: every Run starts the Box two or three Doors out of it, so
             // the first Points go on opening the way to it.
             let start = map.layout().start_zone();
             for i in map.box_locations() {
-                assert_ne!(BOX_LOCATIONS[i].0, start, "Box Location {i} is in {}", map.layout().zone_name(start));
+                assert_ne!(map.layout().box_locations[i].0, start, "Box Location {i} is in {}", map.layout().zone_name(start));
             }
-            let (first, ..) = BOX_LOCATIONS[map.box_locations().start];
+            let (first, ..) = map.layout().box_locations[map.box_locations().start];
             let doors = doors_between(map, start, first);
             assert!((2..=3).contains(&doors), "the {}'s Box starts {doors} Doors out of {}", map.name(), map.layout().zone_name(start));
         }

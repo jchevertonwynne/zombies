@@ -179,7 +179,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Taverna, two Doors
 /// from the Strand either way round. None is on the Shore, in the Sea Cave or in the Lighthouse.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Taverna's west wall, south of its Door to the Fish Market.
     (zones::TAVERNA, at(6.65, LOWER, 9.0), Vec2::X),
     // Against the Washhouse's east wall.
@@ -1498,7 +1498,7 @@ mod tests {
     /// Six Box Locations, starting in the Taverna, none on the Shore, in the Sea Cave or the Lighthouse.
     #[test]
     fn six_box_locations_starting_in_the_taverna() {
-        let zones: Vec<ZoneId> = MapId::Cove.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let zones: Vec<ZoneId> = MapId::Cove.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(zones, [zones::TAVERNA, zones::WASHHOUSE, zones::PIAZZA, zones::PENSIONE, zones::KEEPERS_COTTAGE, zones::BATTERY]);
     }
 

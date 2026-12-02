@@ -90,7 +90,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Dining Room, two
 /// Doors from the Start Room.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 5] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 5] = [
     // On the Dining Room's north wall, between the West Hall and Yard Doors.
     (zones::DINING_ROOM, Vec3::new(-13.5, 0.0, -14.65), Vec2::NEG_Y),
     // Against West Hall's north wall, just through the Door from the Start Room.

@@ -260,7 +260,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 /// The Box Locations, in order. Every Run starts the Box at the first, in the Brewery, two Doors
 /// from the Square (D1 and D3). None is in the Square, the Sluice House, the Pumping Station or on
 /// the Dyke Road.
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // Against the Brewery's west wall.
     (zones::BREWERY, at(-79.35, GROUND, -26.0), Vec2::X),
     // Against the Almshouse Court's south wall.
@@ -939,7 +939,7 @@ mod tests {
         }
         let specials: Vec<ZoneId> = polder().special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::TOWN_SQUARE, zones::HERRING_QUAY, zones::SHIPYARD, zones::DYKE_ROAD]);
-        let boxes: Vec<ZoneId> = MapId::Polder.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Polder.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::BREWERY, zones::ALMSHOUSE_COURT, zones::WAREHOUSE, zones::SHIPYARD, zones::CUSTOMS_HOUSE, zones::COAL_YARD]);
     }
 

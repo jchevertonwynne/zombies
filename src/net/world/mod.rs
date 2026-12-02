@@ -34,6 +34,7 @@ use crate::weapons::attachment::{Attachment, UnderbarrelAmmo};
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
 use crate::authority::{Authority, HostSimulation};
+use crate::maps::map::MapId;
 use crate::maps::barrier::{Barrier, Barriers, PlankRebuilt, PlankTorn, plank_news};
 use crate::economy::buy::{
     BuyRefused, Buyable, CantAfford, HoldPurchased, Purchased, RefusedByPlayer, Refused, UseRequest,
@@ -1931,6 +1932,7 @@ fn hear_planks(
 }
 
 fn hear_boxes(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut commands: Commands,
     ids: Res<NetIds>,
@@ -1959,7 +1961,7 @@ fn hear_boxes(
             BoxPhase::Leaving => BoxState::Leaving { elapsed: 0.0 },
             BoxPhase::Away { to } => BoxState::Away { left: BOX_MOVE_SECS, to: usize::from(to) },
         };
-        mystery_box.show(&mut commands, entity, &mut transform, &mut visibility, usize::from(location), state);
+        mystery_box.show(&mut commands, entity, &mut transform, &mut visibility, (*map, usize::from(location)), state);
     }
 }
 
@@ -2450,6 +2452,7 @@ fn hear_left(mut heard: MessageReader<Heard>, mut commands: Commands, players: Q
 
 /// Fire Sale's extra Boxes standing where the Host put them.
 fn hear_extras(
+    map: Res<MapId>,
     mut heard: MessageReader<Heard>,
     mut commands: Commands,
     mut ids: ResMut<NetIds>,
@@ -2462,7 +2465,7 @@ fn hear_extras(
                 if ids.by_id.contains_key(&id) {
                     continue;
                 }
-                let added = spawn_box(&mut commands, assets, usize::from(location), FIRE_SALE_BOX_PRICE, false);
+                let added = spawn_box(&mut commands, assets, (*map, usize::from(location)), FIRE_SALE_BOX_PRICE, false);
                 commands.entity(added).insert((FireSaleBox, NetId(id)));
                 ids.by_id.insert(id, added);
                 ids.next = ids.next.max(id + 1);

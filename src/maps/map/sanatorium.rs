@@ -291,7 +291,7 @@ const WALL_WEAPONS: [(WeaponId, ZoneId, Vec3, Vec2); 5] = [
 /// The Box Locations, in order. Every Run starts the Box at the first, on the bandstand in the
 /// Garden Court, two Doors from the Hall (D2 and D8). None is in the Hall, the Boiler House or the
 /// Operating Theatre. Two are in Wings (the Long Ward and the Children's Ward).
-pub(super) const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
+const BOX_LOCATIONS: [(ZoneId, Vec3, Vec2); 6] = [
     // On the bandstand, at its north edge between the posts.
     (zones::GARDEN_COURT, at(0.0, GROUND + 0.6, 30.6), Vec2::NEG_Y),
     // Against the Refectory's north wall.
@@ -793,7 +793,7 @@ mod tests {
         let mut sim = Sim::on(MapId::Sanatorium, 60.0, |_| {});
         let doors = doors(&mut sim);
         let first = MapId::Sanatorium.box_locations().next().unwrap();
-        let zone = crate::maps::map::BOX_LOCATIONS[first].0;
+        let zone = MapId::Sanatorium.layout().box_locations[first].0;
         // Breadth first from the Hall, one Door a step (the archways cost none).
         let mut hops = std::collections::HashMap::from([(zones::ENTRANCE_HALL, 0u32)]);
         for step in 0..8 {
@@ -825,7 +825,7 @@ mod tests {
         }
         let specials: Vec<ZoneId> = sanatorium().special_spawns.iter().map(|&(zone, _)| zone).collect();
         assert_eq!(specials, [zones::FORECOURT, zones::GARDEN_COURT, zones::REFECTORY, zones::SUN_ROOF]);
-        let boxes: Vec<ZoneId> = MapId::Sanatorium.box_locations().map(|i| crate::maps::map::BOX_LOCATIONS[i].0).collect();
+        let boxes: Vec<ZoneId> = MapId::Sanatorium.layout().box_locations.iter().map(|location| location.0).collect();
         assert_eq!(boxes, [zones::GARDEN_COURT, zones::REFECTORY, zones::MORTUARY, zones::FORECOURT, zones::LONG_WARD, zones::CHILDRENS_WARD]);
         assert_eq!(sanatorium().lamps.len(), 96);
     }
@@ -970,7 +970,7 @@ mod tests {
     /// Everything placed in the Map that a Quarantine Door's Leaves must keep clear of: Spawn Points,
     /// Buyables, Box Locations, chalk outlines, Traps, the machines and the Power Switch.
     fn placed_things() -> Vec<(String, Vec3)> {
-        use crate::maps::map::{BOX_LOCATIONS, window_spawn};
+        use crate::maps::map::window_spawn;
         use crate::weapons::equipment::equipment_walls;
         let layout = sanatorium();
         let mut things: Vec<(String, Vec3)> = Vec::new();
@@ -981,7 +981,7 @@ mod tests {
             things.push((format!("a Spawn Point in the {}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone)), at));
         }
         for i in MapId::Sanatorium.box_locations() {
-            things.push(("a Box Location".into(), BOX_LOCATIONS[i].1));
+            things.push(("a Box Location".into(), MapId::Sanatorium.layout().box_locations[i].1));
         }
         for &(weapon, _, at, _) in layout.wall_weapons {
             things.push((format!("the {weapon:?} wall"), at));

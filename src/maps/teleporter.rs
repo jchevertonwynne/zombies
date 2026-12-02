@@ -994,7 +994,6 @@ fn show_teleporter(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maps::map::BOX_LOCATIONS;
     use crate::enemies::nav::zone_at;
 
     fn powered_and_linked(pads: &[PadId]) -> Teleporter {
@@ -1313,7 +1312,7 @@ mod tests {
         ] {
             assert_eq!(zone_at(MapId::Greybox, pad.at() + Vec3::Y * 0.5), Some(zone));
             // Clear of the Box Locations.
-            for (_, at, _) in BOX_LOCATIONS {
+            for (_, at, _) in MapId::Greybox.layout().box_locations {
                 assert!(Vec2::new(pad.at().x, pad.at().z).distance(Vec2::new(at.x, at.z)) > 3.0);
             }
         }
