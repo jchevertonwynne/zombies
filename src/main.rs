@@ -6,6 +6,7 @@ mod authority;
 mod bench;
 mod debug;
 mod economy;
+mod editor;
 mod enemies;
 mod layers;
 mod maps;
@@ -122,6 +123,9 @@ fn main() -> AppExit {
         .add_plugins(maps::stacks_look::StacksLookPlugin)
         .add_plugins(maps::fire_look::FireLookPlugin)
         .add_plugins(maps::look::LookPlugin);
+    if let Some(editor) = editor::EditorPlugin::from_env() {
+        app.add_plugins(editor);
+    }
     if let Some(bench) = bench::Bench::from_env() {
         app.add_plugins(bench::BenchPlugin(bench));
     }

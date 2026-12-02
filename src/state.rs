@@ -8,6 +8,8 @@ pub enum GameState {
     MainMenu,
     Playing,
     GameOver,
+    /// The Map Editor (see `editor`).
+    Editor,
 }
 
 /// Which screen of the Main Menu is showing.
