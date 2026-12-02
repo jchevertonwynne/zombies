@@ -89,6 +89,32 @@ mod tests {
         assert_eq!(MapId::Greybox.layout().machines.perk_machines.len(), Perk::ALL.len());
     }
 
+    /// Each Door's price, and its Zones in the order the Map has always named them: the first
+    /// picks the paint of its frame, so the file says the order rather than leave it to its Walls'
+    /// faces.
+    #[test]
+    fn each_door_costs_and_names_its_zones_as_it_always_has() {
+        use zones::*;
+        let doors: Vec<_> = file().geometry.doors.iter().map(|door| (door.joins.expect("a Door joins Zones"), door.cost)).collect();
+        assert_eq!(
+            doors,
+            [
+                ((DINING_ROOM, PASSAGE), 1000),
+                ((POWER_ROOM, TUNNEL), 1000),
+                ((WORKSHOP, STOREROOM), 1250),
+                ((STOREROOM, GENERATOR_ROOM), 1250),
+                ((START_ROOM, WEST_HALL), 750),
+                ((START_ROOM, EAST_HALL), 750),
+                ((START_ROOM, YARD), 1000),
+                ((WEST_HALL, DINING_ROOM), 1000),
+                ((EAST_HALL, POWER_ROOM), 1000),
+                ((DINING_ROOM, POWER_ROOM), 1250),
+                ((YARD, DINING_ROOM), 1250),
+                ((YARD, YARD), 0),
+            ]
+        );
+    }
+
     /// The Yard stays trainable: loops to lead a Train round the Gazebo, round the sunken garden
     /// and round the whole Yard, each a level lane at least 1.6 m wide with nothing in it.
     #[test]

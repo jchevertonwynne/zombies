@@ -1741,7 +1741,7 @@
             ),
             cost: 1000,
             kind: Bought,
-            joins: None,
+            joins: Some((4, 7)),
         ),
         (
             on: (
@@ -1750,7 +1750,7 @@
             ),
             cost: 1000,
             kind: Bought,
-            joins: None,
+            joins: Some((5, 11)),
         ),
         (
             on: (
@@ -1759,7 +1759,7 @@
             ),
             cost: 1250,
             kind: Bought,
-            joins: None,
+            joins: Some((8, 9)),
         ),
         (
             on: (
@@ -1768,7 +1768,7 @@
             ),
             cost: 1250,
             kind: Bought,
-            joins: None,
+            joins: Some((9, 10)),
         ),
         (
             on: (
@@ -1777,7 +1777,7 @@
             ),
             cost: 750,
             kind: Bought,
-            joins: None,
+            joins: Some((0, 1)),
         ),
         (
             on: (
@@ -1786,7 +1786,7 @@
             ),
             cost: 750,
             kind: Bought,
-            joins: None,
+            joins: Some((0, 3)),
         ),
         (
             on: (
@@ -1795,7 +1795,7 @@
             ),
             cost: 1000,
             kind: Bought,
-            joins: None,
+            joins: Some((0, 6)),
         ),
         (
             on: (
@@ -1804,7 +1804,7 @@
             ),
             cost: 1000,
             kind: Bought,
-            joins: None,
+            joins: Some((1, 4)),
         ),
         (
             on: (
@@ -1813,7 +1813,7 @@
             ),
             cost: 1000,
             kind: Bought,
-            joins: None,
+            joins: Some((3, 5)),
         ),
         (
             on: (
@@ -1822,7 +1822,7 @@
             ),
             cost: 1250,
             kind: Bought,
-            joins: None,
+            joins: Some((4, 5)),
         ),
         (
             on: (
@@ -1831,7 +1831,7 @@
             ),
             cost: 1250,
             kind: Bought,
-            joins: None,
+            joins: Some((6, 4)),
         ),
         (
             on: (
@@ -1840,7 +1840,7 @@
             ),
             cost: 0,
             kind: Linked,
-            joins: None,
+            joins: Some((6, 6)),
         ),
     ],
     openings: [
