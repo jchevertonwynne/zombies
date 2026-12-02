@@ -44,6 +44,7 @@ pub(crate) mod sanatorium;
 pub mod textures;
 pub(crate) mod village;
 mod shipped;
+pub use shipped::MOST_TRIALS;
 
 use build::{Builder, Gap};
 #[cfg(test)]

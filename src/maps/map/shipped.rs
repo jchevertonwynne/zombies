@@ -16,8 +16,17 @@ pub(super) const IDS: [MapId; 9] = [MapId::Greybox, MapId::Quarry, MapId::Villag
 /// The Maps' names, in the same order.
 pub(super) const NAMES: [&str; 9] = ["Greybox", quarry::QUARRY.name, village::VILLAGE.name, dam::DAM.name, cove::COVE.name, polder::POLDER.name, sanatorium::SANATORIUM.name, archive::ARCHIVE.name, refinery::REFINERY.name];
 
+/// The number of the first `MapId` of a version of a Map the Map Editor is trying (see
+/// `editor::trial`): they count on from here, above any loaded Map.
+const FIRST_TRIAL: u8 = 128;
+/// How many versions the editor can try in one launch.
+pub const MOST_TRIALS: usize = 128;
+
 /// The `Layout` of the Map numbered `number`.
 pub(super) fn layout(number: u8) -> &'static Layout {
+    if let Some(slot) = number.checked_sub(FIRST_TRIAL) {
+        return crate::editor::trial::layout(slot);
+    }
     match usize::from(number).checked_sub(1) {
         None => *GREYBOX,
         Some(built_in) => BUILT_IN[built_in],
@@ -53,6 +62,11 @@ impl MapId {
     pub const Refinery: MapId = MapId(8);
     #[cfg(test)]
     pub const ALL: [MapId; 9] = IDS;
+
+    /// The `MapId` of the version the Map Editor tried in `slot`, which is under [`MOST_TRIALS`].
+    pub fn trial(slot: u8) -> MapId {
+        MapId(FIRST_TRIAL + slot)
+    }
 }
 
 #[cfg(test)]
