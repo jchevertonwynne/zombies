@@ -468,19 +468,19 @@ const PROPS: &[Prop] = {
 };
 
 /// The middle of the market cross (x, z).
-const MARKET_CROSS: Vec2 = v(0.0, -8.0);
+pub(super) const MARKET_CROSS: Vec2 = v(0.0, -8.0);
 /// Weathered limestone, for the market cross.
-const CROSS_STONE: Color = Color::srgb(0.55, 0.53, 0.47);
+pub(super) const CROSS_STONE: Color = Color::srgb(0.55, 0.53, 0.47);
 /// How wide the market cross's base is each way, and how tall: wide enough to run a Train round,
 /// and too tall for a Player to clamber onto.
-const MARKET_CROSS_BASE: f32 = 5.0;
-const MARKET_CROSS_BASE_HEIGHT: f32 = 1.5;
+pub(super) const MARKET_CROSS_BASE: f32 = 5.0;
+pub(super) const MARKET_CROSS_BASE_HEIGHT: f32 = 1.5;
 
 /// A headstone's size: wide across the row, waist-high and thin.
 const HEADSTONE: (f32, f32, f32) = (0.8, 0.9, 0.25);
 
 /// The mausoleum in the middle of the Graveyard: its footprint's corners (x, z) and how tall it is.
-const MAUSOLEUM: (Vec2, Vec2, f32) = (v(53.0, 40.5), v(59.0, 45.5), 3.5);
+pub(super) const MAUSOLEUM: (Vec2, Vec2, f32) = (v(53.0, 40.5), v(59.0, 45.5), 3.5);
 
 /// The walls, the Doors, the gates, the ground round the village and its landmarks.
 fn build(b: &mut Builder) {

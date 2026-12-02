@@ -36,6 +36,8 @@ pub(crate) mod archive;
 pub(crate) mod refinery;
 mod fitting;
 pub mod file;
+#[cfg(test)]
+mod village_port;
 mod garnish;
 #[cfg(test)]
 pub(crate) mod greybox;

@@ -22,7 +22,7 @@ pub mod wall;
 pub mod zones;
 
 #[cfg(test)]
-mod convert;
+pub(crate) mod convert;
 #[cfg(test)]
 mod tests;
 
