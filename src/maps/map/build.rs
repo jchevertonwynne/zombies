@@ -147,7 +147,7 @@ pub(super) struct Builder<'a, 'w, 's> {
     log: Vec<porting::WallCall>,
     /// Every solid box laid, as (size, centre).
     #[cfg(test)]
-    pub(super) blocks: Vec<(Vec3, Vec3)>,
+    blocks: Vec<(Vec3, Vec3)>,
 }
 
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {

@@ -35,8 +35,6 @@ pub(crate) mod archive;
 pub(crate) mod refinery;
 mod fitting;
 pub mod file;
-#[cfg(test)]
-mod village_port;
 mod garnish;
 #[cfg(test)]
 pub(crate) mod greybox;
@@ -44,6 +42,7 @@ pub(crate) mod polder;
 pub(crate) mod quarry;
 pub(crate) mod sanatorium;
 pub mod textures;
+#[cfg(test)]
 pub(crate) mod village;
 mod shipped;
 pub use shipped::MOST_TRIALS;
@@ -96,8 +95,9 @@ const PARAPET_THICKNESS: f32 = 0.3;
 pub struct MapId(u8);
 
 impl MapId {
+    /// Known without reading the Map: every list of Maps names them all.
     pub fn name(self) -> &'static str {
-        self.layout().name
+        shipped::NAMES[usize::from(self.0)]
     }
 
     /// A line on what the Map is like, for choosing it.
