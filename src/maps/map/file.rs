@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 
-use crate::audio::ambience::Soundscape;
 use crate::economy::perk::Perk;
 use crate::enemies::nav::Gate;
 use crate::maps::geometry::paths::PathGraph;
@@ -36,15 +35,21 @@ use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
 use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
 
+mod ambience;
 mod chalk;
 
 use super::build::{Builder, Gap};
 mod jump_pads;
+mod lighting;
+mod quarantine;
+mod scenery;
+pub(crate) mod variants;
+mod wells;
 
 use super::textures::Material;
 use super::decals::DecalFamily;
 use super::{
-    BarrierId, DOOR_HEIGHT, Dressing, Infill, LampStyle, Layout, Machines, MaterialSet, Outside, Palette,
+    BarrierId, DOOR_HEIGHT, Dressing, Infill, Layout, Machines, MaterialSet, Outside, Palette,
     Prop, PropKind, PropVariant, RailStyle, RaisedFloor, Slope, STOREY, Sunken, WALL_THICKNESS, boxed, named_variant,
 };
 
@@ -234,8 +239,8 @@ impl Resolve<'_> {
             if !zone.indoor {
                 out.outdoor.push(id);
             }
-            if !zone.wells.is_empty() || !zone.pools.is_empty() {
-                self.refuse(format!("Zone {:?} has stairwells or pools, which the game can't play yet", zone.name));
+            if !zone.pools.is_empty() {
+                self.refuse(format!("Zone {:?} has pools, which the game can't play yet", zone.name));
             }
             if zone.ceiling.is_some_and(|ceiling| (ceiling - (zone.top / STOREY).ceil() * STOREY).abs() > SAME) {
                 self.refuse(format!("Zone {:?} has a ceiling of its own height, which the game can't play yet", zone.name));
@@ -251,10 +256,12 @@ impl Resolve<'_> {
         if zone.floor.vertices.iter().any(|v| (v[2] - height).abs() > SAME) {
             return None;
         }
-        let (min, max) = bounds(std::iter::once(&zone.floor).chain(&zone.sunken))?;
-        let covered: f32 = std::iter::once(&zone.floor).chain(&zone.sunken).map(ground_covered).sum();
+        let (min, max) = bounds(std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.wells))?;
+        let covered: f32 = std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.wells).map(ground_covered).sum();
         let area = (max.x - min.x) * (max.y - min.y);
-        ((covered - area).abs() < SAME * area).then(|| ZoneDef::new(leak_str(&zone.name), height, (min.x, max.x, height - crate::maps::geometry::zones::FLOOR_SLACK, zone.top, min.y, max.y)))
+        let def = ZoneDef::new(leak_str(&zone.name), height, (min.x, max.x, height - crate::maps::geometry::zones::FLOOR_SLACK, zone.top, min.y, max.y));
+        // A Zone stacked over another can't reach down into the stairwells in its floor.
+        ((covered - area).abs() < SAME * area).then(|| if zone.wells.is_empty() { def } else { def.unsunk() })
     }
 
     /// What is in a Zone and what it wears.
@@ -262,6 +269,12 @@ impl Resolve<'_> {
         let dressing = zone.dressing.clone().unwrap_or_default();
         let paints = zone.dressing.as_ref().map_or(super::OUTSIDE_PALETTE, |dressing| palette(&dressing.paint));
         out.palettes.push((id, paints));
+        if dressing.bulb_lamps {
+            out.bulb.push(id);
+        }
+        if dressing.steady_lamps {
+            out.steady.push(id);
+        }
         let floor = self.optional_material(zone.material.as_ref());
         let wall = self.optional_material(dressing.wall_material.as_ref());
         let decals = dressing.decals.as_ref().and_then(|name| {
@@ -276,7 +289,7 @@ impl Resolve<'_> {
             let variants: Vec<PropVariant> = variants
                 .iter()
                 .filter_map(|name| {
-                    let variant = named_variant(name).or_else(|| Material::named(name).map(boxed));
+                    let variant = named_variant(name).or_else(|| variants::named(name)).or_else(|| Material::named(name).map(boxed));
                     if variant.is_none() {
                         self.refuse(format!("there is no Prop variant or material called {name:?}"));
                     }
@@ -293,6 +306,7 @@ impl Resolve<'_> {
                 _ => self.refuse(format!("a Sunken area of Zone {:?} isn't a level box under its floor", zone.name)),
             }
         }
+        self.wells(id, zone, def, out);
         for (n, raised) in zone.raised.iter().enumerate() {
             let paint = dressing.raised.get(n).map_or(paints.floor, |&rgb| colour(rgb));
             match rect(raised) {
@@ -348,7 +362,10 @@ impl Resolve<'_> {
             gaps.extend(geometry.windows.iter().filter(|window| here(self.map.windows[usize::from(window.barrier.0)].on.wall)).map(|window| (self.map.windows[usize::from(window.barrier.0)].on.at, Gap::Window)));
             for door in geometry.doors.iter().filter(|door| here(self.map.doors[door.index].on.wall)) {
                 let gap = match door.kind {
-                    DoorKind::Bought => Gap::Door(door.joins, Some(u64::from(door.cost))),
+                    DoorKind::Bought => match door.joins.filter(|_| self.is_gate(door)) {
+                        Some(joins) => Gap::Gate(joins, u64::from(door.cost)),
+                        None => Gap::Door(door.joins, Some(u64::from(door.cost))),
+                    },
                     DoorKind::Power => Gap::Door(door.joins, None),
                     DoorKind::Linked => Gap::LinkedDoor(door.joins),
                 };
@@ -373,7 +390,8 @@ impl Resolve<'_> {
 
     fn solids(&mut self) -> (Vec<SolidBuild>, Vec<SolidBuild>) {
         let mut ground = Vec::new();
-        for (i, floor) in self.map.ground.iter().enumerate() {
+        let bays = wells::bay_floors(self.map);
+        for (i, floor) in self.map.ground.iter().enumerate().filter(|(i, _)| !bays.contains(i)) {
             let Some((min, max, y)) = rect(&floor.footprint) else {
                 self.refuse(format!("ground {i} isn't a level box, which the game can't play yet"));
                 continue;
@@ -467,16 +485,16 @@ impl Resolve<'_> {
     fn unsupported(&mut self) {
         let map = self.map;
         let mechanics = &map.mechanics;
-        let used = [&mechanics.tide, &mechanics.shifting, &mechanics.quarantine];
+        let used = [&mechanics.tide, &mechanics.shifting];
         if used.into_iter().any(Option::is_some) {
-            self.refuse("it uses the Tide, Shifting or the Quarantine, which the game can't play from a file yet");
+            self.refuse("it uses the Tide or Shifting, which the game can't play from a file yet");
         }
         let machines = &map.machines;
         if !machines.ziplines.is_empty() {
             self.refuse("it has Ziplines, which the game can't play from a file yet");
         }
         if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
-            self.refuse("it has custom assets or ambient sound, which the game can't play from a file yet");
+            self.refuse("it has custom assets or sound slots, which the game can't play from a file yet");
         }
         let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters, &machines.jump_pads];
         if priced.into_iter().flatten().chain(machines.power_switch.as_ref()).any(|machine| machine.cost != 0) {
@@ -502,6 +520,9 @@ struct Zones {
     raised: Vec<RaisedFloor>,
     infills: Vec<Infill>,
     slopes: Vec<Slope>,
+    /// The Zones that keep a bulb lamp, and those whose lamps burn steadily.
+    bulb: Vec<ZoneId>,
+    steady: Vec<ZoneId>,
 }
 
 /// The generated graph's nodes and edges named, as a `Layout` lists them: a window's two nodes
@@ -606,6 +627,9 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let power_switch = machines.power_switch.as_ref().map(|switch| (Vec3::from(switch.at.at), facing(switch.at.yaw)));
     let traps: Vec<TrapSpot> = machines.traps.iter().filter_map(|trap| resolve.trap(trap)).collect();
     let teleporter = resolve.teleporter(&geometry);
+    let quarantined = resolve.quarantine(&geometry);
+    let lamp_style = resolve.lamp_style();
+    let sound = resolve.soundscape();
     let jump_pads = resolve.jump_pads(&geometry);
     let contested = resolve.contested(&geometry);
     let equipment = resolve.equipment(&geometry);
@@ -642,19 +666,20 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         return Err(Unplayable(wrong));
     }
 
-    let (nodes, edges) = name_graph(graph);
+    let (nodes, edges) = name_graph(&quarantine::with_rests(graph, &quarantined.doorways));
     let (risers, wading, hellhound_spawns, special_spawns, vents) = (spawns(FileSpawn::Riser), spawns(FileSpawn::Wading), spawns(FileSpawn::Hellhound), spawns(FileSpawn::Special), spawns(FileSpawn::Vent));
     let name = leak_str(&map.name);
     let blurb = leak_str(&map.description);
     let tour = crate::tour::views(map.id);
+    let build = scenery::of(map.id);
     let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
     let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls }));
     let layout = Layout {
         name,
         blurb,
         tour,
-        sound: Soundscape::SILENT,
-        dressing: Dressing { palettes: leak(zones.palettes), materials: leak(zones.materials), ..Dressing::PLAIN },
+        sound,
+        dressing: Dressing { palettes: leak(zones.palettes), materials: leak(zones.materials), bare_trees: file.map.look.bare_trees, steady_lamps: leak(zones.steady), ..Dressing::PLAIN },
         machines: Machines {
             perk_machines: leak(perk_machines),
             pack_a_punch,
@@ -682,8 +707,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         props: leak(props),
         lamps: leak(lamps),
         fixed_joins: leak(graph.joins.clone()),
-        shifting: &[],
-        quarantine: None,
+        shifting: quarantined.shifting,
+        quarantine: quarantined.quarantine,
         fuel_lines: &[],
         floods: &[],
         nav_nodes: leak(nodes),
@@ -701,11 +726,11 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         outside,
         sun,
         look,
-        lamp_style: LampStyle::Bulb,
+        lamp_style,
         rail_style: RailStyle::Solid,
-        bulb_zones: &[],
+        bulb_zones: leak(zones.bulb),
         plan,
-        build: |_| {},
+        build,
         file: Some(file),
     };
     Ok(Box::leak(Box::new(layout)))
@@ -729,7 +754,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 4] = ["greybox", "quarry", "village", "dam"];
+const SHIPPED_FOLDERS: [&str; 5] = ["greybox", "quarry", "village", "dam", "sanatorium"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)

@@ -55,7 +55,7 @@ fn apron_height(z: f32) -> f32 {
 }
 
 /// The look's pieces, built after the walls.
-pub(super) fn build(b: &mut Builder) {
+pub(in crate::maps::map) fn build(b: &mut Builder) {
     let paint = palette(MapId::Sanatorium, None);
     for &(zone, at, along_z) in &BULKHEADS {
         let size = if along_z { Vec3::new(0.08, 0.15, 0.4) } else { Vec3::new(0.4, 0.15, 0.08) };
