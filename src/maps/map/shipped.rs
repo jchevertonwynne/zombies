@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use super::{Layout, MapId};
+use super::{Layout, MapId, custom};
 use super::{file, quarry, village, dam, cove, polder, sanatorium, archive, refinery};
 
 /// The Greybox, from `assets/maps/greybox/`.
@@ -18,7 +18,7 @@ pub(super) const NAMES: [&str; 9] = ["Greybox", quarry::QUARRY.name, village::VI
 
 /// The number of the first `MapId` of a version of a Map the Map Editor is trying (see
 /// `editor::trial`): they count on from here, above any loaded Map.
-const FIRST_TRIAL: u8 = 128;
+pub(super) const FIRST_TRIAL: u8 = 128;
 /// How many versions the editor can try in one launch.
 pub const MOST_TRIALS: usize = 128;
 
@@ -26,6 +26,9 @@ pub const MOST_TRIALS: usize = 128;
 pub(super) fn layout(number: u8) -> &'static Layout {
     if let Some(slot) = number.checked_sub(FIRST_TRIAL) {
         return crate::editor::trial::layout(slot);
+    }
+    if let Some(slot) = number.checked_sub(custom::FIRST_CUSTOM) {
+        return custom::layout(slot);
     }
     match usize::from(number).checked_sub(1) {
         None => *GREYBOX,

@@ -5,23 +5,24 @@
 //! is ([`trial`]).
 //!
 //! It is used on one machine; the Maps it makes are what have to play in Co-op as they do solo.
-//! Opened for now by a dev switch: `ZOMBIES_EDITOR=greybox` (a folder of `assets/maps/`), a Map id
-//! of one of your own Maps, or the path of a Map File's folder. `ZOMBIES_EDITOR_DRIVE` drives it
-//! for screenshots (see [`drive`]).
+//! It is opened from the Main Menu (`ui::maps`), which asks for a Map with [`EditorRequest`]. A dev
+//! switch asks at launch: `ZOMBIES_EDITOR=greybox` (a folder of `assets/maps/`), a Map id of one of
+//! your own Maps, or the path of a Map File's folder. `ZOMBIES_EDITOR_DRIVE` drives it for
+//! screenshots (see [`drive`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions};
+use bevy::window::{ClosingWindow, CursorGrabMode, CursorOptions, WindowCloseRequested};
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 
 mod camera;
 mod catalogue;
 mod check;
-mod doc;
+pub mod doc;
 mod drive;
 mod item;
 mod ops;
@@ -34,7 +35,7 @@ use crate::maps::geometry::Geometry;
 use crate::maps::map::MapId;
 use crate::players::player::SpawnPlayers;
 use crate::run::mode::Mode;
-use crate::state::GameState;
+use crate::state::{GameState, MainMenuScreen};
 use crate::storage::map_file::load::{self, MapSource};
 use crate::storage::settings::{SaveDir, Settings};
 
@@ -79,6 +80,8 @@ pub struct Editor {
     asked: Option<Ask>,
     /// Close was pressed with changes unsaved.
     closing: bool,
+    /// The Editor has been closed, and its Map is to be let go of.
+    closed: bool,
     geometry: Option<(u64, Arc<Geometry>)>,
 }
 
@@ -104,6 +107,7 @@ impl Editor {
             name_entry: String::new(),
             asked: None,
             closing: false,
+            closed: false,
             geometry: None,
         }
     }
@@ -223,36 +227,30 @@ fn wanted(value: &str, assets: &Path, save_dir: Option<&Path>) -> (PathBuf, MapS
     (shipped.join(value), MapSource::Shipped)
 }
 
-/// The dev switch's value, and whether the editor has opened for it yet.
-#[derive(Resource)]
-struct Switch {
-    value: String,
-    opened: bool,
-}
+/// A Map File someone has asked the Editor to open: its folder and where it came from.
+#[derive(Resource, Default)]
+pub struct EditorRequest(pub Option<(PathBuf, MapSource)>);
 
-pub struct EditorPlugin {
-    value: String,
-}
+/// Why the Editor couldn't open what was asked, for the menu to say.
+#[derive(Resource, Default)]
+pub struct EditorTrouble(pub String);
 
-impl EditorPlugin {
-    /// The editor, if `ZOMBIES_EDITOR` asks for it. Without it nothing of the editor runs.
-    pub fn from_env() -> Option<Self> {
-        std::env::var("ZOMBIES_EDITOR").ok().map(|value| Self { value })
-    }
-}
+pub struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default());
         // The editor's camera alone has the panels: the game's own cameras get nothing of egui.
         app.world_mut().resource_mut::<EguiGlobalSettings>().auto_create_primary_context = false;
-        app.insert_resource(Switch { value: self.value.clone(), opened: false })
+        app.init_resource::<EditorRequest>()
+            .init_resource::<EditorTrouble>()
             .init_resource::<trial::Trial>()
             .init_resource::<preview::Shown>()
             .init_gizmo_group::<tools::Handles>()
-            .add_systems(Startup, open)
-            .add_systems(Update, come_in.run_if(in_state(GameState::MainMenu)).run_if(resource_exists::<Editor>))
+            .add_systems(Startup, (configure_handles, dev_switch))
+            .add_systems(Update, (open_requested, come_in.run_if(resource_exists::<Editor>)).run_if(in_state(GameState::MainMenu)))
             .add_systems(Update, go_back.run_if(in_state(GameState::Playing).or_else(in_state(GameState::GameOver))))
+            .add_systems(Last, hold_close.after(bevy::window::close_when_requested).run_if(resource_exists::<Editor>))
             .add_systems(OnEnter(GameState::Editor), enter)
             .add_systems(OnExit(GameState::Editor), (leave, preview::clear))
             .add_systems(
@@ -269,30 +267,43 @@ impl Plugin for EditorPlugin {
     }
 }
 
-fn open(mut commands: Commands, switch: Res<Switch>, save_dir: Res<SaveDir>, mut gizmos: ResMut<GizmoConfigStore>) {
+fn configure_handles(mut gizmos: ResMut<GizmoConfigStore>) {
     let config = gizmos.config_mut::<tools::Handles>().0;
     config.depth_bias = -1.0;
     config.line.width = 3.0;
-    let (dir, source) = wanted(&switch.value, &FileAssetReader::get_base_path().join("assets"), save_dir.0.as_deref());
-    match Document::open(&dir, source) {
-        Ok(doc) => {
-            let mut editor = Editor::new(doc);
-            // An earlier Fork of a Shipped Map is easy to forget when opening the Shipped one.
-            if let (MapSource::Shipped, Some(save_dir)) = (source, &save_dir.0) {
-                let mine = load::player_map_dir(save_dir, editor.doc.map().id);
-                if mine.join(load::MAP_RON).is_file() {
-                    editor.say(format!("You have a Map of your own made from this one: open it with ZOMBIES_EDITOR={}. Saving this replaces it (it is backed up).", editor.doc.map().id));
-                }
-            }
-            commands.insert_resource(editor);
-        }
-        Err(error) => error!("The Map Editor can't open {}: {error}", dir.display()),
+}
+
+/// `ZOMBIES_EDITOR` asks for a Map at launch.
+fn dev_switch(mut request: ResMut<EditorRequest>, save_dir: Res<SaveDir>) {
+    if let Ok(value) = std::env::var("ZOMBIES_EDITOR") {
+        request.0 = Some(wanted(&value, &FileAssetReader::get_base_path().join("assets"), save_dir.0.as_deref()));
     }
 }
 
-/// What the Main Menu is passed through for: into the editor at launch, on into a trial, and back
+/// Opens the Map File asked for and goes into the Editor with it.
+fn open_requested(
+    mut commands: Commands,
+    mut request: ResMut<EditorRequest>,
+    mut trouble: ResMut<EditorTrouble>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    let Some((dir, source)) = request.0.take() else { return };
+    match Document::open(&dir, source) {
+        Ok(doc) => {
+            trouble.0.clear();
+            commands.insert_resource(Editor::new(doc));
+            next.set(GameState::Editor);
+        }
+        Err(error) => {
+            error!("The Map Editor can't open {}: {error}", dir.display());
+            trouble.0 = format!("Couldn't open the Map: {error}");
+        }
+    }
+}
+
+/// What the Main Menu is passed through for while the Editor has a Map: on into a trial, and back
 /// from one.
-fn come_in(mut switch: ResMut<Switch>, mut trial: ResMut<trial::Trial>, mut map: ResMut<MapId>, mut mode: ResMut<Mode>, mut next: ResMut<NextState<GameState>>) {
+fn come_in(mut trial: ResMut<trial::Trial>, mut map: ResMut<MapId>, mut mode: ResMut<Mode>, mut next: ResMut<NextState<GameState>>) {
     if trial.starting {
         trial.starting = false;
         if let Some(active) = trial.active {
@@ -304,9 +315,27 @@ fn come_in(mut switch: ResMut<Switch>, mut trial: ResMut<trial::Trial>, mut map:
         *map = active.previous_map;
         *mode = active.previous_mode;
         next.set(GameState::Editor);
-    } else if !switch.opened {
-        switch.opened = true;
-        next.set(GameState::Editor);
+    }
+}
+
+/// Closing the window with changes unsaved takes asking twice, as the Close button does. From a
+/// trial, the first goes back to the Editor to say so.
+fn hold_close(
+    mut commands: Commands,
+    mut requests: MessageReader<WindowCloseRequested>,
+    mut editor: ResMut<Editor>,
+    state: Res<State<GameState>>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    for request in requests.read() {
+        if editor.doc.dirty() && !editor.closing {
+            editor.closing = true;
+            editor.say("There are unsaved changes: close the window again to leave them.");
+            commands.entity(request.window).try_remove::<ClosingWindow>();
+            if *state.get() != GameState::Editor {
+                next.set(GameState::MainMenu);
+            }
+        }
     }
 }
 
@@ -331,7 +360,10 @@ fn enter(mut commands: Commands, editor: Res<Editor>, mut ambient: ResMut<Global
     }
 }
 
-fn leave(mut editor: ResMut<Editor>, cameras: Query<&Fly>, mut cursor: Query<&mut CursorOptions>) {
+fn leave(mut commands: Commands, mut editor: ResMut<Editor>, cameras: Query<&Fly>, mut cursor: Query<&mut CursorOptions>) {
+    if editor.closed {
+        commands.remove_resource::<Editor>();
+    }
     if let Some(&fly) = cameras.iter().next() {
         editor.camera = fly;
     }
@@ -370,7 +402,7 @@ fn answer(
     mut trial: ResMut<trial::Trial>,
     map: Res<MapId>,
     mode: Res<Mode>,
-    mut next: ResMut<NextState<GameState>>,
+    (mut next, mut next_screen): (ResMut<NextState<GameState>>, ResMut<NextState<MainMenuScreen>>),
     cameras: Query<&Fly>,
 ) {
     let Some(ask) = editor.asked.take() else { return };
@@ -401,7 +433,9 @@ fn answer(
                 editor.closing = true;
                 editor.say("There are unsaved changes: press Close again to leave them.");
             } else {
+                editor.closed = true;
                 next.set(GameState::MainMenu);
+                next_screen.set(MainMenuScreen::MapEditor);
             }
         }
     }

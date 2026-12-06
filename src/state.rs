@@ -31,6 +31,10 @@ pub enum MainMenuScreen {
     Join,
     /// A Co-op Room, as its Host or as a joiner.
     Room,
+    /// Picking a Map, from the Mode screen or from a Co-op Room.
+    Maps,
+    /// The Map Editor's menu: the Player's Maps, to make, open, Fork and delete.
+    MapEditor,
 }
 
 #[derive(SubStates, Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

@@ -27,6 +27,7 @@ use crate::weapons::wall_weapon::{WallWeapon, priced_for, wall_price};
 use crate::maps::zone::{ZoneDef, ZoneId};
 
 mod build;
+pub mod custom;
 pub(crate) mod cove;
 pub(crate) mod door_look;
 pub mod decals;
@@ -118,6 +119,10 @@ impl std::fmt::Debug for MapId {
 /// Written as a variant of an enum of the loaded Maps: its name in a save, its number on the wire.
 impl Serialize for MapId {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // A Custom Map's or a trial's `MapId` means nothing anywhere else.
+        if !self.is_shipped() {
+            return Err(serde::ser::Error::custom("only a Shipped Map is saved or sent by its MapId"));
+        }
         serializer.serialize_unit_variant("MapId", self.0.into(), self.name())
     }
 }

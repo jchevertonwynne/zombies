@@ -6,10 +6,13 @@
 
 use super::link::{Event, Link};
 use super::protocol::{
-    BUILD, HOST, PROTOCOL, Peer, Refusal, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer, map_hash,
+    BUILD, HOST, PROTOCOL, Peer, Refusal, RoomMap, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer,
     clean_name, decode, encode,
 };
+use crate::maps::library;
 use crate::maps::map::MapId;
+use crate::storage::records::map_heading;
+use std::path::PathBuf;
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
 use crate::tuning::*;
@@ -197,8 +200,9 @@ impl Room {
         }
     }
 
+    /// A version of a Map the Map Editor is trying is never taken: it is for the editor alone.
     pub fn set_map(&mut self, map: MapId) {
-        if self.map != map {
+        if self.map != map && !map.is_trial() {
             self.map = map;
             self.unready();
         }
@@ -329,8 +333,7 @@ impl Room {
         RoomView {
             code: self.code.clone(),
             mode: self.mode,
-            map: self.map,
-            map_hash: map_hash(self.map),
+            map: RoomMap::of(self.map),
             heat: self.heat,
             dev: self.dev,
             locked: self.has_password(),
@@ -528,6 +531,10 @@ pub struct Joining<L: Link> {
     sent: Unlocks,
     /// What the Host gave to come back by.
     token: u64,
+    /// Where this Player's own and received Maps are, if anywhere.
+    save_dir: Option<PathBuf>,
+    /// The Room's Map as last heard, and the `MapId` that plays this Player's copy of it.
+    here: Option<(RoomMap, MapId)>,
 }
 
 impl<L: Link> Joining<L> {
@@ -545,6 +552,36 @@ impl<L: Link> Joining<L> {
             state: Joined::Dialling,
             sent: unlocks,
             token: 0,
+            save_dir: None,
+            here: None,
+        }
+    }
+
+    /// Looks for Custom Maps the Host picks among those kept under `save_dir`.
+    pub fn with_maps(mut self, save_dir: Option<PathBuf>) -> Self {
+        self.save_dir = save_dir;
+        self
+    }
+
+    /// The `MapId` that plays this Player's copy of the Room's Map, once the Room has been heard.
+    pub fn map(&self) -> Option<MapId> {
+        self.here.as_ref().map(|&(_, map)| map)
+    }
+
+    /// Whether this machine has the very version of the Map `room` names, which it must to play it:
+    /// finds it, and remembers it. If not, why the Player is turned away. Finding a Custom Map
+    /// the first time checks it, which takes a second or so.
+    fn find_map(&mut self, room: &RoomMap) -> Result<(), Refusal> {
+        if self.here.as_ref().is_some_and(|(known, _)| known == room) {
+            return Ok(());
+        }
+        match library::here(room, self.save_dir.as_deref()) {
+            Some(map) => {
+                self.here = Some((room.clone(), map));
+                Ok(())
+            }
+            None if room.key.is_shipped() => Err(Refusal::Map(room.name.clone())),
+            None => Err(Refusal::NoMap(map_heading(&room.name, &room.key.creator))),
         }
     }
 
@@ -575,15 +612,19 @@ impl<L: Link> Joining<L> {
         let Ok(message) = decode::<ToPlayer>(bytes) else {
             return;
         };
+        if let (ToPlayer::Room(room) | ToPlayer::Start(room), Joined::In { .. }) = (&message, &self.state)
+            && let Err(why) = self.find_map(&room.map)
+        {
+            // The game lets go of a refused joiner's link, and so their Seat.
+            self.state = Joined::Refused(why);
+            return;
+        }
         match (message, &mut self.state) {
             (ToPlayer::Welcome { seat, token }, state) => {
                 self.token = token;
                 *state = Joined::In { seat, view: None }
             }
             (ToPlayer::Refused(why), state) => *state = Joined::Refused(why),
-            (ToPlayer::Room(room) | ToPlayer::Start(room), state @ Joined::In { .. }) if room.map_hash != map_hash(room.map) => {
-                *state = Joined::Refused(Refusal::Map(room.map.name().to_string()));
-            }
             (ToPlayer::Room(room), Joined::In { view, .. }) => *view = Some(room),
             (ToPlayer::Kicked, state) => *state = Joined::Kicked,
             (ToPlayer::Closed, state) => *state = Joined::Closed,
@@ -649,6 +690,11 @@ impl<L: Link> Joining<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::library::tests::{fork_of_the_greybox, pick};
+    use crate::net::protocol::map_hash;
+    use crate::storage::map_file::MapHash;
+    use crate::storage::map_file::load;
+    use crate::storage::save::tests::TempDir;
     use crate::net::link::{Hub, Memory};
     use crate::net::protocol::TrackState;
 
@@ -736,13 +782,68 @@ mod tests {
         assert_eq!(view_of(&long).seats[1].as_ref().unwrap().name, "Bartholomew");
     }
 
+    /// A joiner, keeping their Maps under `save`, in a Room whose Host has picked `map`.
+    fn joined_on(map: MapId, save: &std::path::Path) -> (Hub, Hosting<Memory>, Joining<Memory>) {
+        let (hub, mut host) = open();
+        host.room.set_map(map);
+        let mut joiner = join(&hub, "Ada", "").with_maps(Some(save.to_path_buf()));
+        settle(&hub, &mut host, &mut [&mut joiner]);
+        (hub, host, joiner)
+    }
+
+    #[test]
+    fn a_player_without_the_hosts_custom_map_is_turned_away_saying_which() {
+        let (hosts, theirs) = (TempDir::new("room-custom-host"), TempDir::new("room-custom-none"));
+        let file = fork_of_the_greybox("Hostess", "Fort");
+        let map = pick(&hosts.0, &file);
+        // Nothing, or another version of it, is as good as nothing.
+        for other in [None, Some("Fort as it was")] {
+            if let Some(name) = other {
+                load::store(&load::player_map_dir(&theirs.0, file.id), &fork_of_the_greybox("Hostess", name)).unwrap();
+            }
+            let (_hub, _host, joiner) = joined_on(map, &theirs.0);
+            let Joined::Refused(why) = &joiner.state else { panic!("{:?}", joiner.state) };
+            assert_eq!(why, &Refusal::NoMap("Fort by Hostess".into()));
+            assert!(why.reason().contains("Fort by Hostess"), "{}", why.reason());
+            assert_eq!(joiner.map(), None);
+        }
+    }
+
+    #[test]
+    fn a_player_with_the_very_version_of_a_custom_map_plays_their_own_copy_of_it() {
+        let (hosts, theirs) = (TempDir::new("room-copy-host"), TempDir::new("room-copy-joiner"));
+        let file = fork_of_the_greybox("Hostess", "Keep");
+        let map = pick(&hosts.0, &file);
+        let hash = map_hash(map).unwrap();
+        // In their received Maps, or saved among their own.
+        for kept in [false, true] {
+            let save = theirs.0.join(kept.to_string());
+            let dir = if kept { load::player_map_dir(&save, file.id) } else { load::cache_map_dir(&save, MapHash::from_bytes(hash)) };
+            load::store(&dir, &file).unwrap();
+            let (_hub, host, joiner) = joined_on(map, &save);
+            let view = view_of(&joiner);
+            assert_eq!(view.map, host.room.view().map);
+            assert_eq!((view.map.key.creator.as_str(), view.map.name.as_str(), view.map.hash), ("Hostess", "Keep", Some(hash)));
+            let here = joiner.map().expect("they have the Map");
+            assert_eq!(map_hash(here), Some(hash));
+            assert!(!here.is_shipped());
+        }
+    }
+
+    #[test]
+    fn a_version_of_a_map_the_editor_is_trying_is_never_taken_by_a_room() {
+        let (_hub, mut host) = open();
+        host.room.set_map(MapId::trial(0));
+        assert_eq!(host.room.map(), MapId::Greybox);
+    }
+
     #[test]
     fn a_player_whose_copy_of_the_map_differs_from_the_hosts_leaves_the_room() {
         use crate::net::link::Link;
         let (hub, host) = open();
         let mut view = host.room.view();
-        assert!(view.map_hash.is_some(), "the Greybox is a Map File");
-        view.map_hash = Some([7; 32]);
+        assert!(view.map.hash.is_some(), "the Greybox is a Map File");
+        view.map.hash = Some([7; 32]);
         for message in [ToPlayer::Room(view.clone()), ToPlayer::Start(view)] {
             let hub = Hub::new(1, 0.0);
             let mut host = hub.host();
