@@ -1207,23 +1207,6 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         }
     }
 
-    /// An outer wall from `a` to `b`, standing on `y0`, with a gap for each window on it at that
-    /// height.
-    pub fn outer_wall(&mut self, a: Vec2, b: Vec2, y0: f32, height: f32) {
-        let length = (b - a).length();
-        let mut gaps: Vec<_> = self
-            .windows
-            .iter()
-            .filter(|(_, centre, _)| (centre.y - y0).abs() < 0.01)
-            .map(|(_, centre, _)| Vec2::new(centre.x, centre.z))
-            .filter(|&centre| (centre - a).perp_dot(b - a).abs() < 0.01)
-            .map(|centre| ((centre - a).dot(b - a) / length, Gap::Window))
-            .filter(|(at, _)| *at > 0.0 && *at < length)
-            .collect();
-        gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
-        self.wall(a, b, y0, height, &gaps);
-    }
-
     /// A plain piece of the wall from `a` to `b`: solid from `s` to `e` along it and `lo` to `hi`
     /// above `y0`, with each face painted for the Zone it looks into.
     fn piece(&mut self, a: Vec2, b: Vec2, s: f32, e: f32, y0: f32, lo: f32, hi: f32) {
