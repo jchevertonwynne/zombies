@@ -1,0 +1,1 @@
+bench map=Quarry round=30 frames=4830 mean_ms=12.42 fps=80.5 p50_ms=11.43 p95_ms=17.89 p99_ms=21.53 max_ms=77.02 over_16.7ms=8.9% zombies_mean=48.0 zombies_max=48 verdict=UNTRUSTED(busy processes at start: zombies-e67c71af01d82d2b (126%), corespotlightd (62%), mediaanalysisd (26%); busy processes at end: rustc (564%), zombies-e67c71af01d82d2b (93%))
