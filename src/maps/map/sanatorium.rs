@@ -27,6 +27,8 @@
 //! promises. Its look in code (the bulkheads, the dead theatre lamp and the outside) is in
 //! `scenery`, which a Map File can't yet say.
 
+/// The Zone ids the code and its tests name; the Zones themselves are in the Map File.
+#[allow(dead_code)]
 pub mod zones;
 pub(crate) mod scenery;
 
