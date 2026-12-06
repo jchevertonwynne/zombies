@@ -3374,6 +3374,13 @@
       "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
       "licence": "made in this repo",
       "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/village",
+      "name": "The Village's Map File",
+      "source": "made in this repo: converted from the Village's former Rust Map data (#553)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
     }
   ]
 }
