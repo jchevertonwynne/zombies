@@ -8,9 +8,9 @@
 //! file, so Zones, windows and path nodes are numbered alike.
 //!
 //! What the game can't play yet is refused with its reason, never skipped: floors that aren't
-//! boxes, Walls that slant, climb or are off the usual thickness, pools, Jump Pads, Ziplines,
-//! Generators, the built-in mechanics, a window's own Riser and custom assets. The later ports and
-//! the editor add them.
+//! boxes, Walls that slant, climb or are off the usual thickness, pools, Ziplines, Generators, the
+//! built-in mechanics, a window's own Riser and custom assets. The later ports and the editor add
+//! them.
 
 use std::path::{Path, PathBuf};
 
@@ -38,6 +38,8 @@ use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
 mod chalk;
 
 use super::build::{Builder, Gap};
+mod jump_pads;
+
 use super::textures::Material;
 use super::decals::DecalFamily;
 use super::{
@@ -66,6 +68,8 @@ pub struct FileMap {
     walls: Vec<WallBuild>,
     ground: Vec<SolidBuild>,
     blocks: Vec<SolidBuild>,
+    /// The unseen boxes that stop Players only, as (size, centre).
+    player_walls: Vec<(Vec3, Vec3)>,
 }
 
 /// One Wall and what is cut in it, as the `Builder` takes it.
@@ -110,6 +114,9 @@ impl FileMap {
         b.repaint_wall = None;
         for solid in &self.blocks {
             b.block_in(solid.size, solid.at, solid.colour.unwrap_or(super::OUTSIDE_PALETTE.floor), solid.material);
+        }
+        for &(size, at) in &self.player_walls {
+            b.player_wall(size, at);
         }
     }
 }
@@ -464,13 +471,13 @@ impl Resolve<'_> {
             self.refuse("it uses built-in mechanics, which the game can't play from a file yet");
         }
         let machines = &map.machines;
-        if !machines.jump_pads.is_empty() || !machines.ziplines.is_empty() || !machines.generators.is_empty() {
-            self.refuse("it has Jump Pads, Ziplines or Generators, which the game can't play from a file yet");
+        if !machines.ziplines.is_empty() || !machines.generators.is_empty() {
+            self.refuse("it has Ziplines or Generators, which the game can't play from a file yet");
         }
         if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
             self.refuse("it has custom assets or ambient sound, which the game can't play from a file yet");
         }
-        let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters];
+        let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters, &machines.jump_pads];
         if priced.into_iter().flatten().chain(machines.power_switch.as_ref()).any(|machine| machine.cost != 0) {
             self.refuse("it prices a machine other than a Door, which the game can't do yet");
         }
@@ -598,6 +605,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let power_switch = machines.power_switch.as_ref().map(|switch| (Vec3::from(switch.at.at), facing(switch.at.yaw)));
     let traps: Vec<TrapSpot> = machines.traps.iter().filter_map(|trap| resolve.trap(trap)).collect();
     let teleporter = resolve.teleporter(&geometry);
+    let jump_pads = resolve.jump_pads(&geometry);
     let equipment = resolve.equipment(&geometry);
     let wall_weapons = resolve.wall_weapons(&geometry);
     let box_locations: Vec<(ZoneId, Vec3, Vec2)> = machines
@@ -637,7 +645,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let name = leak_str(&map.name);
     let blurb = leak_str(&map.description);
     let tour = crate::tour::views(map.id);
-    let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks }));
+    let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
+    let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls }));
     let layout = Layout {
         name,
         blurb,
@@ -677,7 +686,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         floods: &[],
         nav_nodes: leak(nodes),
         nav_edges: leak(edges),
-        jump_pads: &[],
+        jump_pads: leak(jump_pads),
         ziplines: &[],
         sapper: SapperTiming::DEFAULT,
         sections: &[],
@@ -718,7 +727,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 2] = ["greybox", "village"];
+const SHIPPED_FOLDERS: [&str; 3] = ["greybox", "quarry", "village"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)

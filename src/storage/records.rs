@@ -1460,9 +1460,9 @@ mod tests {
         let shipped = [hash("greybox"), hash("quarry")];
         assert!(RunMap::from_file(&map, hash("quarry"), &shipped).shipped);
         assert!(!RunMap::from_file(&map, hash("edited"), &shipped).shipped);
-        let today = RunMap::of(MapId::Quarry);
+        let today = RunMap::of(MapId::Cove);
         assert!(today.shipped);
-        assert_eq!((today.key, today.name.as_str(), today.hash), (MapKey::shipped(MapId::Quarry), "Quarry", None));
+        assert_eq!((today.key, today.name.as_str(), today.hash), (MapKey::shipped(MapId::Cove), "Cove", None));
     }
 
     #[test]

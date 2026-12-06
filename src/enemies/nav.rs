@@ -717,20 +717,24 @@ mod tests {
         }
     }
 
-    /// Just west of the Quarry's `head_s`, `head_w` is the nearest node, but it only leads back by
-    /// `head_s`: a body there bound up the Headframe's stairs sets off straight for the corner by
-    /// the Power Door instead.
+    /// At the foot of the Headframe, west of the tower, the nearest node of the Quarry's graph is
+    /// back from the stairs: a body there bound up them sets off straight for the corner by the
+    /// Power Door instead.
     #[test]
     fn a_route_sets_off_from_whichever_near_node_leads_on_best() {
         let graph = NavGraph::new(MapId::Quarry);
-        let named = |name: &str| graph.node(name).unwrap();
-        let feet = Vec3::new(0.0, 2.0 * crate::maps::map::STOREY, 29.1);
-        assert_eq!(graph.nearest(feet), named("head_w"));
+        let floor = 2.0 * crate::maps::map::STOREY;
+        let feet = Vec3::new(-1.9, floor, 30.0);
+        let nearest = graph.nodes[graph.nearest(feet)].at;
+        assert!(nearest.distance(Vec3::new(-1.7, floor, 28.8)) < 0.2, "the nearest node is at {nearest}");
         // Anything on the yard's floor is a clear walk from there; the stairs are behind a wall.
         let from = graph.near_where(feet, |node| node.at.y == feet.y);
-        let path = graph.plan_between(&from, &[(named("stair_mid"), 0.0)], NavState::new(&all_doors(MapId::Quarry), &windows_open)).unwrap();
-        let names: Vec<_> = path.iter().map(|&i| graph.nodes[i].name).collect();
-        assert_eq!(names, ["head_corner", "stair_low", "stair_mid"]);
+        let up = graph.nearest(Vec3::new(-4.3, 10.0, 34.0));
+        let path = graph.plan_between(&from, &[(up, 0.0)], NavState::new(&all_doors(MapId::Quarry), &windows_open)).unwrap();
+        let spots = [Vec3::new(-4.3, floor, 28.9), Vec3::new(-4.3, 8.55, 31.1), Vec3::new(-4.3, 10.0, 34.0)];
+        let route: Vec<Vec3> = path.iter().map(|&i| graph.nodes[i].at).collect();
+        assert_eq!(route.len(), spots.len(), "{route:?}");
+        assert!(route.iter().zip(spots).all(|(at, spot)| at.distance(spot) < 0.1), "{route:?}");
     }
 
     /// The Village's lanes are three dead ends until the Power opens the gates either end of the
