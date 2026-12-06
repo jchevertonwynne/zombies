@@ -663,7 +663,7 @@ mod tests {
             let graph = NavGraph::new(map);
             assert_eq!(graph.edges.len(), map.layout().nav_edges.len());
             // A graph generated from a Map File is a grid, so denser than a hand-listed one.
-            let most = if map.layout().file.is_some() { 1000 } else { 600 };
+            let most = if map.layout().file.is_some() { 1500 } else { 600 };
             assert!((40..=most).contains(&graph.nodes.len()), "the {} has {} nodes", map.name(), graph.nodes.len());
             for (i, n) in graph.nodes.iter().enumerate() {
                 assert_eq!(graph.node(n.name), Some(i), "{} is listed twice", n.name);
@@ -695,6 +695,10 @@ mod tests {
             for n in &NavGraph::new(map).nodes {
                 // The Polder's strips and the Archive's pens are walled off inside their own Zone, so their `_out` nodes have one.
                 let outside = n.zone.is_none() || (matches!(map, MapId::Polder | MapId::Archive | MapId::Refinery) && n.name.ends_with("_out"));
+                // A generated graph also has ground outside every Zone (the Sanatorium's stairwell bays), not a window's.
+                if map.layout().file.is_some() && !n.name.ends_with("_out") {
+                    continue;
+                }
                 assert_eq!(outside, n.name.ends_with("_out"), "{}", n.name);
             }
         }

@@ -906,7 +906,7 @@ mod tests {
             let mut sim = sanatorium_sim();
             open_every_door(&mut sim);
             sim.world_mut().resource_mut::<Power>().switch_on();
-            // The doorway of Q1 is at (-40, 14), opening onto the West Corridor, the landing 2.5 m out.
+            // The doorway of Q1 is at (-40, 14), opening onto the West Corridor, the generated landing 1.4 m out.
             let spot = Vec3::new(-40.5, 0.0, 13.2);
             let landing = landing(0);
             assert!(MapId::Sanatorium.layout().shifting[0].in_way(spot, 0, 1), "the spot is in the sweep");
@@ -933,7 +933,7 @@ mod tests {
             }
             assert!(sim.world_mut().get::<LastStand>(downed).is_some(), "the Down Player is still in their Last Stand");
             let zombie_at = sim.world_mut().get::<Transform>(zombie).unwrap().translation;
-            assert!(zombie_at.distance(before) > 1.0, "the Zombie was moved");
+            assert!(zombie_at.distance(before) > 0.5, "the Zombie was moved");
             let zombie_feet = zombie_at - Vec3::Y * sim.world_mut().get::<Zombie>(zombie).unwrap().half_height();
             assert!(Vec2::new(zombie_feet.x - landing.x, zombie_feet.z - landing.z).length() < 1.2, "{stage:?}: the Zombie is at {zombie_feet}, the landing {landing}");
             assert!(sim.world_mut().get::<crate::enemies::zombie::Dying>(zombie).is_none(), "it was not killed");

@@ -431,14 +431,14 @@ mod tests {
         let wing = Some(crate::maps::quarantine::WingId(0));
         // From the West Corridor, the Corridor's door Q1; from the Refectory, Q2.
         let (node, door) = nearest_shut_door(&graph, &list, wing, Vec3::new(-36.0, 0.0, 11.0), state).unwrap();
-        assert!(node.distance(Vec3::new(-40.0, 0.0, 11.5)) < 0.1, "{node}");
+        assert!(node.distance(Vec3::new(-40.0, 0.0, 12.6)) < 0.1, "{node}");
         assert!((door.x + 40.0).abs() < 0.1 && (door.z - 13.77).abs() < 0.1, "{door}");
         let (node, door) = nearest_shut_door(&graph, &list, wing, Vec3::new(-20.0, 0.0, 49.0), state).unwrap();
-        assert!(node.distance(Vec3::new(-23.5, 0.0, 49.0)) < 0.1, "{node}");
+        assert!(node.distance(Vec3::new(-24.6, 0.0, 49.0)) < 0.1, "{node}");
         assert!((door.x + 25.77).abs() < 0.1, "{door}");
         // Inside the Wing, a door's inside: the Long Ward's.
         let (node, _) = nearest_shut_door(&graph, &list, wing, Vec3::new(-40.0, 0.0, 22.0), state).unwrap();
-        assert!(node.distance(Vec3::new(-40.0, 0.0, 16.5)) < 0.1, "{node}");
+        assert!(node.distance(Vec3::new(-40.0, 0.0, 15.4)) < 0.1, "{node}");
         // No door of another Wing counts.
         assert!(nearest_shut_door(&graph, &list, None, Vec3::new(-36.0, 0.0, 11.0), state).is_none());
     }
