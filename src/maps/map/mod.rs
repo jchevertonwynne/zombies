@@ -43,6 +43,8 @@ pub(crate) mod greybox;
 pub(crate) mod polder;
 #[cfg(test)]
 pub(crate) mod quarry;
+#[cfg(test)]
+mod archive_port;
 pub(crate) mod sanatorium;
 pub mod textures;
 #[cfg(test)]
@@ -687,7 +689,7 @@ pub(crate) const NAMED_VARIANTS: [(&str, PropVariant); 10] = [
 ];
 
 fn named_variant(name: &str) -> Option<PropVariant> {
-    NAMED_VARIANTS.iter().find(|(known, _)| *known == name).map(|&(_, variant)| variant)
+    NAMED_VARIANTS.iter().chain(&archive::dress::VARIANTS).find(|(known, _)| *known == name).map(|&(_, variant)| variant)
 }
 
 const fn boxed(material: textures::Material) -> PropVariant {

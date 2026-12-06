@@ -224,7 +224,7 @@ fn a_window_keeps_the_riser_the_map_gives_it() {
 fn a_door_joins_the_zones_either_side() {
     let mut map = map_of(vec![room(v(0.0, 0.0), v(8.0, 10.0), 0.0, 4.0), room(v(8.0, 0.0), v(16.0, 10.0), 0.0, 4.0)]);
     map.walls = vec![wall(v(8.0, 0.0), v(8.0, 10.0))];
-    map.doors = vec![model::Door { on: on(0, 3.0), cost: 750, kind: DoorKind::Bought, joins: None }];
+    map.doors = vec![model::Door { on: on(0, 3.0), cost: 750, kind: DoorKind::Bought, joins: None, gate: false }];
     map.openings = vec![Opening { on: on(0, 7.5), width: 2.0, height: None }];
     let geometry = Geometry::new(&map);
     assert_eq!(geometry.problems, []);
@@ -246,7 +246,7 @@ fn a_door_joins_the_zones_either_side() {
 fn a_door_onto_stairs_outside_every_zone_names_what_it_joins() {
     let mut map = map_of(vec![room(v(0.0, 0.0), v(8.0, 10.0), 0.0, 4.0), room(v(12.0, 0.0), v(16.0, 10.0), 4.0, 8.0)]);
     map.walls = vec![wall(v(8.0, 0.0), v(8.0, 10.0))];
-    let door = |joins| model::Door { on: on(0, 5.0), cost: 500, kind: DoorKind::Bought, joins };
+    let door = |joins| model::Door { on: on(0, 5.0), cost: 500, kind: DoorKind::Bought, joins, gate: false };
     map.doors = vec![door(Some((0, 1)))];
     let geometry = Geometry::new(&map);
     assert_eq!((geometry.doors[0].joins, geometry.problems), (Some((A, B)), vec![]));
@@ -258,7 +258,7 @@ fn a_door_onto_stairs_outside_every_zone_names_what_it_joins() {
 fn power_and_linked_doors_cannot_be_bought() {
     let mut map = map_of(vec![room(v(0.0, 0.0), v(8.0, 10.0), 0.0, 4.0), room(v(8.0, 0.0), v(16.0, 10.0), 0.0, 4.0)]);
     map.walls = vec![wall(v(8.0, 0.0), v(8.0, 10.0))];
-    map.doors = vec![model::Door { on: on(0, 2.0), cost: 0, kind: DoorKind::Power, joins: None }, model::Door { on: on(0, 7.0), cost: 0, kind: DoorKind::Linked, joins: None }];
+    map.doors = vec![model::Door { on: on(0, 2.0), cost: 0, kind: DoorKind::Power, joins: None, gate: false }, model::Door { on: on(0, 7.0), cost: 0, kind: DoorKind::Linked, joins: None , gate: false }];
     let mut app = built(&map);
     let mut doors: Vec<_> = app.world_mut().query::<(&Door, Has<Buyable>, Has<OpensOnLinks>)>().iter(app.world()).map(|(d, buyable, linked)| (d.price, buyable, linked)).collect();
     doors.sort();

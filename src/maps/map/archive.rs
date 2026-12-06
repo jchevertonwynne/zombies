@@ -25,6 +25,7 @@
 
 pub mod zones;
 pub(crate) mod setup;
+pub(crate) mod dress;
 use crate::maps::map::MapId;
 use bevy::prelude::*;
 

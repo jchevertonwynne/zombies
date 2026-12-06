@@ -133,14 +133,14 @@ pub fn from_layout(map: MapId) -> MapFile {
         });
         for &(at, gap) in &call.gaps {
             let on = OnWall { wall: index as u32, at };
-            let door = |cost: Option<u64>| Door { on: on.clone(), cost: cost.unwrap_or(0) as u32, kind: if cost.is_some() { DoorKind::Bought } else { DoorKind::Power }, joins: None };
+            let door = |cost: Option<u64>| Door { on: on.clone(), cost: cost.unwrap_or(0) as u32, kind: if cost.is_some() { DoorKind::Bought } else { DoorKind::Power }, joins: None, gate: false };
             // A Door's joins are kept for now, and dropped below where its faces say the same.
             let joined = |joins: Option<(ZoneId, ZoneId)>| joins.map(|(a, b)| (a.0, b.0));
             match gap {
                 BoxGap::Door(joins, price) => file.doors.push(Door { joins: joined(joins), ..door(price) }),
                 // A gate Door joins nothing, but planners go by the Zones it guards.
-                BoxGap::Gate(guards, price) => file.doors.push(Door { joins: joined(Some(guards)), ..door(Some(price)) }),
-                BoxGap::PowerGate(guards) => file.doors.push(Door { joins: joined(Some(guards)), ..door(None) }),
+                BoxGap::Gate(guards, price) => file.doors.push(Door { joins: joined(Some(guards)), gate: true, ..door(Some(price)) }),
+                BoxGap::PowerGate(guards) => file.doors.push(Door { joins: joined(Some(guards)), gate: true, ..door(None) }),
                 BoxGap::LinkedDoor(joins) => file.doors.push(Door { kind: DoorKind::Linked, joins: joined(joins), ..door(None) }),
                 BoxGap::Open { width, height } => file.openings.push(Opening { on, width, height: Some(height) }),
                 BoxGap::Window => {

@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 
 use crate::enemies::nav::Gate;
+use crate::maps::shifting::PieceId;
 use crate::storage::map_file::model::{NavEdits, Xyz};
 use crate::tuning::*;
 
@@ -131,6 +132,19 @@ pub(super) fn apply(making: &mut Making, edits: &NavEdits, problems: &mut Vec<Pa
         making.join(from, to, gate);
         if !walkable {
             problems.push(PathProblem::BlockedEdit(index));
+        }
+    }
+    // An Aisle's two ends: open only while its Piece stands at that Rest.
+    for edge in &edits.rest_edges {
+        let (Some(a), Some(b)) = (spot(edge.a), spot(edge.b)) else { continue };
+        let ends = [a, b].map(|at| {
+            let i = making.meant(at).unwrap_or_else(|| making.place(at));
+            making.nodes[i].kept = true;
+            i
+        });
+        if ends[0] != ends[1] {
+            making.unlink(ends[0], ends[1]);
+            making.join(ends[0], ends[1], Gate::Rest(PieceId(edge.piece), edge.rest));
         }
     }
     for &(a, b) in &edits.removed_edges {

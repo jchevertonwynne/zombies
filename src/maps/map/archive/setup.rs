@@ -134,7 +134,7 @@ pub(crate) const READING_TABLE_MAX: f32 = 5.0;
 /// What dresses `prop`: nothing for most. A reading table (a Table in the Reading Room shorter than the issue desk) has four chairs
 /// tucked in, two a side, two reading lamps with their light pools and a set of encyclopedias; a plinth (a Pillar in the Catalogue Hall
 /// or Reading Room) carries a bust, which faces the way the Prop's `turn` says.
-fn garnish(prop: &Prop) -> Vec<Garnished> {
+pub(super) fn garnish(prop: &Prop) -> Vec<Garnished> {
     let top = prop.at + Vec3::Y * prop.size.y;
     match (prop.zone, prop.kind) {
         (zones::READING_ROOM, PropKind::Table) if prop.size.x < READING_TABLE_MAX => {
@@ -184,13 +184,13 @@ fn page_keep_out(height: f32) -> Vec<(Vec2, Vec2)> {
 }
 
 /// The light probe under the Reading Room's lantern.
-fn lantern() -> ProbeSpec {
+pub(super) fn lantern() -> ProbeSpec {
     let (lo, hi, colour) = super::daylight::lantern_probe();
     ProbeSpec { zone: None, lo, hi, colour, brightness: INDOOR_PROBE_BRIGHTNESS * super::daylight::LANTERN_PROBE_FACTOR }
 }
 
 /// The daylight through the lantern, and the flood.
-fn scenery(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, layout: &'static Layout, _: Option<&AssetServer>) {
+pub(super) fn scenery(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, layout: &'static Layout, _: Option<&AssetServer>) {
     super::daylight::spawn(commands, meshes, materials);
     super::flood::spawn(commands, meshes, materials, layout);
 }

@@ -120,7 +120,7 @@ fn two_rooms_apart() -> MapFile {
 #[test]
 fn a_door_gates_its_edge() {
     let mut map = two_rooms_apart();
-    map.doors = vec![model::Door { on: on(0, 4.0), cost: 750, kind: DoorKind::Bought, joins: None }];
+    map.doors = vec![model::Door { on: on(0, 4.0), cost: 750, kind: DoorKind::Bought, joins: None, gate: false }];
     let graph = generated(&map);
     assert_eq!(graph.joins, [], "a Door is no fixed join");
     let graph = nav(graph);
@@ -225,7 +225,7 @@ fn a_drop_beside_a_door_waits_for_the_door() {
     west.ramps = vec![model::Ramp { footprint: Footprint::quad([Vec3::new(3.0, 0.0, 1.0), Vec3::new(3.0, 0.0, 3.0), Vec3::new(6.0, 1.2, 3.0), Vec3::new(6.0, 1.2, 1.0)]), steps: true, material: None, paint: None }];
     let mut map = map_of(vec![west, room(v(10.0, 0.0), v(20.0, 12.0), 1.2)]);
     map.walls = vec![Wall { base: [1.2; 2], ..wall(v(10.0, 0.0), v(10.0, 6.0)) }];
-    map.doors = vec![model::Door { on: on(0, 3.0), cost: 750, kind: DoorKind::Bought, joins: None }];
+    map.doors = vec![model::Door { on: on(0, 3.0), cost: 750, kind: DoorKind::Bought, joins: None, gate: false }];
     let graph = generated(&map);
     assert_eq!(graph.problems, []);
     assert_eq!(graph.joins, []);
@@ -287,6 +287,7 @@ fn pinned_edits_survive_regeneration() {
         removed_nodes: vec![gone.to_array()],
         added_edges: vec![(long.0.to_array(), long.1.to_array())],
         removed_edges: vec![(cut.0.to_array(), cut.1.to_array())],
+        ..default()
     };
     let check = |map: &MapFile| {
         let graph = generated(map);
@@ -320,7 +321,7 @@ fn a_pinned_node_outlives_what_would_prune_it() {
 #[test]
 fn an_edit_through_a_door_is_gated_by_it() {
     let mut map = two_rooms_apart();
-    map.doors = vec![model::Door { on: on(0, 4.0), cost: 750, kind: DoorKind::Bought, joins: None }];
+    map.doors = vec![model::Door { on: on(0, 4.0), cost: 750, kind: DoorKind::Bought, joins: None, gate: false }];
     // The Door is 4 m along a Wall that starts at z = -1.
     let (a, b) = (Vec3::new(7.0, 0.0, 3.0), Vec3::new(13.0, 0.0, 3.0));
     map.nav.added_edges = vec![(a.to_array(), b.to_array())];
