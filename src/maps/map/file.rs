@@ -8,9 +8,11 @@
 //! file, so Zones, windows and path nodes are numbered alike.
 //!
 //! What the game can't play yet is refused with its reason, never skipped: floors that aren't
-//! boxes, Walls that slant, climb or are off the usual thickness, pools, Ziplines, Generators, the
-//! built-in mechanics, a window's own Riser and custom assets. The later ports and the editor add
-//! them.
+//! boxes, Walls that slant, climb or are off the usual thickness, pools, Ziplines, the Tide,
+//! Shifting and the Quarantine, a window's own Riser and custom assets. The later ports and the
+//! editor add them.
+
+pub(crate) mod contested;
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +22,6 @@ use bevy::prelude::*;
 use crate::audio::ambience::Soundscape;
 use crate::economy::perk::Perk;
 use crate::enemies::nav::Gate;
-use crate::enemies::sapper::SapperTiming;
 use crate::maps::geometry::paths::PathGraph;
 use crate::maps::geometry::Geometry;
 use crate::maps::teleporter::TeleporterPlacement;
@@ -466,13 +467,13 @@ impl Resolve<'_> {
     fn unsupported(&mut self) {
         let map = self.map;
         let mechanics = &map.mechanics;
-        let used = [&mechanics.darkness, &mechanics.tide, &mechanics.shifting, &mechanics.sections, &mechanics.sapper, &mechanics.quarantine, &mechanics.surge];
+        let used = [&mechanics.tide, &mechanics.shifting, &mechanics.quarantine];
         if used.into_iter().any(Option::is_some) {
-            self.refuse("it uses built-in mechanics, which the game can't play from a file yet");
+            self.refuse("it uses the Tide, Shifting or the Quarantine, which the game can't play from a file yet");
         }
         let machines = &map.machines;
-        if !machines.ziplines.is_empty() || !machines.generators.is_empty() {
-            self.refuse("it has Ziplines or Generators, which the game can't play from a file yet");
+        if !machines.ziplines.is_empty() {
+            self.refuse("it has Ziplines, which the game can't play from a file yet");
         }
         if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
             self.refuse("it has custom assets or ambient sound, which the game can't play from a file yet");
@@ -606,6 +607,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let traps: Vec<TrapSpot> = machines.traps.iter().filter_map(|trap| resolve.trap(trap)).collect();
     let teleporter = resolve.teleporter(&geometry);
     let jump_pads = resolve.jump_pads(&geometry);
+    let contested = resolve.contested(&geometry);
     let equipment = resolve.equipment(&geometry);
     let wall_weapons = resolve.wall_weapons(&geometry);
     let box_locations: Vec<(ZoneId, Vec3, Vec2)> = machines
@@ -688,12 +690,12 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         nav_edges: leak(edges),
         jump_pads: leak(jump_pads),
         ziplines: &[],
-        sapper: SapperTiming::DEFAULT,
-        sections: &[],
-        generators: &[],
-        darkness: None,
-        surge: None,
-        charging: crate::maps::generator::ChargeRules::DEFAULT,
+        sapper: contested.sapper,
+        sections: contested.sections,
+        generators: contested.generators,
+        darkness: contested.darkness,
+        surge: contested.surge,
+        charging: contested.charging,
         outdoor: leak(zones.outdoor),
         roofed: file.map.look.roofed,
         outside,
@@ -727,7 +729,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 3] = ["greybox", "quarry", "village"];
+const SHIPPED_FOLDERS: [&str; 4] = ["greybox", "quarry", "village", "dam"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)

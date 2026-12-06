@@ -22,22 +22,23 @@ use crate::state::{Choosing, GameState, InRun, Paused, world_runs};
 use crate::tuning::*;
 use crate::maps::zone::ZoneId;
 
-/// A Section: a group of Zones Powered by one Generator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SectionId {
-    IntakeTower,
-    SpillwayGallery,
-    TurbineHall,
-}
+/// A Section: a group of Zones Powered by one Generator, known by the name its Map gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SectionId(pub &'static str);
 
 impl SectionId {
     pub fn name(self) -> &'static str {
-        match self {
-            SectionId::IntakeTower => "Intake Tower",
-            SectionId::SpillwayGallery => "Spillway Gallery",
-            SectionId::TurbineHall => "Turbine Hall",
-        }
+        self.0
     }
+}
+
+/// The Dam's Sections, as its file names them, for the tests that name one.
+#[cfg(test)]
+#[allow(non_upper_case_globals)]
+impl SectionId {
+    pub const IntakeTower: Self = Self("Intake Tower");
+    pub const SpillwayGallery: Self = Self("Spillway Gallery");
+    pub const TurbineHall: Self = Self("Turbine Hall");
 }
 
 /// A Generator, as `Layout` data: the Section it Powers, the Zone it stands in, the middle of its
@@ -673,15 +674,15 @@ mod tests {
 
     #[test]
     fn the_dams_zones_are_in_its_three_sections_but_the_crest_road_and_the_control_room() {
-        use SectionId::{IntakeTower, SpillwayGallery};
+        let (intake, spillway) = (SectionId::IntakeTower, SectionId::SpillwayGallery);
         let dam = MapId::Dam.layout();
         for (zone, section) in [
-            (zones::dam::TOWER_HEAD, Some(IntakeTower)),
-            (zones::dam::GATE_SHAFT, Some(IntakeTower)),
-            (zones::dam::INTAKE_GALLERY, Some(IntakeTower)),
-            (zones::dam::SPILLWAY_GATEHOUSE, Some(SpillwayGallery)),
-            (zones::dam::SPILLWAY_GALLERY, Some(SpillwayGallery)),
-            (zones::dam::SPILLWAY_STAIR, Some(SpillwayGallery)),
+            (zones::dam::TOWER_HEAD, Some(intake)),
+            (zones::dam::GATE_SHAFT, Some(intake)),
+            (zones::dam::INTAKE_GALLERY, Some(intake)),
+            (zones::dam::SPILLWAY_GATEHOUSE, Some(spillway)),
+            (zones::dam::SPILLWAY_GALLERY, Some(spillway)),
+            (zones::dam::SPILLWAY_STAIR, Some(spillway)),
             (zones::dam::PENSTOCK_TUNNEL, Some(SectionId::TurbineHall)),
             (zones::dam::TURBINE_HALL, Some(SectionId::TurbineHall)),
             (zones::dam::SWITCHGEAR_ROOM, Some(SectionId::TurbineHall)),

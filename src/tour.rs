@@ -54,6 +54,8 @@ pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
         QUARRY
     } else if of("Village") {
         VILLAGE
+    } else if of("Dam") {
+        DAM
     } else {
         &[]
     }
@@ -144,7 +146,7 @@ pub(crate) const QUARRY: &[View] = &[
 
 /// The Dam: a view of each of its 12 Zones, then a Generator's plate from off it and from on it,
 /// the Weapon Light down a gallery, and the Spillway Gallery's plate from behind it.
-pub(crate) const DAM: &[View] = &[
+const DAM: &[View] = &[
     view("crest-road", (-20.0, 8.0, 26.0), (15.0, 26.0), 0.12, false),
     view("crest-sky", (-4.0, 8.0, 25.0), (8.0, 22.0), 0.45, false),
     view("tower-head", (-32.0, 8.0, 21.0), (-44.0, 30.0), -0.12, false),

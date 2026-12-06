@@ -31,6 +31,7 @@ pub mod custom;
 pub(crate) mod cove;
 pub(crate) mod door_look;
 pub mod decals;
+#[cfg(test)]
 pub(crate) mod dam;
 pub(crate) mod archive;
 pub(crate) mod refinery;
