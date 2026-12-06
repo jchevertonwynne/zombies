@@ -44,8 +44,6 @@ pub(crate) mod polder;
 #[cfg(test)]
 pub(crate) mod quarry;
 pub(crate) mod sanatorium;
-#[cfg(test)]
-mod sanatorium_port;
 pub mod textures;
 #[cfg(test)]
 pub(crate) mod village;
@@ -857,15 +855,6 @@ const LOADING_ARM: PropVariant = kitbash("props/loading_arm/loading_arm.gltf", V
 /// The floodlights' heads (a twin pair) and the lattice mast under each (`darkness::flood`): not Props, so no variant.
 pub(crate) const FLOOD_HEADS: (&str, Vec3) = ("models/flood_lights/model.gltf", Vec3::new(1.68, 0.435, 0.672));
 pub(crate) const FLOOD_MAST: (&str, Vec3) = ("props/flood_mast/flood_mast.gltf", Vec3::new(1.0, 8.92, 1.0));
-
-// Textured boxes the Sanatorium's sets name (a call can't sit in a promoted constant).
-const STONE_BOX: PropVariant = boxed(textures::Material::RockWall08);
-const PLANK_BOX: PropVariant = boxed(textures::Material::WeatheredPlanks);
-const BOILER_BOX: PropVariant = boxed(textures::Material::GreenMetalRust);
-const COAL_BOX: PropVariant = boxed(textures::Material::DarkRock);
-const FABRIC_BOX: PropVariant = boxed(textures::Material::FabricPattern07);
-const PIANO_BOX: PropVariant = boxed(textures::Material::BlackPaintedPlanks);
-const PLATE_BOX: PropVariant = boxed(textures::Material::MetalPlate02);
 
 /// The material set of a Zone, or `None` for the outside, which has none: neighbouring Zones
 /// differ by family (plaster, tile, brick, tin, stone) more than by colour.
@@ -2901,14 +2890,14 @@ pub(crate) mod tests {
     fn no_sanatorium_infill_stands_in_a_quarantine_sweep_or_on_a_landing() {
         use crate::maps::shifting::door_centre;
         let layout = MapId::Sanatorium.layout();
-        let node = |name: &str| {
-            let &(_, x, y, z) = layout.nav_nodes.iter().find(|(n, ..)| *n == name).unwrap_or_else(|| panic!("no node {name}"));
-            Vec3::new(x, y, z)
-        };
+        let graph = crate::enemies::nav::NavGraph::new(MapId::Sanatorium);
         let mut bad = Vec::new();
         for (i, piece) in layout.shifting.iter().enumerate() {
             let centre = door_centre(piece);
-            let landings = ["o", "d", "i"].map(|end| node(&format!("q{}_{end}", i + 1)));
+            let id = crate::maps::shifting::PieceId(i as u8);
+            let rest = graph.edges.iter().find(|edge| edge.gate == crate::enemies::nav::Gate::Rest(id, 0)).expect("a Rest edge");
+            let outside = crate::maps::shifting::outside_landing(&graph, id, piece).expect("an outside landing");
+            let landings = [outside, graph.nodes[rest.from].at, graph.nodes[rest.to].at];
             for infill in layout.infills {
                 let what = format!("the Infill at {}..{} in {}", infill.min, infill.max, crate::maps::map::MapId::Sanatorium.layout().zone_name(infill.zone));
                 let (bottom, top) = infill.span(crate::maps::map::MapId::Sanatorium);
