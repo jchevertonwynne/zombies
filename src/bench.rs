@@ -4,13 +4,19 @@
 //! slowly and holds the trigger, and after a warm-up the frame times are measured, reported and
 //! the game quits. Build with `--release`, and run with a scratch `HOME` so no Run Record is kept.
 //!
-//! To get a number worth trusting: keep the window frontmost and visible for the whole ~105 s (don't
+//! To get a number worth trusting: keep the window frontmost and visible for the whole run (`WARM_UP_SECS` + `MEASURE_SECS`, a minute; don't
 //! click away, don't let the display sleep or another window cover it), close other heavy programs
 //! (builds, browsers, other benches), and let the machine cool. The bench checks for all of this
 //! and ends its line with `verdict=ok` or `verdict=UNTRUSTED(...)`: a frame time pinned at a
 //! display refresh interval (the OS capping a window that isn't frontmost), a window that lost focus
 //! or was occluded, other processes using a quarter of a core or more at the start or end, or a CPU
 //! speed limit from thermal pressure. An UNTRUSTED run says nothing about the game's own speed: rerun it.
+//!
+//! The game's window lets go of the pointer while the bench runs, so the mouse is yours again. Keep it
+//! off the window: another window coming to the front makes the run UNTRUSTED.
+//!
+//! To compare two builds, alternate them: two runs of each, and three more of each if the two builds'
+//! mean p99 differ by more than 3%. One run of each is too noisy to read a 5% limit from.
 //!
 //! The Co-op is local: the other three Players are bodies with nothing driving them, so the cost
 //! of the network itself isn't in the figure. Everything else a Co-op Run draws and simulates is.
@@ -20,7 +26,7 @@ use std::time::Duration;
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
-use bevy::window::{PresentMode, PrimaryWindow, WindowOccluded};
+use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowOccluded};
 
 use crate::enemies::zombie::Zombie;
 use crate::maps::map::MapId;
@@ -33,10 +39,11 @@ use crate::weapons::weapon::Loadout;
 /// The Round the benchmark plays: past the Alive Cap's growth to its most, with a Horde far bigger
 /// than the measurement can thin.
 const ROUND: u32 = 30;
-/// Seconds before measuring, for the Horde to fill the Alive Cap.
-const WARM_UP_SECS: f32 = 45.0;
+/// Seconds before measuring, for the Horde to fill the Alive Cap (the report's `filled_s` says when
+/// it did, and this should stay above it).
+const WARM_UP_SECS: f32 = 30.0;
 /// Seconds measured.
-const MEASURE_SECS: f32 = 60.0;
+const MEASURE_SECS: f32 = 30.0;
 /// How fast the local Player turns, in radians a second, so the view sweeps the whole horde.
 const TURN_RATE: f32 = 0.35;
 /// What the Players' Health is held at.
@@ -85,6 +92,9 @@ struct Measure {
     /// The Zombies in play, summed over the measured frames.
     zombies: u64,
     most_zombies: usize,
+    /// The most Zombies in play at any frame so far, and the second that was first reached.
+    peak: usize,
+    peak_at: f32,
     /// Measured frames in which the window wasn't focused.
     unfocused: usize,
     /// Measured frames in which the window was occluded (covered or minimised).
@@ -105,6 +115,7 @@ impl Plugin for BenchPlugin {
             .add_systems(OnEnter(GameState::MainMenu), start_run)
             .add_systems(OnEnter(GameState::Playing), spawn_teammates.in_set(SpawnPlayers))
             .add_systems(PreUpdate, hold_trigger.after(InputSystems))
+            .add_systems(Last, free_cursor)
             .add_systems(
                 Update,
                 (set_round, keep_unhurt, keep_loaded, turn, measure).run_if(in_state(GameState::Playing)),
@@ -130,7 +141,10 @@ fn check_start_conditions(mut measure: ResMut<Measure>) {
     if let Some(limit) = measure.start_thermal.filter(|&l| l < 100) {
         eprintln!("bench WARNING at start: CPU speed limit is {limit}% (thermal); let the machine cool");
     }
-    eprintln!("bench: keep this window frontmost and visible, and the machine idle, for ~105 s");
+    eprintln!(
+        "bench: keep this window frontmost and visible, and the machine idle, for ~{:.0} s; the mouse is free but keep it off the window",
+        WARM_UP_SECS + MEASURE_SECS
+    );
 }
 
 fn start_run(
@@ -177,6 +191,16 @@ fn hold_trigger(mut mouse: ResMut<ButtonInput<MouseButton>>) {
     mouse.press(MouseButton::Left);
 }
 
+/// The game holds the pointer while a Run is on; the bench lets it go so the machine is usable.
+/// Looking is driven by the bench itself, and the trigger is held by `hold_trigger`, so nothing
+/// depends on the pointer.
+fn free_cursor(mut cursor: Single<&mut CursorOptions>) {
+    if cursor.grab_mode != CursorGrabMode::None || !cursor.visible {
+        cursor.visible = true;
+        cursor.grab_mode = CursorGrabMode::None;
+    }
+}
+
 fn turn(time: Res<Time<Real>>, mut player: Single<&mut Transform, With<LocalPlayer>>) {
     player.rotate_y(TURN_RATE * time.delta_secs());
 }
@@ -194,6 +218,11 @@ fn measure(
         measure.is_occluded = event.occluded;
     }
     measure.elapsed += time.delta_secs();
+    let in_play = zombies.iter().count();
+    if in_play > measure.peak {
+        measure.peak = in_play;
+        measure.peak_at = measure.elapsed;
+    }
     if measure.elapsed < WARM_UP_SECS {
         return;
     }
@@ -345,7 +374,7 @@ fn report(map: MapId, measure: &Measure, conditions: &Conditions) -> String {
     let verdict = if reasons.is_empty() { "ok".to_string() } else { format!("UNTRUSTED({})", reasons.join("; ")) };
     let over = frames.iter().filter(|&&d| d > BUDGET).count();
     format!(
-        "bench map={map:?} round={ROUND} frames={} mean_ms={mean:.2} fps={:.1} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} max_ms={:.2} over_16.7ms={:.1}% zombies_mean={:.1} zombies_max={} verdict={verdict}",
+        "bench map={map:?} round={ROUND} frames={} mean_ms={mean:.2} fps={:.1} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} max_ms={:.2} over_16.7ms={:.1}% zombies_mean={:.1} zombies_max={} filled_s={:.1} verdict={verdict}",
         frames.len(),
         1000.0 / mean,
         at(0.5),
@@ -355,6 +384,7 @@ fn report(map: MapId, measure: &Measure, conditions: &Conditions) -> String {
         100.0 * over as f64 / count as f64,
         measure.zombies as f64 / count as f64,
         measure.most_zombies,
+        measure.peak_at,
     )
 }
 
