@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn archive_joined_neighbours_differ_in_floor_or_wall_family() {
         use crate::enemies::nav::Gate;
-        use crate::maps::map::{MapId, archive::RANGES, materials};
+        use crate::maps::map::{MapId, materials};
         let archive = MapId::Archive.layout();
         let mut joins: Vec<_> = archive
             .nav_edges
@@ -820,7 +820,7 @@ mod tests {
             })
             .collect();
         joins.extend(archive.fixed_joins.iter().copied());
-        joins.extend(RANGES.iter().map(|range| range.zones));
+        joins.extend(archive.shifting.iter().filter_map(|piece| piece.door));
         assert!(joins.len() >= 14, "only {} joins", joins.len());
         for (a, b) in joins {
             let (ma, mb) = (materials(crate::maps::map::MapId::Archive, Some(a)).unwrap(), materials(crate::maps::map::MapId::Archive, Some(b)).unwrap());

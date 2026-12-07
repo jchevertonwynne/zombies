@@ -504,11 +504,11 @@ mod tests {
                 assert!(rects.iter().any(|&(lo, hi)| corners(page).iter().all(|c| c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y)), "{} page {page:?} is off the floor", crate::maps::map::MapId::Archive.layout().zone_name(zone));
             }
             // Against every Range on the Zone's level, not just the ones it joins.
-            for range in super::super::archive::RANGES.iter().filter(|range| (range.floor - crate::maps::map::MapId::Archive.layout().floor(zone)).abs() < 1.0) {
+            for range in super::super::archive::dress::Rail::of(archive).iter().filter(|range| (range.floor - crate::maps::map::MapId::Archive.layout().floor(zone)).abs() < 1.0) {
                 for (lo, hi) in [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]] {
                     for page in &all {
                         for c in corners(page) {
-                            assert!(!(c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y), "{} page at {:?} is in {}'s sweep or mouth strip", crate::maps::map::MapId::Archive.layout().zone_name(zone), page.at, range.name);
+                            assert!(!(c.x > lo.x && c.x < hi.x && c.y > lo.y && c.y < hi.y), "{} page at {:?} is in a Range's sweep or mouth strip", crate::maps::map::MapId::Archive.layout().zone_name(zone), page.at);
                         }
                     }
                 }

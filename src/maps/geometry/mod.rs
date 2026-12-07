@@ -22,7 +22,7 @@ pub mod wall;
 pub mod zones;
 
 #[cfg(test)]
-mod convert;
+pub(crate) mod convert;
 #[cfg(test)]
 mod tests;
 
@@ -270,7 +270,10 @@ impl Geometry {
             };
             match sides(&zones, &run, cut.middle()) {
                 [Some(front), Some(back)] => {
-                    if front != back && !fixed_joins.contains(&(front, back)) && !fixed_joins.contains(&(back, front)) {
+                    // A Piece's Bookcases fill their opening at every Rest but the Aisle's, which its gate guards.
+                    let middle = run.point(cut.middle(), 0.0);
+                    let filled = map.mechanics.pieces.iter().flat_map(|piece| piece.sweeps()).any(|(at, size)| (middle.x - at[0]).abs() < size[0] / 2.0 && (middle.y - at[2]).abs() < size[2] / 2.0);
+                    if front != back && !filled && !fixed_joins.contains(&(front, back)) && !fixed_joins.contains(&(back, front)) {
                         fixed_joins.push((front, back));
                     }
                 }

@@ -398,6 +398,11 @@ pub struct Door {
     /// faces. Only a Door onto stairs that stand outside every Zone has to say.
     #[serde(default)]
     pub joins: Option<(u8, u8)>,
+    /// A gate: a Door that joins nothing itself, standing guard over the Zones in `joins`, which a
+    /// Piece (a Range's Aisle, a Swing Bridge) joins once the gate is open. `joins` is then
+    /// required.
+    #[serde(default)]
+    pub gate: bool,
 }
 
 /// What opens a Door.
@@ -577,6 +582,19 @@ pub struct NavEdits {
     pub added_edges: Vec<(Xyz, Xyz)>,
     #[serde(default)]
     pub removed_edges: Vec<(Xyz, Xyz)>,
+    /// Edges that are walkable only while a Shifting Piece stands at a Rest: an Aisle's two ends.
+    #[serde(default)]
+    pub rest_edges: Vec<RestEdge>,
+}
+
+/// An edge between two spots that is open only while `piece` (its place in `mechanics.pieces`)
+/// stands at `rest`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct RestEdge {
+    pub a: Xyz,
+    pub b: Xyz,
+    pub piece: u8,
+    pub rest: u8,
 }
 
 /// How the Map looks: its sky, light and fog.
@@ -660,4 +678,85 @@ pub struct Mechanics {
     pub quarantine: Option<Mechanic>,
     #[serde(default)]
     pub surge: Option<Mechanic>,
+    /// The Pieces `shifting` turns or slides, in the order the game numbers them.
+    #[serde(default)]
+    pub pieces: Vec<Piece>,
+}
+
+/// A Shifting Piece: solid Leaves that slide along a rail between Rests, rolled by Wheels.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Piece {
+    /// The Zone it is in (index into `zones`).
+    #[serde(default)]
+    pub zone: u8,
+    #[serde(default)]
+    pub leaves: Vec<Leaf>,
+    /// Where it can stand still, each a place for every Leaf and the Zones it then joins.
+    #[serde(default)]
+    pub rests: Vec<Rest>,
+    /// The Rest a Run starts at.
+    #[serde(default)]
+    pub start: u8,
+    /// What rolls it: a Player turns a Wheel to bring the Piece to the Wheel's Rest.
+    #[serde(default)]
+    pub wheels: Vec<Wheel>,
+    /// The two Zones whose gate Door must be open for the Piece to join them.
+    #[serde(default)]
+    pub door: Option<(u8, u8)>,
+}
+
+/// One solid box of a Piece, sliding along a rail.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Leaf {
+    /// Where it is at pose 0: the rail's datum.
+    pub hinge: Xyz,
+    /// The box's full size.
+    pub size: Xyz,
+    /// The box's centre from the hinge, at pose 0.
+    pub offset: Xyz,
+    /// The unit direction `[x, z]` of its rail.
+    pub rail: Xz,
+}
+
+impl Piece {
+    /// The box (centre and size) each Leaf sweeps in rolling between the furthest Rests: where it
+    /// is solid at some Rest or other.
+    pub fn sweeps(&self) -> Vec<([f32; 3], [f32; 3])> {
+        self.leaves
+            .iter()
+            .enumerate()
+            .filter_map(|(n, leaf)| {
+                let poses = self.rests.iter().filter_map(|rest| rest.at.get(n).copied());
+                let (lo, hi) = poses.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), pose| (lo.min(pose), hi.max(pose)));
+                (lo <= hi).then(|| {
+                    let middle = (lo + hi) / 2.0;
+                    let at: [f32; 3] = std::array::from_fn(|i| leaf.hinge[i] + leaf.offset[i]);
+                    let centre = [at[0] + leaf.rail[0] * middle, at[1], at[2] + leaf.rail[1] * middle];
+                    let size = [leaf.size[0] + leaf.rail[0].abs() * (hi - lo), leaf.size[1], leaf.size[2] + leaf.rail[1].abs() * (hi - lo)];
+                    (centre, size)
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Rest {
+    /// How far along its rail each Leaf is from its hinge.
+    #[serde(default)]
+    pub at: Vec<f32>,
+    /// The Zones (indices into `zones`) the Piece joins at this Rest.
+    #[serde(default)]
+    pub joins: Vec<(u8, u8)>,
+}
+
+/// A Wheel at a mouth of an Aisle.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Wheel {
+    pub zone: u8,
+    pub at: Xyz,
+    /// Which way it faces `[x, z]`.
+    pub facing: Xz,
+    /// The Rest it rolls the Piece to.
+    pub rest: u8,
 }

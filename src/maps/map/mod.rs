@@ -687,7 +687,7 @@ pub(crate) const NAMED_VARIANTS: [(&str, PropVariant); 10] = [
 ];
 
 fn named_variant(name: &str) -> Option<PropVariant> {
-    NAMED_VARIANTS.iter().find(|(known, _)| *known == name).map(|&(_, variant)| variant)
+    NAMED_VARIANTS.iter().chain(&archive::dress::VARIANTS).find(|(known, _)| *known == name).map(|&(_, variant)| variant)
 }
 
 const fn boxed(material: textures::Material) -> PropVariant {
@@ -2386,11 +2386,16 @@ pub(crate) mod tests {
                 overlaps += 1;
                 let at = (alo.max(blo) + ahi.min(bhi)) / 2.0;
                 // (Unless the point is in one of the Zone's notches, where the Refinery's stair bays and catwalk gaps are no one's.)
+                // (A Map File's Zone is its floors pushed up, so a spot of its volume below the floor a stairwell leaves at that spot is no one's.)
+                let resolves = |map: MapId, zone: ZoneId| {
+                    let found = zone_at(map, at);
+                    if map.layout().file.is_some() { found.is_none() || found == Some(zone) } else { found == Some(zone) }
+                };
                 if map.layout().has(a, at) {
-                    assert_eq!(zone_at(map, at), Some(a));
+                    assert!(resolves(map, a), "{map:?} at {at}");
                 }
                 if other.layout().has(b, at) {
-                    assert_eq!(zone_at(other, at), Some(b));
+                    assert!(resolves(other, b), "{other:?} at {at}");
                 }
             }
         }

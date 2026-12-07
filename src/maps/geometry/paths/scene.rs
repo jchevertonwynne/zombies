@@ -14,6 +14,8 @@ use crate::tuning::*;
 use super::super::footprint::{Triangle, flat, sensible};
 use super::super::{Geometry, Piece, Run};
 
+mod pieces;
+
 /// How far apart a line of sight is sampled, and how far round each sample anything solid blocks
 /// it: more than half the stride, so nothing slips between two.
 const SIGHT_STRIDE: f32 = 0.3;
@@ -240,7 +242,9 @@ impl Scene {
         }
         let Some(size) = prop.size else { return false };
         let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
-        self.standing(Vec3::from(prop.at.at), Vec3::from(size) * scale, prop.at.yaw);
+        // Its box is square to the world whatever way the model faces: a Prop is turned in quarters,
+        // and the box already says which way it is long.
+        self.standing(Vec3::from(prop.at.at), Vec3::from(size) * scale, 0.0);
         true
     }
 
@@ -309,6 +313,7 @@ impl Scene {
             scene.block(block);
         }
         scene.machines(map);
+        scene.pieces(map);
         for (i, door) in geometry.doors.iter().enumerate() {
             let cut = &door.cut;
             let slab = Piece { start: cut.start, end: cut.end, bottom: [cut.bottom; 2], top: [cut.head; 2] };
