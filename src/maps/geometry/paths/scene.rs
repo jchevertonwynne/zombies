@@ -283,6 +283,12 @@ impl Scene {
         if let Some(mainframe) = &machines.mainframe {
             self.standing(Vec3::from(mainframe.at.at), MAINFRAME_SIZE, mainframe.at.yaw);
         }
+        // The posts a Zipline's cable hangs from.
+        for line in crate::maps::map::file::ziplines::lines(&machines.ziplines) {
+            for (foot, size) in line.posts() {
+                self.standing(foot, size, 0.0);
+            }
+        }
         // A Generator's console, behind its plate.
         for placed in &machines.generators {
             let (foot, size) = crate::maps::map::file::contested::console(placed);
@@ -426,10 +432,14 @@ impl Scene {
             // No more than a step up in any two samples, which is about a body's stride.
             let Some((next, floor)) = self.floor_below(p, height.min(behind) + ZOMBIE_STEP_UP + 0.01) else { return false };
             if next < height.max(behind) - ZOMBIE_STEP_UP - 0.01 {
-                if !rules.drop || fall.is_some() || height - next > MOST_DROP {
+                // A second drop while the body is still coming over the first lip is the same
+                // fall: a sliver of wall top under a platform's edge is not a place to land.
+                let same_fall = fall.filter(|&(at, _)| share * length - at < rules.clear + STRIDE);
+                let from_height = same_fall.map_or(height, |(_, from)| from);
+                if !rules.drop || (fall.is_some() && same_fall.is_none()) || from_height - next > MOST_DROP {
                     return false;
                 }
-                fall = Some((share * length, height));
+                fall = Some((share * length, from_height));
                 behind = next;
             } else {
                 behind = height;

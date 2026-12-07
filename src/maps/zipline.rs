@@ -49,6 +49,17 @@ impl Zipline {
         Vec3::new(self.to.x - self.from.x, 0.0, self.to.z - self.from.z).normalize_or_zero()
     }
 
+    /// The two posts the cable hangs from, each as where its foot stands and its size: the
+    /// pulley's at the start and the buffer's at the end.
+    pub fn posts(&self) -> [(Vec3, Vec3); 2] {
+        let (top, bottom) = self.cable();
+        let heading = self.heading();
+        [(top - heading * 0.6, self.from.y), (bottom + heading * 0.6, self.to.y)].map(|(head, floor)| {
+            let height = head.y + 0.25 - floor;
+            (Vec3::new(head.x, floor, head.z), Vec3::new(0.24, height, 0.24))
+        })
+    }
+
     /// Whether feet at `feet` are near enough to the start to grab the handle.
     pub fn in_reach(&self, feet: Vec3) -> bool {
         feet.distance(self.from) <= ZIPLINE_GRAB_RADIUS

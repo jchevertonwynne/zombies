@@ -10,7 +10,7 @@ use crate::tuning::*;
 
 use super::Resolve;
 
-fn landing(machine: &Machine) -> Option<Vec3> {
+pub(super) fn landing(machine: &Machine) -> Option<Vec3> {
     let (_, value) = machine.settings.iter().find(|(key, _)| key == "to")?;
     let numbers: Vec<f32> = value.split_whitespace().map(str::parse).collect::<Result<_, _>>().ok()?;
     let [x, y, z] = numbers[..] else { return None };

@@ -3376,6 +3376,13 @@
       "fetched": "2026-12-06"
     },
     {
+      "path": "maps/cove",
+      "name": "The Cove's Map File",
+      "source": "made in this repo: converted from the Cove's former Rust Map data (#555)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-06"
+    },
+    {
       "path": "maps/quarry",
       "name": "The Quarry's Map File",
       "source": "made in this repo: converted from the Quarry's former Rust Map data (#552)",

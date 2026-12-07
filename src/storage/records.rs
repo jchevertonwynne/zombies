@@ -1462,7 +1462,9 @@ mod tests {
         assert!(!RunMap::from_file(&map, hash("edited"), &shipped).shipped);
         let today = RunMap::of(MapId::Cove);
         assert!(today.shipped);
-        assert_eq!((today.key, today.name.as_str(), today.hash), (MapKey::shipped(MapId::Cove), "Cove", None));
+        // Every Shipped Map is a Map File now, so a Run on one is against its file's hash.
+        let file = MapId::Cove.layout().file.expect("the Cove is a Map File");
+        assert_eq!((today.key, today.name.as_str(), today.hash), (MapKey::shipped(MapId::Cove), "Cove", Some(file.hash)));
     }
 
     #[test]

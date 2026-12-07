@@ -296,11 +296,6 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         self.block_in(size, at, palette(self.map, None).floor, self.outside_floor)
     }
 
-    /// A solid mass of the outside's walls (a pocket's parapet, a ledge's rock), in the Map's outside wall.
-    pub fn outer(&mut self, size: Vec3, at: Vec3) -> Entity {
-        self.block_in(size, at, palette(self.map, None).wall, self.outside_wall)
-    }
-
     /// A Zone's floor at its height, round any sunken floors in it, and deep enough that their
     /// edges are solid all the way down.
     pub fn floor(&mut self, zone: ZoneId, holes: &[Sunken]) {
@@ -490,9 +485,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         let (top, bottom) = line.cable();
         let pulley = top - heading * 0.6;
         let buffer = bottom + heading * 0.6;
-        for (head, floor) in [(pulley, line.from.y), (buffer, line.to.y)] {
-            let height = head.y + 0.25 - floor;
-            self.block(Vec3::new(0.24, height, 0.24), Vec3::new(head.x, floor + height / 2.0, head.z), timber);
+        for (foot, size) in line.posts() {
+            self.block(size, foot + Vec3::Y * size.y / 2.0, timber);
         }
         // The pulley wheel on top of its post, and the buffer's pad on the side facing the cable.
         let across = Quat::from_rotation_arc(Vec3::Z, if heading == Vec3::ZERO { Vec3::Z } else { heading });
