@@ -5406,6 +5406,9 @@
     nav: (
         pinned_nodes: [],
         added_nodes: [
+            // Floor the generator's grid leaves a Zombie cut off from, between its nodes and a Prop.
+            (-19.2, 4.0, 25.5),
+            (19.2, 0.0, 28.0),
             (-2.4, 8.0, 8.9),
             (-2.4, 8.0, 12.0),
             (-2.4, 8.0, 15.1),
@@ -5477,7 +5480,10 @@
             ((12.8, 4.0, 25.0), (12.8, 4.0, 23.1)),
             ((5.0, 4.0, 11.7), (3.1, 4.0, 11.7)),
         ],
-        removed_edges: [],
+        removed_edges: [
+            // The generator's slantwise edge up the Well Stair's side, through its rail.
+            ((-22.0, 2.0, 5.8), (-20.8, 4.0, 11.2)),
+        ],
         rest_edges: [
             (
                 a: (-2.4, 8.0, 8.9),

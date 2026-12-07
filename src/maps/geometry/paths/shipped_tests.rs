@@ -300,7 +300,8 @@ fn walk_faults(map: MapId) -> Vec<String> {
                 }
                 None
             };
-            let walked = graph.edges.iter().filter(|e| !matches!(e.gate, Gate::OneWay | Gate::DoorDrop(..) | Gate::Barrier(_)));
+            // A Piece's Rest edge is clear only while it stands at that Rest: the world starts at each start Rest.
+            let walked = graph.edges.iter().filter(|e| !matches!(e.gate, Gate::OneWay | Gate::DoorDrop(..) | Gate::Barrier(_)) && !matches!(e.gate, Gate::Rest(piece, rest) if map.layout().shifting[usize::from(piece.0)].start != rest));
             walked
                 .filter_map(|edge| {
                     let (a, b) = (graph.nodes[edge.from].at, graph.nodes[edge.to].at);

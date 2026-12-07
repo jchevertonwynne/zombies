@@ -60,21 +60,21 @@ pub(super) const MOUTH: f32 = 0.6;
 
 /// A Range, as its Piece in the file says: 2 to 4 Bookcases on one floor rail, with exactly one 3 m Aisle open.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Rail {
+pub(crate) struct Rail {
     /// Whether the rail runs along x (its wall along x at `line`, z) or along z (its wall at x = `line`).
     pub along_x: bool,
     /// Where the wall stands across the rail.
-    pub line: f32,
+    pub(crate) line: f32,
     /// Where the rail starts along its length.
     pub rail: f32,
-    pub bookcases: usize,
+    pub bookcases: u8,
     /// The floor it stands on.
     pub floor: f32,
 }
 
 impl Rail {
     /// The Ranges of `layout`, in the order of its Pieces.
-    pub fn of(layout: &Layout) -> Vec<Rail> {
+    pub(crate) fn of(layout: &Layout) -> Vec<Rail> {
         layout
             .shifting
             .iter()
@@ -83,23 +83,24 @@ impl Rail {
                 let Motion::Rail(dir) = leaf.motion else { return None };
                 let along_x = dir.x.abs() > 0.5;
                 let (along, across) = if along_x { (leaf.hinge.x, leaf.hinge.z) } else { (leaf.hinge.z, leaf.hinge.x) };
-                Some(Rail { along_x, line: across, rail: along - BOOKCASE.x / 2.0, bookcases: piece.leaves.len(), floor: leaf.hinge.y })
+                Some(Rail { along_x, line: across, rail: along - BOOKCASE.x / 2.0, bookcases: piece.leaves.len() as u8, floor: leaf.hinge.y })
             })
             .collect()
     }
 
     /// How long its rail is.
     pub fn length(&self) -> f32 {
-        self.bookcases as f32 * BOOKCASE.x + AISLE
+        f32::from(self.bookcases) * BOOKCASE.x + AISLE
     }
 
+    #[cfg(test)]
     /// Where its Aisle is at `rest`, as the middle of the Aisle along the rail.
     pub fn aisle_mid(&self, rest: u8) -> f32 {
         self.rail + BOOKCASE.x * f32::from(rest) + AISLE / 2.0
     }
 
     /// A rectangle from `along` (a start and end on the rail) and `across` (offsets from the wall).
-    fn rect(&self, along: (f32, f32), across: (f32, f32)) -> (Vec2, Vec2) {
+    pub(crate) fn rect(&self, along: (f32, f32), across: (f32, f32)) -> (Vec2, Vec2) {
         if self.along_x {
             (Vec2::new(along.0, self.line + across.0), Vec2::new(along.1, self.line + across.1))
         } else {
@@ -113,16 +114,17 @@ impl Rail {
     }
 
     /// Its sweep: the rail's length by the Bookcases' length, where they roll.
-    pub fn sweep(&self) -> (Vec2, Vec2) {
+    pub(crate) fn sweep(&self) -> (Vec2, Vec2) {
         self.rect((self.rail, self.rail + self.length()), (-BOOKCASE.z / 2.0, BOOKCASE.z / 2.0))
     }
 
     /// Its two mouth strips, each `MOUTH` deep beyond the sweep's end, across the whole rail.
-    pub fn mouth_strips(&self) -> [(Vec2, Vec2); 2] {
+    pub(crate) fn mouth_strips(&self) -> [(Vec2, Vec2); 2] {
         let (rail, half) = ((self.rail, self.rail + self.length()), BOOKCASE.z / 2.0);
         [self.rect(rail, (-half - MOUTH, -half)), self.rect(rail, (half, half + MOUTH))]
     }
 
+    #[cfg(test)]
     /// The open Aisle at `rest`, as a rectangle on the floor.
     pub fn aisle(&self, rest: u8) -> (Vec2, Vec2) {
         let lo = self.rail + BOOKCASE.x * f32::from(rest);

@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use super::{Layout, MapId, custom};
-use super::{file, cove, polder, archive, refinery};
+use super::{file, cove, polder, refinery};
 
 /// The Greybox, from `assets/maps/greybox/`.
 static GREYBOX: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("greybox"));
@@ -20,13 +20,16 @@ static DAM: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("dam"));
 /// The Sanatorium, from `assets/maps/sanatorium/`.
 static SANATORIUM: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("sanatorium"));
 
+/// The Archive, from `assets/maps/archive/`.
+static ARCHIVE: LazyLock<&'static Layout> = LazyLock::new(|| file::shipped("archive"));
+
 /// Each Map's `Layout`, from the second on, found when it is asked for.
-const LATER: [fn() -> &'static Layout; 8] = [|| *QUARRY, || *VILLAGE, || *DAM, || &cove::COVE, || &polder::POLDER, || *SANATORIUM, || &archive::ARCHIVE, || &refinery::REFINERY];
+const LATER: [fn() -> &'static Layout; 8] = [|| *QUARRY, || *VILLAGE, || *DAM, || &cove::COVE, || &polder::POLDER, || *SANATORIUM, || *ARCHIVE, || &refinery::REFINERY];
 
 pub(super) const IDS: [MapId; 9] = [MapId::Greybox, MapId::Quarry, MapId::Village, MapId::Dam, MapId::Cove, MapId::Polder, MapId::Sanatorium, MapId::Archive, MapId::Refinery];
 
 /// The Maps' names, in the same order.
-pub(super) const NAMES: [&str; 9] = ["Greybox", "Quarry", "Village", "Dam", cove::COVE.name, polder::POLDER.name, "Sanatorium", archive::ARCHIVE.name, refinery::REFINERY.name];
+pub(super) const NAMES: [&str; 9] = ["Greybox", "Quarry", "Village", "Dam", cove::COVE.name, polder::POLDER.name, "Sanatorium", "Archive", refinery::REFINERY.name];
 
 /// The number of the first `MapId` of a version of a Map the Map Editor is trying (see
 /// `editor::trial`): they count on from here, above any loaded Map.
