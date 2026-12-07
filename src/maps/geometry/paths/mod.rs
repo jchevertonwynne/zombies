@@ -126,6 +126,10 @@ struct Making<'a> {
     linked: BTreeSet<(usize, usize)>,
     /// Nodes by the metre square they stand in.
     spots: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    /// The ground each pool of water covers, with the highest its surface ever stands: a spot
+    /// under that is under water at some Tide, and nothing is laid there (a Ford, a Canal's bed:
+    /// what crosses them is drawn by hand).
+    pools: Vec<(Vec<Triangle>, f32)>,
 }
 
 fn square(p: Vec2) -> (i32, i32) {
@@ -138,7 +142,13 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 
 impl<'a> Making<'a> {
     fn new(scene: &'a Scene, geometry: &'a Geometry) -> Self {
-        Self { scene, geometry, nodes: Vec::new(), edges: Vec::new(), linked: BTreeSet::new(), spots: Default::default() }
+        Self { scene, geometry, nodes: Vec::new(), edges: Vec::new(), linked: BTreeSet::new(), spots: Default::default(), pools: Vec::new() }
+    }
+
+    /// Whether `at` stays dry at every Tide.
+    fn dry(&self, at: Vec3) -> bool {
+        let p = flat(at);
+        !self.pools.iter().any(|(triangles, top)| at.y < *top && triangles.iter().any(|triangle| triangle.covers(p)))
     }
 
     /// The nodes within `reach` of `p` on the ground plane, in the order they were made.
@@ -234,7 +244,7 @@ impl<'a> Making<'a> {
                 let p = Vec2::new(x, z);
                 for y in triangles.iter().filter(|triangle| triangle.covers(p)).map(|triangle| triangle.height(p)) {
                     let at = Vec3::new(x, y, z);
-                    if self.scene.stands(at, NODE_CLEAR) {
+                    if self.dry(at) && self.scene.stands(at, NODE_CLEAR) {
                         self.node(at);
                     }
                 }
@@ -269,7 +279,7 @@ impl<'a> Making<'a> {
         let foot = flat(lip) - inward * if lip.y - under < ZOMBIE_SWING_RISE { DROP_OUT } else { 0.9 };
         let Some(y) = self.scene.floor_under(foot, lip.y) else { return false };
         let foot = Vec3::new(foot.x, y, foot.y);
-        let made = self.scene.stands(top, CLEAR) && self.scene.stands(foot, CLEAR) && self.scene.walk(top, foot, Rules { drop: true, landing: LANDING, ..Rules::walk(CLEAR) });
+        let made = self.dry(top) && self.dry(foot) && self.scene.stands(top, CLEAR) && self.scene.stands(foot, CLEAR) && self.scene.walk(top, foot, Rules { drop: true, landing: LANDING, ..Rules::walk(CLEAR) });
         if made {
             let (top, foot) = (self.node(top), self.node(foot));
             self.join(top, foot, Gate::OneWay);
@@ -299,7 +309,7 @@ impl<'a> Making<'a> {
         for (p, y) in spots {
             if let Some(y) = self.scene.floor_near(p, y) {
                 let at = Vec3::new(p.x, y, p.y);
-                if self.scene.stands(at, CLEAR) {
+                if self.dry(at) && self.scene.stands(at, CLEAR) {
                     made.push(self.node(at));
                 }
             }
@@ -316,7 +326,7 @@ impl<'a> Making<'a> {
             // A flight can run right up to a gap, so a side's floor can be well off its foot.
             let side = |sign: f32| -> Vec<Vec3> {
                 let p = middle + normal * off * sign;
-                self.scene.floors_about(p, y, FLIGHT).into_iter().map(|y| Vec3::new(p.x, y, p.y)).filter(|&at| self.scene.stands(at, CLEAR)).collect()
+                self.scene.floors_about(p, y, FLIGHT).into_iter().map(|y| Vec3::new(p.x, y, p.y)).filter(|&at| self.dry(at) && self.scene.stands(at, CLEAR)).collect()
             };
             let back = side(-1.0);
             let way = side(1.0).into_iter().flat_map(|front| back.iter().map(move |&back| (front, back))).find(|&(front, back)| self.scene.both_ways(front, back, Rules { door, ..Rules::walk(CLEAR) }));
@@ -363,7 +373,7 @@ impl<'a> Making<'a> {
                 let p = middle - out * off;
                 let at = Vec3::new(p.x, self.scene.floor_near(p, window.centre.y)?, p.y);
                 let from = Vec3::new(sill.x, self.scene.floor_near(sill, at.y)?, sill.y);
-                (self.scene.stands(at, CLEAR) && self.scene.walk(from, at, Rules::walk(SQUEEZE))).then_some(at)
+                (self.dry(at) && self.scene.stands(at, CLEAR) && self.scene.walk(from, at, Rules::walk(SQUEEZE))).then_some(at)
             });
             let Some(inside) = inside else {
                 problems.push(PathProblem::BlockedWindow(usize::from(window.barrier.0)));
@@ -433,7 +443,7 @@ impl<'a> Making<'a> {
             let p = Vec2::new(x as f32 * FINE, z as f32 * FINE);
             let y = self.scene.floor_near(p, from.y)?;
             let to = Vec3::new(p.x, y, p.y);
-            if !self.scene.both_ways(from, to, Rules::walk(SQUEEZE)) {
+            if !self.dry(to) || !self.scene.both_ways(from, to, Rules::walk(SQUEEZE)) {
                 return None;
             }
             Some((Spot::At(x, z, (y * 100.0).round() as i32), cm(from.distance(to))))
@@ -656,6 +666,25 @@ fn floors(map: &MapFile) -> impl Iterator<Item = &Footprint> {
     zones.flat_map(|zone| std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.raised)).chain(map.ground.iter().map(|ground| &ground.footprint))
 }
 
+/// The ground of each pool of `map`, with the highest its surface reaches.
+fn wet_ground(map: &MapFile) -> Vec<(Vec<Triangle>, f32)> {
+    let canals = map.mechanics.tide.as_ref().map_or(&[][..], |tide| &tide.canals);
+    map.zones
+        .iter()
+        .take(usize::from(u8::MAX) + 1)
+        .flat_map(|zone| &zone.pools)
+        // Still water is waded; it is the Tide's that comes and goes, and is hand-joined.
+        .filter(|pool| pool.canal.is_some())
+        .map(|pool| {
+            let top = match pool.canal.and_then(|canal| canals.get(usize::from(canal))) {
+                Some(canal) => canal.low.max(canal.mid).max(canal.high),
+                None => pool.surface,
+            };
+            (pool.footprint.solid_triangles().collect(), top)
+        })
+        .collect()
+}
+
 /// `map`'s path-node graph. `geometry` is its own.
 pub fn generate(map: &MapFile, geometry: &Geometry) -> PathGraph {
     let (scene, unsized_props) = Scene::new(map, geometry);
@@ -671,6 +700,7 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut prob
         return PathGraph { problems, ..default() };
     }
     let mut making = Making::new(scene, geometry);
+    making.pools = wet_ground(map);
     making.doors(&mut problems);
     making.windows(&mut problems);
     making.openings();
@@ -697,7 +727,7 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut prob
         let vent = making.push(at, Kind::Vent);
         making.join(vent, floor, Gate::OneWay);
     }
-    making.gate_drops();
     edits::apply(&mut making, &map.nav, &mut problems);
+    making.gate_drops();
     making.finish(map, problems)
 }

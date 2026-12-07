@@ -113,7 +113,7 @@ pub fn from_layout(map: MapId) -> MapFile {
             let sunk = layout.sunken.iter().find(|s| s.zone == id && infill.min.cmpge(s.min).all() && infill.max.cmple(s.max).all()).map_or(0.0, |s| s.depth);
             zone.infills.push(Footprint::rect(infill.min, infill.max, own - sunk));
         }
-        zone.pools = layout.water.iter().filter(|pool| pool.zone == id).map(|pool| Pool { footprint: Footprint::rect(pool.min, pool.max, pool.bed), surface: pool.surface(layout.canals(), TideLevel::Low) }).collect();
+        zone.pools = layout.water.iter().filter(|pool| pool.zone == id).map(|pool| Pool { footprint: Footprint::rect(pool.min, pool.max, pool.bed), surface: pool.surface(layout.canals(), TideLevel::Low), canal: match pool.level { crate::maps::water::Level::Canal(id) => Some(id.0), _ => None } }).collect();
         file.zones.push(zone);
     }
 

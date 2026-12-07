@@ -1671,7 +1671,7 @@ mod tests {
         let graph = NavGraph::new(MapId::Polder);
         let doors = all_doors();
         let yes = |_: crate::maps::map::BarrierId| true;
-        let (near, far) = (graph.node("mb_pi").unwrap(), graph.node("mb_far").unwrap());
+        let (near, far) = (graph.nearest(crate::maps::map::polder::spot("mb_pi")), graph.nearest(crate::maps::map::polder::spot("mb_far")));
         let crosses = |rests: &[Option<u8>]| {
             let path = graph.plan(near, far, NavState::new(&doors, &yes).with_rests(rests)).unwrap();
             path.windows(2).any(|pair| pair == [near, far])
@@ -2572,7 +2572,7 @@ mod tests {
         let doors = all_doors();
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(polder().seat_start(0));
-        let pap: Vec<usize> = ["pap_foot", "pap_top", "pap_p"].iter().map(|name| graph.node(name).unwrap()).collect();
+        let pap: Vec<usize> = ["pap_foot", "pap_top", "pap_p"].iter().map(|name| graph.nearest(crate::maps::map::polder::spot(name))).collect();
         let island: Vec<usize> = graph.nodes.iter().enumerate().filter(|(_, node)| node.zone == Some(zones::polder::SLUICE_HOUSE)).map(|(i, _)| i).collect();
         let mut checked = 0;
         for phase in TIDE_PHASES {
@@ -2616,11 +2616,11 @@ mod tests {
         let yes = |_: crate::maps::map::BarrierId| true;
         let start = graph.nearest(polder().seat_start(0));
         let (landing, inland_w, inland_b, sea_w, sea_b) = (
-            graph.node("pap_foot").unwrap(),
-            graph.node("pd1_w").unwrap(),
-            graph.node("pd1_b").unwrap(),
-            graph.node("pd2_w").unwrap(),
-            graph.node("pd2_b").unwrap(),
+            graph.nearest(crate::maps::map::polder::spot("pap_foot")),
+            graph.nearest(crate::maps::map::polder::spot("pd1_w")),
+            graph.nearest(crate::maps::map::polder::spot("pd1_b")),
+            graph.nearest(crate::maps::map::polder::spot("pd2_w")),
+            graph.nearest(crate::maps::map::polder::spot("pd2_b")),
         );
         for (phase, over_sea) in [(TidePhase::Low, false), (TidePhase::Rising, false), (TidePhase::High, true), (TidePhase::Falling, true)] {
             graph.tide = phase.level();
@@ -2740,7 +2740,7 @@ mod tests {
         let mut query = world.query_filtered::<&Transform, With<Player>>();
         let half = Stance::Standing.half_height();
         let feet = query.iter(world).next().unwrap().translation - Vec3::Y * half;
-        let landing = NavGraph::new(MapId::Polder).nodes[NavGraph::new(MapId::Polder).node("pd1_w").unwrap()].at;
+        let landing = crate::maps::map::polder::spot("pd1_w");
         assert!(feet.distance(landing) < 0.3, "{feet} vs the Lock Yard's landing {landing}");
         assert_eq!(zone_of_feet(feet), Some(zones::polder::LOCK_YARD));
     }

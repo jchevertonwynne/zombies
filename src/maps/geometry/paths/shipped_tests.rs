@@ -183,9 +183,10 @@ fn lost(map: MapId, today: &NavGraph, new: &NavGraph) -> Vec<(String, Vec<&'stat
 /// numbers them, with no way through. Anything not listed here fails the test.
 fn unproven_doors(map: MapId) -> &'static [usize] {
     match map.name() {
-        // The Toll Quay's gate to the Sluice House opens onto the walk along a lock gate, a
-        // Piece that doesn't stand there when a Run starts, and a Map File has no Pieces yet.
-        "Polder" => &[21],
+        // The Power Doors' gates to the Sluice House open onto the walk along a lock gate, a
+        // Piece that doesn't stand there when a Run starts: the generator can't walk it, and
+        // the Map File's hand edge (a Piece's Rest) does.
+        "Polder" => &[20, 21],
         _ => &[],
     }
 }
@@ -228,8 +229,9 @@ fn generated_graphs_reach_every_zone_the_shipped_maps_reach_today() {
             }
         }
         let (today, ungated) = todays(map, &file);
-        let known: &[&str] = if name == "Polder" { &["d1_a -> ac_3_2", "d3_b -> wh_0_2", "d4_a -> wh_4_2", "d4_b -> ts_0_2", "d5_a -> cm_0_2", "d5_b -> ts_7_2"] } else { &[] };
-        if ungated != known {
+        // (Bug #639's six hand edges through shut Doors went with the Polder's hand-listed graph:
+        // its generated one has none.)
+        if !ungated.is_empty() {
             wrong.push(format!("{name}: today's edges through a shut Door {ungated:?}"));
         }
         // No Zone goes untested: each has somewhere a Zombie surely gets to.
@@ -305,8 +307,14 @@ fn walk_faults(map: MapId) -> Vec<String> {
             walked
                 .filter_map(|edge| {
                     let (a, b) = (graph.nodes[edge.from].at, graph.nodes[edge.to].at);
-                    // Only an edge that waits for a Door may go through one.
-                    let filter = if matches!(edge.gate, Gate::Door(..)) { &bought } else { &shut };
+                    // Only an edge that waits for a Door may go through one: a Piece's Rest does, when
+                    // the Piece's gate is a Door of its own.
+                    let waits = match edge.gate {
+                        Gate::Door(..) => true,
+                        Gate::Rest(piece, _) => map.layout().shifting[usize::from(piece.0)].door.is_some(),
+                        _ => false,
+                    };
+                    let filter = if waits { &bought } else { &shut };
                     let fault = walk(a, b, filter).or_else(|| walk(b, a, filter))?;
                     Some(format!("{a} - {b} {:?}: {fault}", edge.gate))
                 })
