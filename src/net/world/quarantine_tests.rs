@@ -163,7 +163,7 @@ fn a_client_in_a_sweep_lands_outside_on_its_own_screen() {
     assert!(feet(&mut run).distance(spot) < 1.0, "the client stood in the sweep: {}", feet(&mut run));
     host_shows(&mut run, QuarantineStage::Warning, Some(0), 9.9);
     run.step(ticks(1.5));
-    let landing = Vec3::new(-40.0, 0.0, 12.6);
+    let landing = Vec3::new(-40.0, 0.0, 11.5);
     let landed = feet(&mut run);
     assert!(Vec2::new(landed.x - landing.x, landed.z - landing.z).length() < 0.6, "the client's own screen has them at {landed}, the landing {landing}");
     let on_host = run.player(0, 1);
@@ -203,7 +203,7 @@ fn a_clients_crash_bar_request_moves_them_on_the_host_and_on_their_own_screen() 
         assert!(run.world(1).get::<crate::economy::buy::Buyable>(bar).unwrap().range > 0.0, "the Prompt is offered");
         run.use_buyable(1, bar, false);
         run.step(ticks(1.5));
-        let landing = Vec3::new(-40.0, 0.0, 12.6);
+        let landing = Vec3::new(-40.0, 0.0, 11.5);
         let feet = |run: &mut Run, on: usize| {
             let player = run.player(on, 1);
             run.world(on).get::<Transform>(player).unwrap().translation - Vec3::Y * half

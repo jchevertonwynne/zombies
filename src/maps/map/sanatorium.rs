@@ -700,7 +700,7 @@ mod tests {
             assert!(!piece.in_way(landing, 0, 1) && !piece.in_way(landing, 1, 0), "{id:?}'s landing is in its sweep");
             let (_, doorway, out, ..) = doorways()[usize::from(id.0)].clone();
             let away = (Vec2::new(landing.x, landing.z) - Vec2::new(doorway.x, doorway.z)).dot(out);
-            assert!((1.0..3.0).contains(&away), "{id:?}'s landing is {away} m out");
+            assert!((away - 2.5).abs() < 0.05, "{id:?}'s landing is {away} m out");
         }
     }
 
