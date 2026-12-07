@@ -5838,8 +5838,46 @@
         pinned_nodes: [],
         added_nodes: [],
         removed_nodes: [],
-        added_edges: [],
-        removed_edges: [],
+        // One edge across each of the seven Blazes (the game gates each one Fire), and in the gap between the
+        // tanks and the Dock Line's bay, the nodes it runs between, joined to the grid beside them.
+        added_edges: [
+            // Rack Line, its two Blazes.
+            ((-1.7454548, 0.0, 27.781818), (-1.7454548, 0.0, 34.763638)),
+            ((-1.7454548, 0.0, 41.745453), (-1.7454548, 0.0, 48.727272)),
+            // Bund Line, in the 4 m gap between the tanks.
+            ((-40.0, 0.0, 36.5), (-40.0, 0.0, 43.5)),
+            ((-40.0, 0.0, 36.5), (-41.745453, 0.0, 31.272728)),
+            ((-40.0, 0.0, 36.5), (-38.254547, 0.0, 31.272728)),
+            ((-40.0, 0.0, 43.5), (-41.745453, 0.0, 48.727272)),
+            ((-40.0, 0.0, 43.5), (-38.254547, 0.0, 48.727272)),
+            // Gantry Line.
+            ((-32.746666, 4.0, 51.714287), (-25.76, 4.0, 51.714287)),
+            // Flare Line.
+            ((-34.763634, 0.0, 86.04444), (-27.781818, 0.0, 86.04444)),
+            // Furnace Line.
+            ((5.2363644, 0.0, 73.42222), (5.2363644, 0.0, 79.73333)),
+            // Dock Line, south to north.
+            ((-37.0, 0.0, 5.5), (-37.0, 0.0, 12.5)),
+            ((-37.0, 0.0, 5.5), (-38.254547, 0.0, 3.8666668)),
+            ((-37.0, 0.0, 12.5), (-38.254547, 0.0, 13.066668)),
+            // The Rack Walk's one drop: off the Ledge at z 30 into the Rack Road's east lane.
+            ((3.0, 4.0, 30.0), (6.5, 0.0, 30.0)),
+            // The Column Yard's east lane, round the two barrels the grid's nodes are too close to.
+            ((19.2, 0.0, 67.1), (17.0, 0.0, 68.0)),
+            ((17.0, 0.0, 68.0), (17.0, 0.0, 72.5)),
+            ((17.0, 0.0, 72.5), (19.2, 0.0, 73.4)),
+        ],
+        // The generator's other edges across the Dock Line's Blaze, and the drop from the loading platform's
+        // west edge into it: the hand graph had none.
+        removed_edges: [
+            ((-31.2, 1.2, 8.266666), (-34.763634, 0.0, 6.933334)),
+            ((-34.763634, 0.0, 6.933334), (-33.35, 0.0, 8.5)),
+            ((-34.763634, 0.0, 6.933334), (-33.35, 0.0, 11.5)),
+            ((-34.763634, 0.0, 13.066668), (-33.35, 0.0, 8.5)),
+            ((-38.254547, 0.0, 6.933334), (-33.35, 0.0, 8.5)),
+            ((-37.0, 0.0, 5.5), (-33.35, 0.0, 8.5)),
+            ((-37.0, 0.0, 12.5), (-33.35, 0.0, 8.5)),
+        ],
     ),
     look: (
         sky: None,

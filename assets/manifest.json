@@ -3416,6 +3416,13 @@
       "source": "made in this repo: converted from the Polder's former Rust Map data (#557)",
       "licence": "made in this repo",
       "fetched": "2026-12-07"
+    },
+    {
+      "path": "maps/refinery",
+      "name": "The Refinery's Map File",
+      "source": "made in this repo: converted from the Refinery's former Rust Map data (#644)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-07"
     }
   ]
 }

@@ -72,9 +72,8 @@ pub fn from_layout(map: MapId) -> MapFile {
         for rect in porting::floor_rects(map, id) {
             floor.extend(porting::rects_around(rect, def.notches));
             let bays: Vec<Rect> = def.notches.iter().filter_map(|&notch| shared(rect, notch)).collect();
-            // Each bay is a floor of its own.
-            for bay in bays {
-                file.ground.push(Ground { footprint: footprint(&[bay], own), material: floor_material(id) });
+            if !bays.is_empty() {
+                file.ground.push(Ground { footprint: footprint(&bays, own), material: floor_material(id) });
             }
         }
         let mut zone = Zone {

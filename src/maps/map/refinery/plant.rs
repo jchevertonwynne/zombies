@@ -5,10 +5,11 @@
 //! The walkable slice (#556) made these plain solid Props, and they keep every collider: `Builder::solid_prop` makes each one's collider
 //! and nothing else, and what is seen of it is drawn here, over the same box or cylinder, from `Layout::props` alone. So every machine builds
 //! the same plant from the same Layout, and nothing is on the wire. The one new solid is the heater's stack (a Prop of its own in
-//! `data::PLANT`). The heater's peepholes and the red aviation lamps (on the column's top and the heater's stack) are emissive only: no light,
+//! `PLANT`). The heater's peepholes and the red aviation lamps (on the column's top and the heater's stack) are emissive only: no light,
 //! so they cost nothing in the light budget. Their flicker and blink are pure functions of where they stand and the clock.
 
 use crate::maps::map::MapId;
+use crate::maps::zone::ZoneId;
 use crate::maps::map::refinery::zones;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -17,11 +18,44 @@ use bevy::prelude::*;
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::maps::map::build::Builder;
 use crate::maps::map::textures::{Material, Tint};
-use crate::maps::map::{Prop, PropKind, palette};
+use crate::maps::map::{Prop, PropKind, palette, prop};
 use crate::state::InRun;
 
-use super::data;
 use super::sky::{Aviation, aviation_material};
+
+const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32, f32)) -> Prop {
+    prop(kind, zone, (x, y, z), size)
+}
+
+/// The plant structures that are loop centres and Blaze walls (25): the tanks and the column (round), the blast-wall-high things and
+/// the sleepers, with the heater's stack (the colliders under `plant.rs`'s dressing).
+pub(crate) const PLANT: [Prop; 25] = [
+    p(PropKind::Machine, zones::GATEHOUSE, 0.0, 0.0, 11.0, (4.0, 2.5, 12.0)),
+    p(PropKind::Machine, zones::GATEHOUSE, 3.5, 0.0, 15.0, (3.0, 3.0, 4.0)),
+    p(PropKind::Barrel, zones::TANK_FARM, -48.0, 0.0, 40.0, (12.0, 10.0, 12.0)),
+    p(PropKind::Barrel, zones::TANK_FARM, -32.0, 0.0, 40.0, (12.0, 10.0, 12.0)),
+    p(PropKind::Sandbags, zones::RACK_ROAD, -3.9, 0.0, 40.0, (0.4, 1.0, 32.0)),
+    p(PropKind::Sandbags, zones::RACK_ROAD, 3.9, 0.0, 31.25, (0.4, 1.0, 14.5)),
+    p(PropKind::Sandbags, zones::RACK_ROAD, 3.9, 0.0, 48.25, (0.4, 1.0, 15.5)),
+    p(PropKind::Machine, zones::FLARE_YARD, -40.0, 0.0, 82.0, (6.0, 4.0, 6.0)),
+    p(PropKind::Machine, zones::FLARE_YARD, -31.5, 0.0, 82.0, (11.0, 3.5, 4.0)),
+    p(PropKind::Barrel, zones::COLUMN_YARD, 0.0, 0.0, 76.0, (6.0, 12.0, 6.0)),
+    p(PropKind::Machine, zones::COLUMN_YARD, 12.0, 0.0, 76.0, (8.0, 2.9, 12.0)),
+    p(PropKind::Pillar, zones::COLUMN_YARD, 12.0, 0.0, 83.0, (1.2, 20.0, 1.2)),
+    p(PropKind::Pillar, zones::RACK_ROAD, -3.4, 0.0, 26.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, 3.4, 0.0, 26.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, -3.4, 0.0, 34.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, 3.4, 0.0, 34.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, -3.4, 0.0, 42.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, 3.4, 0.0, 42.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, -3.4, 0.0, 50.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::RACK_ROAD, 3.4, 0.0, 50.0, (0.4, 4.0, 0.4)),
+    p(PropKind::Pillar, zones::SUBSTATION, 26.0, 0.0, 64.0, (0.6, 4.0, 0.6)),
+    p(PropKind::Pillar, zones::SUBSTATION, 54.0, 0.0, 64.0, (0.6, 4.0, 0.6)),
+    p(PropKind::Pillar, zones::SUBSTATION, 26.0, 0.0, 84.0, (0.6, 4.0, 0.6)),
+    p(PropKind::Pillar, zones::SUBSTATION, 40.0, 0.0, 84.0, (0.6, 4.0, 0.6)),
+    p(PropKind::Pillar, zones::SUBSTATION, 54.0, 0.0, 84.0, (0.6, 4.0, 0.6)),
+];
 
 /// How far a skin stands proud of the collider it covers, so the two never fight.
 const SKIN: f32 = 0.02;
@@ -78,10 +112,10 @@ pub fn peephole_emissive(strength: f32) -> LinearRgba {
 }
 
 /// Whether `prop` is dressed here (its look is built by `dress`, and it is a collider alone): every plant structure, which is every Prop of
-/// `data::PLANT`. The rest of the Refinery's Props (#574: the tankers, the transformers, the pump sets, the drums and the rest) are ordinary Props
+/// `PLANT`. The rest of the Refinery's Props (#574: the tankers, the transformers, the pump sets, the drums and the rest) are ordinary Props
 /// the builder dresses by their Zone's set, unit model and all.
 pub fn dressed(prop: &Prop) -> bool {
-    data::PLANT.contains(prop)
+    PLANT.contains(prop)
 }
 
 /// A box of `size` standing on `foot` (the middle of its base), drawn in `colour` or the material, tinted if it is.
@@ -111,9 +145,9 @@ fn band(b: &mut Builder, across: f32, foot: Vec3, up: f32, colour: Color) {
     pipe(b, across, 0.12, foot + Vec3::Y * up, colour, None);
 }
 
-/// Dresses every plant structure of `data::PLANT`, and adds the rack's bents' beams and pipe runs and the aviation lamps. Nothing here is solid.
+/// Dresses every plant structure of `PLANT`, and adds the rack's bents' beams and pipe runs and the aviation lamps. Nothing here is solid.
 pub(in crate::maps::map) fn dress(b: &mut Builder) {
-    for prop in data::PLANT.iter().filter(|prop| dressed(prop)) {
+    for prop in PLANT.iter().filter(|prop| dressed(prop)) {
         match (prop.kind, prop.zone) {
             (PropKind::Barrel, zones::TANK_FARM) => tank(b, prop),
             (PropKind::Barrel, _) => column(b, prop),

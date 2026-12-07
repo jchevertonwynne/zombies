@@ -157,4 +157,4 @@ rungs and diagonals under a platform). They wear material sets already under `as
 unit's size: the `model(..)` and `kitbash(..)` constants in `src/maps/map/mod.rs` (and `FLOOD_HEADS` and `FLOOD_MAST`, which `src/maps/darkness/flood.rs` stands at each
 flood) repeat them, so keep the two in step.
 
-The Props that wear them are laid by `tools/refinery_layout.py` (its `PROPS` list, written into `PROPS` in `refinery/data.rs`), which also steers every path node and edge round them.
+The Props that wear them are in `assets/maps/refinery/map.ron` (`props`), whose path nodes and edges are generated round them.

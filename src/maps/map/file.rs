@@ -119,7 +119,8 @@ impl FileMap {
             b.repaint = wall.paint;
             b.repaint_wall = wall.paint.and(wall.material);
             if wall.open {
-                b.rail_as(RailStyle::Open, wall.a, wall.b, wall.y0, wall.height);
+                // The Map's `rail_style` is Open when any of its Walls is (see `layout_of`).
+                b.rail(wall.a, wall.b, wall.y0, wall.height);
             } else {
                 b.wall(wall.a, wall.b, wall.y0, wall.height, &wall.gaps);
             }
@@ -794,7 +795,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 7] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder"];
+const SHIPPED_FOLDERS: [&str; 8] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder", "refinery"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)
