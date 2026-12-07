@@ -1,0 +1,20 @@
+[2m2026-12-07T22:20:27.867048Z[0m [32m INFO[0m [2mbevy_diagnostic::system_information_diagnostics_plugin::internal[0m[2m:[0m SystemInfo { os: "macOS 27.2.1", kernel: "27.2.0", cpu: "Apple M1 Max", core_count: "10", memory: "64.0 GiB" }
+[2m2026-12-07T22:20:27.939806Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Apple M1 Max", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, transient_saves_memory: Some(true), limit_bucket: None }
+[2m2026-12-07T22:20:28.094734Z[0m [32m INFO[0m [2mzombies::storage::settings[0m[2m:[0m Muted (ZOMBIES_MUTE, ZOMBIES_BENCH or ZOMBIES_TOUR is set).
+[2m2026-12-07T22:20:28.730176Z[0m [32m INFO[0m [2mbevy_pbr::cluster[0m[2m:[0m GPU clustering is supported on this device.
+[2m2026-12-07T22:20:28.730242Z[0m [32m INFO[0m [2mbevy_render::batching::gpu_preprocessing[0m[2m:[0m GPU preprocessing is fully supported on this device.
+[2m2026-12-07T22:20:28.731073Z[0m [33m WARN[0m [2mbevy_egui::render[0m[2m:[0m Bindless textures are not yet supported on metal. Disabling bindless mode. See https://github.com/bevyengine/bevy/issues/18149 for more information
+[2m2026-12-07T22:20:28.760866Z[0m [32m INFO[0m [2mbevy_winit::system[0m[2m:[0m Creating new window Zombies (67v0)
+bench WARNING at start: zombies-e67c71af01d82d2b (240%) is using a lot of CPU; close it for a trustworthy number
+bench WARNING at start: Python (99%) is using a lot of CPU; close it for a trustworthy number
+bench: keep this window frontmost and visible, and the machine idle, for ~60 s; the mouse is free but keep it off the window
+[2m2026-12-07T22:20:30.831137Z[0m [33m WARN[0m [2mbevy_ecs::resource[0m[2m:[0m Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already exists, causes the new value to be removed.
+[2m2026-12-07T22:20:30.836238Z[0m [33m WARN[0m [2mbevy_ecs::resource[0m[2m:[0m Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already exists, causes the new value to be removed.
+[2m2026-12-07T22:20:30.836374Z[0m [33m WARN[0m [2mbevy_ecs::resource[0m[2m:[0m Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already exists, causes the new value to be removed.
+[2m2026-12-07T22:20:30.836396Z[0m [33m WARN[0m [2mbevy_ecs::resource[0m[2m:[0m Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already exists, causes the new value to be removed.
+bench WARNING at end: zombies-e67c71af01d82d2b (208%) is using a lot of CPU
+bench WARNING at end: Python (93%) is using a lot of CPU
+bench WARNING at end: WindowServer (26%) is using a lot of CPU
+bench map=Refinery round=30 frames=2365 mean_ms=12.69 fps=78.8 p50_ms=12.40 p95_ms=15.66 p99_ms=18.65 max_ms=23.91 over_16.7ms=2.7% zombies_mean=47.9 zombies_max=48 filled_s=26.2 verdict=UNTRUSTED(busy processes at start: zombies-e67c71af01d82d2b (240%), Python (99%); busy processes at end: zombies-e67c71af01d82d2b (208%), Python (93%), WindowServer (26%))
+[2m2026-12-07T22:21:29.032613Z[0m [32m INFO[0m [2mzombies::storage::save[0m[2m:[0m Saved /private/tmp/claude-501/-Users-jcw-projects-zombies/62bf9917-4438-45b6-bdbe-7f15e2c6a71f/scratchpad/ev644/home/.zombies/records.ron
+[2m2026-12-07T22:21:29.033348Z[0m [33m WARN[0m [2mbevy_winit::state[0m[2m:[0m Skipped event Destroyed for unknown winit Window Id WindowId(532824343808)

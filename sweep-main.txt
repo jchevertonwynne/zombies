@@ -1,0 +1,42 @@
+   Compiling zombies v0.1.0 (/Users/jcw/projects/zombies/.claude/worktrees/agent-ae034a15867dd3739)
+warning: call to `.clone()` on a reference in this situation does nothing
+   --> src/run/party.rs:815:70
+    |
+815 |         let host_record = apps[0].world().resource::<RunHeatRecord>().clone();
+    |                                                                      ^^^^^^^^
+    |
+    = note: the type `records::RunHeatRecord` does not implement `Clone`, so calling `clone` on `&records::RunHeatRecord` copies the reference, which does not do anything and can be removed
+    = note: `#[warn(noop_method_call)]` on by default
+help: remove this redundant call
+    |
+815 -         let host_record = apps[0].world().resource::<RunHeatRecord>().clone();
+815 +         let host_record = apps[0].world().resource::<RunHeatRecord>();
+    |
+help: if you meant to clone `records::RunHeatRecord`, implement `Clone` for it
+   --> src/storage/records.rs:339:1
+    |
+339 + #[derive(Clone)]
+340 | pub struct RunHeatRecord {
+    |
+
+warning: `zombies` (bin "zombies" test) generated 1 warning (run `cargo fix --bin "zombies" -p zombies --tests` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 2m 54s
+     Running unittests src/main.rs (target/aarch64-apple-darwin/release/deps/zombies-e67c71af01d82d2b)
+
+running 1 test
+test players::player::headless::void_sweep::void_sweep_refinery has been running for over 60 seconds
+
+thread 'players::player::headless::void_sweep::void_sweep_refinery' (5467426) panicked at src/players/player/headless/void_sweep.rs:156:5:
+Refinery: 1 of 473 starts' jumps ended out of the Map:
+from perch from perch from perch from tk_0_2 [15.44, 8.01, 81.44] yaw 225 run 0.6 jump true: first [15.44, 8.01, 81.44] end [26.85815, -16.621588, 92.861176]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test players::player::headless::void_sweep::void_sweep_refinery ... FAILED
+
+failures:
+
+failures:
+    players::player::headless::void_sweep::void_sweep_refinery
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2621 filtered out; finished in 723.49s
+
+error: test failed, to rerun pass `--bin zombies`

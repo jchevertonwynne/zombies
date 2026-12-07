@@ -1,0 +1,5 @@
+# Evidence for #644 (the Refinery's Map File)
+
+- `tour/tour-{before,after}-{1,2}`: `ZOMBIES_TOUR=refinery` shots, downscaled to 960 px JPEG. Before is origin/main 01a9f10 (the Rust Refinery), after is the PR branch. UNTRUSTED: the machine's GPU rendered garbled materials in both builds (black or mis-coloured surfaces that differ run to run), so pixel differences cannot be read as map differences. `compare.txt` is the closest-pair mean byte difference per shot (`cmp.py`); 2 of 27 shots match to under 0.01, the rest sit inside the run-to-run noise of the same build.
+- `bench/bench-{before,after}-N.log`: `ZOMBIES_BENCH=refinery` release runs, interleaved, all UNTRUSTED (the machine was loaded by other builds). p99 ms before: 17.30 18.25 17.55 16.82 15.33 (mean 17.05); after: 18.65 18.33 14.72 15.78 15.34 (mean 16.56). The first two pairs differed by 4%, so three more pairs were run; over five pairs there is no slowdown.
+- `sweep-main.txt`: `void_sweep_refinery` on origin/main 01a9f10 also fails (the Tower Deck stair landing), see issue 659.
