@@ -3395,6 +3395,13 @@
       "source": "made in this repo: converted from the Dam's former Rust Map data (#554)",
       "licence": "made in this repo",
       "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/sanatorium",
+      "name": "The Sanatorium's Map File",
+      "source": "made in this repo: converted from the Sanatorium's former Rust Map data (#558)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-06"
     }
   ]
 }

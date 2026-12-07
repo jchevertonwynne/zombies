@@ -6,7 +6,8 @@
 use crate::maps::map::sanatorium::zones;
 use bevy::prelude::*;
 
-use super::{FIRST, H, TALL, palette};
+use super::{FIRST, H, TALL};
+use crate::maps::map::palette;
 use crate::maps::map::MapId;
 use crate::maps::map::build::Builder;
 use crate::maps::map::textures::Material;
@@ -55,7 +56,7 @@ fn apron_height(z: f32) -> f32 {
 }
 
 /// The look's pieces, built after the walls.
-pub(super) fn build(b: &mut Builder) {
+pub(in crate::maps::map) fn build(b: &mut Builder) {
     let paint = palette(MapId::Sanatorium, None);
     for &(zone, at, along_z) in &BULKHEADS {
         let size = if along_z { Vec3::new(0.08, 0.15, 0.4) } else { Vec3::new(0.4, 0.15, 0.08) };
@@ -118,7 +119,7 @@ mod tests {
         assert_eq!(BULKHEADS.len(), 12);
         let in_zone = |zone| BULKHEADS.iter().filter(|(z, ..)| *z == zone).count();
         assert_eq!((in_zone(zones::WEST_CORRIDOR), in_zone(zones::EAST_CORRIDOR)), (2, 2));
-        for zone in super::super::WINGS.iter().flat_map(|wing| wing.zones) {
+        for zone in MapId::Sanatorium.layout().wings().iter().flat_map(|wing| wing.zones) {
             assert_eq!(in_zone(*zone), 1, "{zone:?}");
         }
     }

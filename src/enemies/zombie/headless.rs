@@ -985,12 +985,9 @@ fn a_zombie_takes_every_drop_to_a_player_below() {
 /// is bought, and lands in the Garden Court after a Player standing under it.
 #[test]
 fn sanatorium_a_zombie_walks_off_the_sun_roofs_drop_once_d13_is_bought() {
-    let layout = MapId::Sanatorium.layout();
-    let node = |name: &str| {
-        let &(_, x, y, z) = layout.nav_nodes.iter().find(|(n, ..)| *n == name).unwrap();
-        Vec3::new(x, y, z)
-    };
-    let (top, bottom) = (node("sr_drop"), node("gc_drop"));
+    let graph = crate::enemies::nav::NavGraph::new(MapId::Sanatorium);
+    let edge = graph.edges.iter().find(|edge| matches!(edge.gate, crate::enemies::nav::Gate::DoorDrop(..))).expect("the Sun Roof's drop");
+    let (top, bottom) = (graph.nodes[edge.from].at, graph.nodes[edge.to].at);
     assert!(top.y - bottom.y >= 3.9);
     let (arrived, last) = drops_after_with(MapId::Sanatorium, top, bottom, bottom.y + 1.0, ZOMBIE_CLEANUP_SECS - 3.0, true);
     assert!(arrived, "stalled at the drop: last seen at {last}");

@@ -264,6 +264,12 @@ pub struct ZoneDressing {
     /// Which of its Sunken areas (by index) have a stone coping round their rim.
     #[serde(default)]
     pub rims: Vec<u32>,
+    /// Its lamps keep a bulb, whatever the Map's `lamp_style` says of the rest.
+    #[serde(default)]
+    pub bulb_lamps: bool,
+    /// Its lamps never give the flicker's bursts.
+    #[serde(default)]
+    pub steady_lamps: bool,
 }
 
 /// A solid box laid by hand.
@@ -596,6 +602,12 @@ pub struct Look {
     /// What the ground and the walls' faces outside every Zone wear.
     #[serde(default)]
     pub outside: Option<Outside>,
+    /// What the lamps of a roofed Map look like: `tube` for fluorescent tubes; `None` for bulbs.
+    #[serde(default)]
+    pub lamp_style: Option<String>,
+    /// Its trees are dead: bare branches, no crown.
+    #[serde(default)]
+    pub bare_trees: bool,
 }
 
 /// The materials of the outside, by name.
@@ -612,6 +624,11 @@ pub struct Ambient {
     pub bed: Option<String>,
     #[serde(default)]
     pub stings: Vec<String>,
+    /// The Map's soundscape, one line for each sound (see `maps::map::file::ambience`): a flat
+    /// loop and where it plays (`bed RoomTone Indoors`), or a source in some Zones
+    /// (`boilers 6`, `squeaks 2 3 8`).
+    #[serde(default)]
+    pub scape: Vec<String>,
 }
 
 /// One built-in mechanic: whether it's on, its numbers and its placed parts.
@@ -621,6 +638,9 @@ pub struct Mechanic {
     pub numbers: Vec<(String, f32)>,
     #[serde(default)]
     pub parts: Vec<Placement>,
+    /// The names of what it groups, such as the Quarantine's Wings.
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 /// Each is `None` when the Map doesn't use that mechanic.
