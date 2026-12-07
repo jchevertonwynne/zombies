@@ -1,0 +1,20 @@
+2026-12-07T21:37:07.161986Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "macOS 27.2.1", kernel: "27.2.0", cpu: "Apple M1 Max", core_count: "10", memory: "64.0 GiB" }
+2026-12-07T21:37:07.221346Z  INFO bevy_render::renderer: AdapterInfo { name: "Apple M1 Max", vendor: 0, device: 0, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "", driver_info: "", backend: Metal, subgroup_min_size: 4, subgroup_max_size: 64, tran
+2026-12-07T21:37:07.302576Z  INFO zombies::storage::settings: Muted (ZOMBIES_MUTE, ZOMBIES_BENCH or ZOMBIES_TOUR is set).
+2026-12-07T21:37:07.902485Z  INFO bevy_pbr::cluster: GPU clustering is supported on this device.
+2026-12-07T21:37:07.902541Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+2026-12-07T21:37:07.902901Z  WARN bevy_egui::render: Bindless textures are not yet supported on metal. Disabling bindless mode. See https://github.com/bevyengine/bevy/issues/18149 for more information
+2026-12-07T21:37:07.938607Z  INFO bevy_winit::system: Creating new window Zombies (67v0)
+bench WARNING at start: zombies-2a32cb24d6d9d032 (552%) is using a lot of CPU; close it for a trustworthy number
+bench WARNING at start: zombies-e67c71af01d82d2b (117%) is using a lot of CPU; close it for a trustworthy number
+bench WARNING at start: backgroundtaskmanagementd (27%) is using a lot of CPU; close it for a trustworthy number
+bench: keep this window frontmost and visible, and the machine idle, for ~60 s; the mouse is free but keep it off the window
+2026-12-07T21:37:08.077793Z  WARN bevy_ecs::resource: Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already 
+2026-12-07T21:37:08.083015Z  WARN bevy_ecs::resource: Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already 
+2026-12-07T21:37:08.083152Z  WARN bevy_ecs::resource: Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already 
+2026-12-07T21:37:08.083171Z  WARN bevy_ecs::resource: Tried inserting the resource zombies::weapons::weapon::StartingLoadout while one already exists. Resources are unique components stored on a single entity. Inserting on a different entity, when one already 
+bench WARNING at end: zombies-2a32cb24d6d9d032 (444%) is using a lot of CPU
+bench WARNING at end: zombies-e67c71af01d82d2b (128%) is using a lot of CPU
+bench map=Polder round=30 frames=1799 mean_ms=16.67 fps=60.0 p50_ms=16.68 p95_ms=21.45 p99_ms=24.80 max_ms=29.62 over_16.7ms=50.3% zombies_mean=47.7 zombies_max=48 filled_s=23.9 verdict=UNTRUSTED(window unfocused for 1799 of 1799 frames; busy processes at star
+2026-12-07T21:38:08.136381Z  INFO zombies::storage::save: Saved /private/tmp/claude-501/-Users-jcw-projects-zombies/62bf9917-4438-45b6-bdbe-7f15e2c6a71f/scratchpad/ev557/home/.zombies/records.ron
+2026-12-07T21:38:08.137221Z  WARN bevy_winit::state: Skipped event Destroyed for unknown winit Window Id WindowId(526896874752)
