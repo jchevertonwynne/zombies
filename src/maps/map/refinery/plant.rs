@@ -112,7 +112,7 @@ fn band(b: &mut Builder, across: f32, foot: Vec3, up: f32, colour: Color) {
 }
 
 /// Dresses every plant structure of `data::PLANT`, and adds the rack's bents' beams and pipe runs and the aviation lamps. Nothing here is solid.
-pub(super) fn dress(b: &mut Builder) {
+pub(in crate::maps::map) fn dress(b: &mut Builder) {
     for prop in data::PLANT.iter().filter(|prop| dressed(prop)) {
         match (prop.kind, prop.zone) {
             (PropKind::Barrel, zones::TANK_FARM) => tank(b, prop),

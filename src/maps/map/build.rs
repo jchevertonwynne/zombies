@@ -269,6 +269,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     /// An invisible box that stops the Player only: Zombies and bullets pass through it, as at a
     /// window's opening.
     pub fn player_wall(&mut self, size: Vec3, at: Vec3) {
+        #[cfg(test)]
+        port_log::PLAYER_WALLS.with(|log| log.borrow_mut().push((size, at)));
         self.commands.spawn((
             InRun,
             Transform::from_translation(at),
@@ -287,6 +289,8 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     pub fn block_in(&mut self, size: Vec3, at: Vec3, colour: Color, material: Option<Material>) -> Entity {
         #[cfg(test)]
         self.blocks.push((size, at));
+        #[cfg(test)]
+        port_log::BLOCKS.with(|log| log.borrow_mut().push((size, at, colour, material)));
         self.shape_in(size, at, Quat::IDENTITY, colour, material);
         self.bare(Collider::cuboid(size.x, size.y, size.z), at, Quat::IDENTITY)
     }
@@ -1564,5 +1568,15 @@ mod tests {
                 ((10, 0), (140, 260), (40, 80), None),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod port_log {
+    use super::*;
+    use std::cell::RefCell;
+    thread_local! {
+        pub static BLOCKS: RefCell<Vec<(Vec3, Vec3, Color, Option<Material>)>> = const { RefCell::new(Vec::new()) };
+        pub static PLAYER_WALLS: RefCell<Vec<(Vec3, Vec3)>> = const { RefCell::new(Vec::new()) };
     }
 }

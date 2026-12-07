@@ -44,6 +44,8 @@ pub(crate) mod polder;
 #[cfg(test)]
 pub(crate) mod quarry;
 pub(crate) mod sanatorium;
+#[cfg(test)]
+mod refinery_port;
 pub mod textures;
 #[cfg(test)]
 pub(crate) mod village;

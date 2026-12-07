@@ -10,6 +10,8 @@ use crate::maps::map::build::Builder;
 pub(super) fn of(map: Uuid) -> fn(&mut Builder) {
     if crate::storage::records::shipped_key("Sanatorium").is_some_and(|key| key.id == map) {
         crate::maps::map::sanatorium::scenery::build
+    } else if super::refinery::is(map) {
+        super::refinery::BUILD
     } else {
         |_| {}
     }

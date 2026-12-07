@@ -62,6 +62,8 @@ pub(crate) fn views(map: uuid::Uuid) -> &'static [View] {
         ARCHIVE
     } else if of("Polder") {
         POLDER
+    } else if of("Refinery") {
+        REFINERY
     } else {
         &[]
     }

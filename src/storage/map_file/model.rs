@@ -216,6 +216,11 @@ pub struct Zone {
     /// Pools of water, the vertex heights their beds.
     #[serde(default)]
     pub pools: Vec<Pool>,
+    /// The corners `[x, z]` of the Zone's box when that is larger than its floors cover: what they
+    /// leave open in it are notches (a stair bay, the gap between catwalks). `None` for the box the
+    /// floors make.
+    #[serde(default)]
+    pub bounds: Option<(Xz, Xz)>,
     /// The height its volume is pushed up to.
     #[serde(default)]
     pub top: f32,
@@ -640,6 +645,9 @@ pub struct Look {
     /// Its trees are dead: bare branches, no crown.
     #[serde(default)]
     pub bare_trees: bool,
+    /// Where the walls and roofs of the indoor Zones on the ground floor stop, if not at a storey.
+    #[serde(default)]
+    pub ground_roof: Option<f32>,
 }
 
 /// The materials of the outside, by name.
@@ -698,6 +706,13 @@ pub struct Mechanics {
     /// The Pieces `shifting` turns or slides, in the order the game numbers them.
     #[serde(default)]
     pub pieces: Vec<Piece>,
+    /// Fire: the Fuel Lines, each a group of Blazes that light and go out together and the Valves
+    /// that Shut them (see `maps::map::file::fire`).
+    #[serde(default)]
+    pub fuel_lines: Vec<FuelLine>,
+    /// Floodlights on masts, which come on with the Power.
+    #[serde(default)]
+    pub floods: Vec<Flood>,
 }
 
 /// A Shifting Piece: solid Leaves that slide along a rail between Rests, rolled by Wheels.
@@ -787,4 +802,40 @@ pub struct Wheel {
     pub facing: Xz,
     /// The Rest it rolls the Piece to.
     pub rest: u8,
+}
+
+/// A Fuel Line: Blazes that are Lit and Shut together, and the Valves that do it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct FuelLine {
+    pub name: String,
+    #[serde(default)]
+    pub blazes: Vec<Blaze>,
+    #[serde(default)]
+    pub valves: Vec<Valve>,
+}
+
+/// A patch of fire: a level rectangle on a floor of a Zone.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Blaze {
+    /// The Zone (index into `zones`) it burns in.
+    pub zone: u8,
+    pub min: Xz,
+    pub max: Xz,
+    /// The height of the floor it burns on.
+    pub floor: f32,
+}
+
+/// Where a Valve stands, and the way its face looks.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Valve {
+    pub zone: u8,
+    pub at: Placement,
+}
+
+/// A floodlight on a mast in a Zone, and the spot it is aimed at.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Flood {
+    pub zone: u8,
+    pub at: Xyz,
+    pub aim: Xyz,
 }

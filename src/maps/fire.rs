@@ -99,7 +99,7 @@ pub struct FuelLine {
 
 impl Blaze {
     /// Whether a body with its feet at `feet` is in the rectangle, `margin` metres out from its edges (the edges are in).
-    fn holds(&self, feet: Vec3, margin: f32) -> bool {
+    pub fn holds(&self, feet: Vec3, margin: f32) -> bool {
         (feet.y - self.floor).abs() <= BLAZE_REACH
             && feet.x >= self.min.x - margin
             && feet.x <= self.max.x + margin
@@ -135,15 +135,19 @@ pub fn outside_every_blaze(layout: &Layout, lit: LitMask, at: Vec3) -> bool {
 /// The first closed line (in `lit`) whose Blaze a straight walk from `from` to `to` (feet, the height eased between them) comes within
 /// `margin` metres of.
 pub fn walk_crosses(layout: &Layout, lit: LitMask, from: Vec3, to: Vec3, margin: f32) -> Option<FuelLineId> {
-    if lit == LitMask::NONE || layout.fuel_lines.is_empty() {
+    walk_crosses_in(layout.fuel_lines, lit, from, to, margin)
+}
+
+/// `walk_crosses` over `lines` themselves, for a Map's graph that is still being made.
+pub fn walk_crosses_in(lines: &[FuelLine], lit: LitMask, from: Vec3, to: Vec3, margin: f32) -> Option<FuelLineId> {
+    if lit == LitMask::NONE || lines.is_empty() {
         return None;
     }
     let length = from.distance(to);
     let steps = ((length / 0.2).ceil() as usize).max(1);
     (0..=steps).find_map(|i| {
         let feet = from.lerp(to, i as f32 / steps as f32);
-        layout
-            .fuel_lines
+        lines
             .iter()
             .enumerate()
             .filter(|&(i, _)| lit.contains(FuelLineId(i as u8)))
