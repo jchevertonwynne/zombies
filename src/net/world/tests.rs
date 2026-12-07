@@ -481,6 +481,49 @@ fn a_two_player_run_on_the_archive_buys_a_range_gate_and_rolls_the_range_for_bot
     }
 }
 
+/// A two-Player Run on the Polder, each machine having built it from the Map File for itself: they
+/// number its Doors, path nodes and Shifting Pieces alike, the client buys a Door, and the Power
+/// goes on in both games. The Tide and the Pieces' Rests are the Host's alone to move, so nothing
+/// about the file goes on the wire.
+#[test]
+fn a_two_player_run_on_the_polder_builds_alike_and_opens_a_door_and_the_power_goes_on_for_both() {
+    use crate::enemies::nav::NavGraph;
+    use crate::maps::map::{MapId, zones::polder};
+    use crate::maps::power::{Power, PowerSwitch};
+
+    let mut run = Run::on(MapId::Polder, 1, &|_| {});
+    run.give_points(1, 20_000);
+    let built: Vec<(Vec<u16>, usize, usize, usize)> = (0..2)
+        .map(|on| {
+            let world = run.world(on);
+            let mut doors: Vec<u16> = world.query::<(&NetId, &Door)>().iter(world).map(|(id, _)| id.0).collect();
+            doors.sort_unstable();
+            let graph = NavGraph::new(*world.resource::<MapId>());
+            (doors, graph.nodes.len(), graph.edges.len(), MapId::Polder.layout().shifting.len())
+        })
+        .collect();
+    assert_eq!(built[0], built[1], "both games build the file alike");
+    assert_eq!(built[0].0.len(), 26);
+    assert_eq!(built[0].3, 6);
+
+    let door = run.find::<Door>(1, |door| door.price == Some(750) && door.route() == Some((polder::TOWN_SQUARE, polder::CHEESE_MARKET)));
+    let id = *run.world(1).get::<NetId>(door).unwrap();
+    run.use_buyable(1, door, false);
+    run.step(20);
+    for on in 0..2 {
+        let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+        assert!(run.world(on).get::<Door>(door).unwrap().open, "game {on} still has the Door shut");
+    }
+
+    let switch = run.find::<PowerSwitch>(0, |_| true);
+    let player = run.player(0, 0);
+    run.world(0).write_message(crate::economy::buy::Purchased { player, buyable: switch });
+    run.step(400);
+    for on in 0..2 {
+        assert!(run.world(on).resource::<Power>().is_on(), "game {on} didn't see the Power go on");
+    }
+}
+
 /// Every peer builds the Sanatorium from the same `Layout`: a client buys one of its Doors, and the
 /// Power Switch (in the Boiler House) is thrown, and both reach the Host and the other client alike,
 /// each of whom has the same Doors by `NetId`.

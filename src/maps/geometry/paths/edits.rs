@@ -9,7 +9,9 @@ use bevy::prelude::*;
 
 use crate::enemies::nav::Gate;
 use crate::maps::shifting::PieceId;
-use crate::storage::map_file::model::{NavEdits, Xyz};
+use crate::maps::tide::TideMask;
+use crate::maps::zone::ZoneId;
+use crate::storage::map_file::model::{NavEdits, NavGate, Xyz};
 use crate::tuning::*;
 
 use super::super::footprint::{flat, sensible};
@@ -50,7 +52,9 @@ impl Making<'_> {
                     others.into_iter().for_each(|other| {
                         self.link(i, other);
                     });
-                    self.link_around(i);
+                    if self.dry(at) {
+                        self.link_around(i);
+                    }
                 }
                 self.nodes[i].kept = true;
                 i
@@ -58,10 +62,20 @@ impl Making<'_> {
             None => {
                 let i = self.push(at, Kind::Plain);
                 self.nodes[i].kept = true;
-                self.link_around(i);
+                // What is under water at some Tide is joined by hand, with the gates it needs.
+                if self.dry(at) {
+                    self.link_around(i);
+                }
                 i
             }
         }
+    }
+
+    /// A node at exactly `at`, with no edges of its own.
+    fn place_bare(&mut self, at: Vec3) -> usize {
+        let i = self.push(at, Kind::Plain);
+        self.nodes[i].kept = true;
+        i
     }
 
     /// The gate of a hand-drawn edge from `a` to `b`, which way round it runs, and whether a
@@ -97,6 +111,17 @@ impl Making<'_> {
             return (high, low, Gate::OneWay, walked);
         }
         (a, b, Gate::Open, false)
+    }
+}
+
+/// The gate a hand-drawn edge says it has.
+fn gate_of(gate: NavGate) -> Gate {
+    match gate {
+        NavGate::Open => Gate::Open,
+        NavGate::OneWay => Gate::OneWay,
+        NavGate::Door(a, b) => Gate::Door(ZoneId(a), ZoneId(b)),
+        NavGate::DoorDrop(a, b) => Gate::DoorDrop(ZoneId(a), ZoneId(b)),
+        NavGate::Tide(levels) => Gate::Tide(TideMask(levels)),
     }
 }
 
@@ -145,6 +170,20 @@ pub(super) fn apply(making: &mut Making, edits: &NavEdits, problems: &mut Vec<Pa
         if ends[0] != ends[1] {
             making.unlink(ends[0], ends[1]);
             making.join(ends[0], ends[1], Gate::Rest(PieceId(edge.piece), edge.rest));
+        }
+    }
+    for edge in &edits.gated_edges {
+        let (Some(a), Some(b)) = (spot(edge.from), spot(edge.to)) else { continue };
+        // A node made for a Tide edge stands in the water's way: it is joined by hand alone.
+        let tidal = matches!(edge.gate, NavGate::Tide(_));
+        let ends = [a, b].map(|at| {
+            let i = making.meant(at).unwrap_or_else(|| if tidal { making.place_bare(at) } else { making.place(at) });
+            making.nodes[i].kept = true;
+            i
+        });
+        if ends[0] != ends[1] {
+            making.unlink(ends[0], ends[1]);
+            making.join(ends[0], ends[1], gate_of(edge.gate));
         }
     }
     for &(a, b) in &edits.removed_edges {

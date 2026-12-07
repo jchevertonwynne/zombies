@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub use super::mechanisms::{CanalSpec, GatedEdge, LeverSpec, NavGate};
+
 /// The `format` this build writes and reads without migrating.
 pub const FORMAT: u32 = 1;
 
@@ -270,6 +272,11 @@ pub struct ZoneDressing {
     /// Its lamps never give the flicker's bursts.
     #[serde(default)]
     pub steady_lamps: bool,
+    /// Which of the Map's `ground` floors (by index) are Sunken areas of this Zone whose bed
+    /// stands outside its volume: a canal's bed, a stairwell's. They are the Zone's in what the
+    /// Map keeps of them, and are built as its Sunken areas, not as ground.
+    #[serde(default)]
+    pub beds: Vec<u32>,
 }
 
 /// A solid box laid by hand.
@@ -326,9 +333,12 @@ pub struct Ramp {
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct Pool {
     pub footprint: Footprint,
-    /// The height of its surface.
+    /// The height of its surface, or with a `canal` its height at Low Tide.
     #[serde(default)]
     pub surface: f32,
+    /// Which of the Tide's `canals` its surface follows; `None` for still water at `surface`.
+    #[serde(default)]
+    pub canal: Option<u8>,
 }
 
 /// A floor outside every Zone.
@@ -585,6 +595,10 @@ pub struct NavEdits {
     /// Edges that are walkable only while a Shifting Piece stands at a Rest: an Aisle's two ends.
     #[serde(default)]
     pub rest_edges: Vec<RestEdge>,
+    /// Edges with a gate of their own, for what the generator can't see: a Swing Bridge's deck, a
+    /// Ford, a drop that waits for a Door.
+    #[serde(default)]
+    pub gated_edges: Vec<GatedEdge>,
 }
 
 /// An edge between two spots that is open only while `piece` (its place in `mechanics.pieces`)
@@ -659,6 +673,9 @@ pub struct Mechanic {
     /// The names of what it groups, such as the Quarantine's Wings.
     #[serde(default)]
     pub names: Vec<String>,
+    /// The Tide's Canals, in order.
+    #[serde(default)]
+    pub canals: Vec<CanalSpec>,
 }
 
 /// Each is `None` when the Map doesn't use that mechanic.
@@ -703,6 +720,13 @@ pub struct Piece {
     /// The two Zones whose gate Door must be open for the Piece to join them.
     #[serde(default)]
     pub door: Option<(u8, u8)>,
+    /// Levers, each of which steps the Piece to its next Rest.
+    #[serde(default)]
+    pub levers: Vec<LeverSpec>,
+    /// The Rest it stands at in each phase of the Tide (Low, Rising, High, Falling), if the Tide
+    /// drives it.
+    #[serde(default)]
+    pub tide: Option<[u8; 4]>,
 }
 
 /// One solid box of a Piece, sliding along a rail.
@@ -716,6 +740,9 @@ pub struct Leaf {
     pub offset: Xyz,
     /// The unit direction `[x, z]` of its rail.
     pub rail: Xz,
+    /// It turns about its hinge (a Rest's `at` is its yaw) instead of sliding along `rail`.
+    #[serde(default)]
+    pub hinged: bool,
 }
 
 impl Piece {
@@ -725,6 +752,7 @@ impl Piece {
         self.leaves
             .iter()
             .enumerate()
+            .filter(|(_, leaf)| !leaf.hinged)
             .filter_map(|(n, leaf)| {
                 let poses = self.rests.iter().filter_map(|rest| rest.at.get(n).copied());
                 let (lo, hi) = poses.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), pose| (lo.min(pose), hi.max(pose)));

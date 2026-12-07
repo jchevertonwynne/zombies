@@ -3409,6 +3409,13 @@
       "source": "made in this repo: converted from the Sanatorium's former Rust Map data (#558)",
       "licence": "made in this repo",
       "fetched": "2026-12-06"
+    },
+    {
+      "path": "maps/polder",
+      "name": "The Polder's Map File",
+      "source": "made in this repo: converted from the Polder's former Rust Map data (#557)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-07"
     }
   ]
 }

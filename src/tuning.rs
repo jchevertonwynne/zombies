@@ -1656,7 +1656,7 @@ pub const POINTS_NECK_KILL: u64 = 70;
 pub const POINTS_HEADSHOT_KILL: u64 = 100;
 pub const POINTS_KNIFE_KILL: u64 = 130;
 
-// Doors. The Greybox's, the Quarry's, the Village's and the Dam's prices are in their Map Files.
+// Doors. The Greybox's, the Quarry's, the Village's, the Dam's and the Polder's prices are in their Map Files.
 /// The Cove's Doors, by the Zones they join: the shore's three, the stairs up through the town
 /// and the Headland's. The Power Door into the Sea Cave has no price. The cheapest way to the Power
 /// is Strand, Fish Market, Piazza, Chapel, Lighthouse Yard, Lighthouse: 5500.
@@ -1678,32 +1678,6 @@ pub const DOOR_PRICE_CHAPEL_LIGHTHOUSE_YARD: u64 = 1250;
 pub const DOOR_PRICE_YARD_KEEPERS_COTTAGE: u64 = 1000;
 pub const DOOR_PRICE_KEEPERS_COTTAGE_BATTERY: u64 = 1000;
 pub const DOOR_PRICE_YARD_LIGHTHOUSE: u64 = 1250;
-/// The Polder's bought Doors, by the Zones they join: D1-D23 of the layout. The Power Doors (PD1-PD3)
-/// have no price. The cheapest way to the Power is Town Square, Lock Yard, Herring Quay, Dyke Road,
-/// Pumping Station over the Market and Herring Bridges: 5500.
-pub const DOOR_PRICE_BREWERY_WINDMILL: u64 = 1250;
-pub const DOOR_PRICE_CHEESE_MARKET_ALMSHOUSE_COURT: u64 = 1000;
-pub const DOOR_PRICE_CHEESE_MARKET_SHIPYARD: u64 = 1250;
-pub const DOOR_PRICE_CHEESE_MARKET_TOLL_QUAY: u64 = 1000;
-pub const DOOR_PRICE_CUSTOMS_HOUSE_COAL_YARD: u64 = 1000;
-pub const DOOR_PRICE_CUSTOMS_HOUSE_SHIPYARD: u64 = 1000;
-pub const DOOR_PRICE_DYKE_ROAD_PUMPING_STATION: u64 = 1500;
-pub const DOOR_PRICE_HERRING_QUAY_CUSTOMS_HOUSE: u64 = 1000;
-pub const DOOR_PRICE_HERRING_QUAY_DYKE_ROAD: u64 = 1500;
-pub const DOOR_PRICE_HERRING_QUAY_WAREHOUSE: u64 = 1000;
-pub const DOOR_PRICE_LOCK_YARD_HERRING_QUAY: u64 = 1250;
-pub const DOOR_PRICE_SHIPYARD_COAL_YARD: u64 = 1250;
-pub const DOOR_PRICE_TOLL_QUAY_CUSTOMS_HOUSE: u64 = 1250;
-pub const DOOR_PRICE_TOLL_QUAY_SHIPYARD: u64 = 1000;
-pub const DOOR_PRICE_TOWN_SQUARE_ALMSHOUSE_COURT: u64 = 1000;
-pub const DOOR_PRICE_TOWN_SQUARE_CHEESE_MARKET: u64 = 750;
-pub const DOOR_PRICE_TOWN_SQUARE_LOCK_YARD: u64 = 1250;
-pub const DOOR_PRICE_TOWN_SQUARE_WEIGH_HOUSE: u64 = 750;
-pub const DOOR_PRICE_WAREHOUSE_LOCK_YARD: u64 = 1000;
-pub const DOOR_PRICE_WEIGH_HOUSE_BREWERY: u64 = 1000;
-pub const DOOR_PRICE_WEIGH_HOUSE_WAREHOUSE: u64 = 1000;
-pub const DOOR_PRICE_WINDMILL_DYKE_ROAD: u64 = 1250;
-pub const DOOR_PRICE_WINDMILL_WAREHOUSE: u64 = 1000;
 
 // Buying
 /// How far from a Buyable's use point the Player can buy it, height included.

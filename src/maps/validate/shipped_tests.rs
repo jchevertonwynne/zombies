@@ -93,9 +93,9 @@ fn loose_chalk(map: MapId) -> &'static [&'static str] {
 /// The warnings, other than of lamps and the Map's centring, that `map` is known to earn.
 fn known_warnings(map: MapId) -> &'static [(Check, Place)] {
     match map.name() {
-        // The Toll Quay's gate to the Sluice House opens onto the walk along a lock gate, a
+        // The Power Doors' gates to the Sluice House open onto the walk along a lock gate, a
         // Piece that doesn't stand there when a Run starts.
-        "Polder" => &[(Check::BlockedDoor, Place::Door(21))],
+        "Polder" => &[(Check::BlockedDoor, Place::Door(20)), (Check::BlockedDoor, Place::Door(21))],
         // The Control House's east arch opens onto its stair's landing, which is in no Zone.
         "Refinery" => &[(Check::OpeningOutOfZones, Place::Opening(1))],
         _ => &[],

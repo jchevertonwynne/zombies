@@ -1,6 +1,6 @@
 //! Shifting Pieces: the Archive's Ranges, whose Bookcases slide along a floor rail between Rests
-//! and are rolled by Wheels at the mouths of their Aisles. A Piece with any other driver (Levers,
-//! the Tide, the Quarantine) is refused until the port that needs it brings it.
+//! and are rolled by Wheels at the mouths of their Aisles, and the Polder's Swing Bridges and Lock
+//! Gates, whose Leaves turn about hinges and are stepped by Levers or driven by the Tide.
 
 use bevy::prelude::*;
 
@@ -29,8 +29,12 @@ impl Resolve<'_> {
         }
         let mut out = Vec::new();
         for (n, piece) in map.mechanics.pieces.iter().enumerate() {
-            if piece.wheels.is_empty() {
-                self.refuse(format!("Piece {n} has no Wheels: only Wheels can roll a Piece from a file yet"));
+            let drivers = usize::from(!piece.wheels.is_empty()) + usize::from(!piece.levers.is_empty()) + usize::from(piece.tide.is_some());
+            if drivers != 1 {
+                self.refuse(format!("Piece {n} must have Wheels, Levers or the Tide to drive it, and only one of them"));
+            }
+            if piece.tide.is_some_and(|rests| rests.iter().any(|&rest| usize::from(rest) >= piece.rests.len())) {
+                self.refuse(format!("Piece {n} stands at a Rest in some phase of the Tide that it doesn't have"));
             }
             if piece.rests.is_empty() || usize::from(piece.start) >= piece.rests.len() {
                 self.refuse(format!("Piece {n} starts at a Rest it doesn't have"));
@@ -41,7 +45,7 @@ impl Resolve<'_> {
             let leaves: Vec<Leaf> = piece
                 .leaves
                 .iter()
-                .map(|leaf| Leaf { hinge: Vec3::from(leaf.hinge), size: Vec3::from(leaf.size), offset: Vec3::from(leaf.offset), motion: Motion::Rail(Vec2::from(leaf.rail)) })
+                .map(|leaf| Leaf { hinge: Vec3::from(leaf.hinge), size: Vec3::from(leaf.size), offset: Vec3::from(leaf.offset), motion: if leaf.hinged { Motion::Hinge } else { Motion::Rail(Vec2::from(leaf.rail)) } })
                 .collect();
             let rests: Vec<Rest> = piece
                 .rests
@@ -51,13 +55,19 @@ impl Resolve<'_> {
                     Rest { at: leak(rest.at.clone()), joins: leak(joins) }
                 })
                 .collect();
+            let levers: Vec<(ZoneId, Vec3, Vec2)> = piece.levers.iter().map(|lever| (self.zone_numbered(lever.zone, "a Lever"), Vec3::from(lever.at), Vec2::from(lever.facing))).collect();
             let wheels: Vec<Wheel> = piece
                 .wheels
                 .iter()
                 .map(|wheel| Wheel { zone: self.zone_numbered(wheel.zone, "a Wheel"), at: Vec3::from(wheel.at), facing: Vec2::from(wheel.facing), rest: wheel.rest })
                 .collect();
+            let driver = match piece.tide {
+                Some(by_phase) => Driver::Tide(by_phase),
+                None if !levers.is_empty() => Driver::Levers(leak(levers)),
+                None => Driver::Wheels(leak(wheels)),
+            };
             let door = piece.door.map(|(a, b)| (self.zone_numbered(a, "a Piece's gate"), self.zone_numbered(b, "a Piece's gate")));
-            out.push(Piece { zone: self.zone_numbered(piece.zone, "a Piece"), leaves: leak(leaves), rests: leak(rests), start: piece.start, driver: Driver::Wheels(leak(wheels)), door });
+            out.push(Piece { zone: self.zone_numbered(piece.zone, "a Piece"), leaves: leak(leaves), rests: leak(rests), start: piece.start, driver, door });
         }
         out
     }

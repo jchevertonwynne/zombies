@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn a_zombie_routes_along_a_berm_at_mid_and_not_at_high() {
         let mut graph = NavGraph::new(MapId::Polder);
-        let (west, east) = (graph.node("f43_bow").unwrap(), graph.node("f43_boe").unwrap());
+        let (west, east) = (graph.nearest(crate::maps::map::polder::spot("f43_bow")), graph.nearest(crate::maps::map::polder::spot("f43_boe")));
         let route = |graph: &NavGraph| graph.plan(west, east, crate::enemies::nav::NavState::new(&[], &|_| true));
         graph.tide = TideLevel::Mid;
         assert!(route(&graph).is_some(), "along the berm at Mid");
@@ -627,7 +627,7 @@ mod tests {
             (zones, seen.len())
         };
         for name in ["f43_ot", "f26_ot", "f48_ot", "f47_ot"] {
-            let start = graph.node(name).unwrap_or_else(|| panic!("no node {name}"));
+            let start = graph.nearest(crate::maps::map::polder::spot(name));
             let (without, few) = reach(start, false);
             let (with, many) = reach(start, true);
             assert_eq!(without, with, "the Tide joins Zones from {name}");

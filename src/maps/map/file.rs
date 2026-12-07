@@ -40,6 +40,7 @@ mod chalk;
 mod cosmetics;
 mod pieces;
 mod pools;
+mod tide;
 
 use super::build::{Builder, Gap};
 mod jump_pads;
@@ -309,6 +310,18 @@ impl Resolve<'_> {
             }
         }
         self.wells(id, zone, def, out);
+        for &n in &dressing.beds {
+            match self.map.ground.get(n as usize).and_then(|ground| rect(&ground.footprint)) {
+                Some((min, max, y)) if y < def.floor => {
+                    // A bed takes in the Zone's own Sunken area it runs on from.
+                    let depth = def.floor - y;
+                    out.sunken.retain(|s| !(s.zone == id && (s.depth - depth).abs() < SAME && s.min.cmpge(min).all() && s.max.cmple(max).all()));
+                    out.sunken.push(Sunken { zone: id, min, max, depth, rim: false });
+                    out.beds.push(n as usize);
+                }
+                _ => self.refuse(format!("a bed of Zone {:?} isn't a level box of ground under its floor", zone.name)),
+            }
+        }
         for (n, raised) in zone.raised.iter().enumerate() {
             let paint = dressing.raised.get(n).map_or(paints.floor, |&rgb| colour(rgb));
             match rect(raised) {
@@ -393,10 +406,10 @@ impl Resolve<'_> {
         out
     }
 
-    fn solids(&mut self) -> (Vec<SolidBuild>, Vec<SolidBuild>) {
+    fn solids(&mut self, beds: &[usize]) -> (Vec<SolidBuild>, Vec<SolidBuild>) {
         let mut ground = Vec::new();
         let bays = wells::bay_floors(self.map);
-        for (i, floor) in self.map.ground.iter().enumerate().filter(|(i, _)| !bays.contains(i)) {
+        for (i, floor) in self.map.ground.iter().enumerate().filter(|(i, _)| !bays.contains(i) && !beds.contains(i)) {
             let Some((min, max, y)) = rect(&floor.footprint) else {
                 self.refuse(format!("ground {i} isn't a level box, which the game can't play yet"));
                 continue;
@@ -489,11 +502,6 @@ impl Resolve<'_> {
 
     fn unsupported(&mut self) {
         let map = self.map;
-        let mechanics = &map.mechanics;
-        let used = [&mechanics.tide];
-        if used.into_iter().any(Option::is_some) {
-            self.refuse("it uses the Tide, which the game can't play from a file yet");
-        }
         let machines = &map.machines;
         if !machines.ziplines.is_empty() {
             self.refuse("it has Ziplines, which the game can't play from a file yet");
@@ -529,6 +537,8 @@ struct Zones {
     bulb: Vec<ZoneId>,
     steady: Vec<ZoneId>,
     water: Vec<Pool>,
+    /// The `ground` floors that are Sunken areas, not ground.
+    beds: Vec<usize>,
 }
 
 /// The generated graph's nodes and edges named, as a `Layout` lists them: a window's two nodes
@@ -573,7 +583,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     resolve.unsupported();
     let zones = resolve.zones();
     let walls = resolve.walls(&geometry);
-    let (ground, blocks) = resolve.solids();
+    let (ground, blocks) = resolve.solids(&zones.beds);
+    let tide = resolve.tide();
     let windows: Vec<(ZoneId, Vec3, Vec2)> = geometry.windows.iter().map(|window| (window.zone, window.centre, window.out)).collect();
     if windows.len() != map.windows.len() || geometry.doors.len() != map.doors.len() {
         resolve.refuse("a window or Door couldn't be built");
@@ -710,7 +721,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         slopes: leak(zones.slopes),
         sunken: leak(zones.sunken),
         water: leak(zones.water),
-        tide: None,
+        tide,
         props: leak(props),
         lamps: leak(lamps),
         fixed_joins: leak(graph.joins.clone()),
@@ -762,7 +773,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 6] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive"];
+const SHIPPED_FOLDERS: [&str; 7] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)
