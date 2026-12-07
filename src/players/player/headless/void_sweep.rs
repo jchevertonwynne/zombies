@@ -63,6 +63,9 @@ fn starts(map: MapId) -> Vec<(String, Vec3)> {
         .nav_nodes
         .iter()
         .filter(|(name, ..)| !name.contains("_out") && !name.starts_with("vent"))
+        // A node in a stair bay is outside every Zone, which the hand-named Maps marked with `_out`; a
+        // generated graph's names say nothing, so ask the Zones.
+        .filter(|&&(_, x, y, z)| zones(map).into_iter().any(|zone| layout.has(zone, Vec3::new(x, y, z))))
         .map(|&(name, x, y, z)| (name.to_string(), Vec3::new(x, y, z)))
         .collect();
     // Set SWEEP_GRID to also start from a 3 m grid across every Zone, not just the nav nodes.
