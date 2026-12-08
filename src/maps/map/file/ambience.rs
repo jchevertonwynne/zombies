@@ -5,6 +5,7 @@
 //! - `hums`, `stack_creaks`: sounds that need nothing more.
 //! - `boilers`, `engines`, `monitors`, `pump_sets`, `fans`: one Zone, by number.
 //! - `squeaks`, `rustles`, `groans`: any number of Zones.
+//! - `flares`, `clanks`: places (see `sources`).
 //!
 //! A line it can't read is refused with the line, never skipped.
 
@@ -74,6 +75,7 @@ impl Resolve<'_> {
                 "squeaks" => scape.squeaks = leak(self.scape_zones(line, rest).unwrap_or_default()),
                 "rustles" => scape.rustles = leak(self.scape_zones(line, rest).unwrap_or_default()),
                 "groans" => scape.groans = leak(self.scape_zones(line, rest).unwrap_or_default()),
+                "flares" | "clanks" => self.sources(name, line, rest, &mut scape),
                 _ => self.refuse(format!("there is no sound called {line:?}, which the game can play from a file yet")),
             }
         }

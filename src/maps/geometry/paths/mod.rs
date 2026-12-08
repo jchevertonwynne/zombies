@@ -728,6 +728,7 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut prob
         making.join(vent, floor, Gate::OneWay);
     }
     edits::apply(&mut making, &map.nav, &mut problems);
+    // After the edits, so a drop drawn by hand waits for its Door as a generated one does.
     making.gate_drops();
     making.finish(map, problems)
 }

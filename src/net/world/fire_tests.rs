@@ -61,6 +61,47 @@ fn a_clients_valve_request_shuts_the_line_on_both_machines() {
     assert!(matches!(phase(&mut run, 0, 3), LinePhase::Shut { .. }));
 }
 
+/// A two-Player Run on the Refinery, each machine having built it from the Map File for itself: they number its Doors, path nodes, Fuel
+/// Lines and floodlights alike, the client buys a Door and Shuts a line at a Valve, and both games see the Door open and the line Shut.
+#[test]
+fn a_two_player_run_on_the_refinery_buys_a_door_and_shuts_a_line_alike_on_both_machines() {
+    use crate::enemies::nav::{Gate, NavGraph};
+    use crate::maps::door::Door;
+    use crate::maps::map::zones::refinery;
+
+    let mut run = refinery(1);
+    run.give_points(1, 2000);
+    let built: Vec<(Vec<u16>, usize, usize, usize, usize, usize)> = (0..2)
+        .map(|on| {
+            let world = run.world(on);
+            let mut doors: Vec<u16> = world.query::<(&NetId, &Door)>().iter(world).map(|(id, _)| id.0).collect();
+            doors.sort_unstable();
+            let graph = NavGraph::new(*world.resource::<MapId>());
+            let gated = graph.edges.iter().filter(|edge| matches!(edge.gate, Gate::Fire(_))).count();
+            let layout = MapId::Refinery.layout();
+            (doors, graph.nodes.len(), graph.edges.len(), gated, layout.fuel_lines.len(), layout.floods.len())
+        })
+        .collect();
+    assert_eq!(built[0], built[1], "both games build the file alike");
+    assert_eq!((built[0].0.len(), built[0].3, built[0].4, built[0].5), (21, 7, 6, 6));
+
+    let door = run.find::<Door>(1, |door| door.route().is_some_and(|joins| joins == (refinery::GATEHOUSE, refinery::TANKER_DOCK) || joins == (refinery::TANKER_DOCK, refinery::GATEHOUSE)));
+    let id = *run.world(1).get::<NetId>(door).unwrap();
+    run.use_buyable(1, door, false);
+    run.step(20);
+    for on in 0..2 {
+        let door = run.world(on).resource::<NetIds>().entity(id.0).expect("every game names the Door alike");
+        assert!(run.world(on).get::<Door>(door).unwrap().open, "game {on} still has the Door shut");
+    }
+
+    let valve = valve_of(&mut run, 1, 0);
+    run.use_buyable(1, valve, false);
+    run.step(20);
+    for on in 0..2 {
+        assert!(matches!(phase(&mut run, on, 0), LinePhase::Shut { .. }), "game {on} has the Rack Line {:?}", phase(&mut run, on, 0));
+    }
+}
+
 #[test]
 fn a_client_sees_every_fuel_line_phase_change() {
     let mut run = refinery(1);

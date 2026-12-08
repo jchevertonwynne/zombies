@@ -43,10 +43,14 @@ mod pools;
 mod tide;
 
 use super::build::{Builder, Gap};
+mod fire;
 mod jump_pads;
 mod lighting;
+mod notches;
 mod quarantine;
+pub(crate) mod refinery;
 mod scenery;
+mod sources;
 pub(crate) mod variants;
 mod wells;
 
@@ -115,7 +119,8 @@ impl FileMap {
             b.repaint = wall.paint;
             b.repaint_wall = wall.paint.and(wall.material);
             if wall.open {
-                b.rail_as(RailStyle::Open, wall.a, wall.b, wall.y0, wall.height);
+                // The Map's `rail_style` is Open when any of its Walls is (see `layout_of`).
+                b.rail(wall.a, wall.b, wall.y0, wall.height);
             } else {
                 b.wall(wall.a, wall.b, wall.y0, wall.height, &wall.gaps);
             }
@@ -244,7 +249,8 @@ impl Resolve<'_> {
                 out.outdoor.push(id);
             }
             out.water.extend(self.pools(id, zone));
-            if zone.ceiling.is_some_and(|ceiling| (ceiling - (zone.top / STOREY).ceil() * STOREY).abs() > SAME) {
+            let roof = self.map.look.ground_roof.filter(|_| zone.indoor && def.floor == 0.0);
+            if zone.ceiling.is_some_and(|ceiling| (ceiling - roof.unwrap_or((zone.top / STOREY).ceil() * STOREY)).abs() > SAME) {
                 self.refuse(format!("Zone {:?} has a ceiling of its own height, which the game can't play yet", zone.name));
             }
             self.parts(id, zone, def, &mut out);
@@ -259,12 +265,21 @@ impl Resolve<'_> {
         if zone.floor.vertices.iter().any(|v| (v[2] - height).abs() > SAME) {
             return None;
         }
-        let (min, max) = bounds(std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.wells))?;
-        let covered: f32 = std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.wells).map(ground_covered).sum();
+        let parts: Vec<&Footprint> = std::iter::once(&zone.floor).chain(&zone.sunken).chain(&zone.wells).collect();
+        let (min, max) = match zone.bounds {
+            Some((min, max)) => (Vec2::from(min), Vec2::from(max)),
+            None => bounds(parts.iter().copied())?,
+        };
+        let covered: f32 = parts.iter().map(|part| ground_covered(part)).sum();
+        // What the floors leave open in its box are its notches: the Refinery's stair bays and the
+        // gaps in a catwalk.
+        let notches = notches::uncovered(&parts, min, max);
+        let open: f32 = notches.iter().map(|(lo, hi)| (hi.x - lo.x) * (hi.y - lo.y)).sum();
         let area = (max.x - min.x) * (max.y - min.y);
         let def = ZoneDef::new(leak_str(&zone.name), height, (min.x, max.x, height - crate::maps::geometry::zones::FLOOR_SLACK, zone.top, min.y, max.y));
+        let def = if notches.is_empty() { def } else { def.notched(leak(notches)) };
         // A Zone stacked over another can't reach down into the stairwells in its floor.
-        ((covered - area).abs() < SAME * area).then(|| if zone.wells.is_empty() { def } else { def.unsunk() })
+        ((covered + open - area).abs() < SAME * area).then(|| if zone.wells.is_empty() { def } else { def.unsunk() })
     }
 
     /// What is in a Zone and what it wears.
@@ -292,7 +307,7 @@ impl Resolve<'_> {
             let variants: Vec<PropVariant> = variants
                 .iter()
                 .filter_map(|name| {
-                    let variant = named_variant(name).or_else(|| variants::named(name)).or_else(|| Material::named(name).map(boxed));
+                    let variant = named_variant(name).or_else(|| variants::named(name)).or_else(|| refinery::named(name)).or_else(|| Material::named(name).map(boxed));
                     if variant.is_none() {
                         self.refuse(format!("there is no Prop variant or material called {name:?}"));
                     }
@@ -408,7 +423,7 @@ impl Resolve<'_> {
 
     fn solids(&mut self, beds: &[usize]) -> (Vec<SolidBuild>, Vec<SolidBuild>) {
         let mut ground = Vec::new();
-        let bays = wells::bay_floors(self.map);
+        let bays: Vec<usize> = wells::bay_floors(self.map).into_iter().chain(notches::bay_floors(self.map)).collect();
         for (i, floor) in self.map.ground.iter().enumerate().filter(|(i, _)| !bays.contains(i) && !beds.contains(i)) {
             let Some((min, max, y)) = rect(&floor.footprint) else {
                 self.refuse(format!("ground {i} isn't a level box, which the game can't play yet"));
@@ -648,6 +663,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let lamp_style = resolve.lamp_style();
     let sound = resolve.soundscape();
     let jump_pads = resolve.jump_pads(&geometry);
+    let fuel_lines = resolve.fuel_lines();
+    let floods = resolve.floods();
     let contested = resolve.contested(&geometry);
     let pieces = resolve.pieces();
     let equipment = resolve.equipment(&geometry);
@@ -684,12 +701,14 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         return Err(Unplayable(wrong));
     }
 
-    let (nodes, edges) = name_graph(&quarantine::with_rests(graph, &quarantined.doorways));
+    let (nodes, edges) = name_graph(&fire::with_fire(&quarantine::with_rests(graph, &quarantined.doorways), fuel_lines));
     let (risers, wading, hellhound_spawns, special_spawns, vents) = (spawns(FileSpawn::Riser), spawns(FileSpawn::Wading), spawns(FileSpawn::Hellhound), spawns(FileSpawn::Special), spawns(FileSpawn::Vent));
     let name = leak_str(&map.name);
     let blurb = leak_str(&map.description);
     let tour = crate::tour::views(map.id);
     let build = scenery::of(map.id);
+    let shipped_refinery = refinery::is(map.id);
+    let rail_style = if walls.iter().any(|wall| wall.open) { RailStyle::Open } else { RailStyle::Solid };
     let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
     let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls }));
     let mut layout = Layout {
@@ -697,7 +716,10 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         blurb,
         tour,
         sound,
-        dressing: Dressing { palettes: leak(zones.palettes), materials: leak(zones.materials), bare_trees: file.map.look.bare_trees, steady_lamps: leak(zones.steady), ..Dressing::PLAIN },
+        dressing: {
+            let own = Dressing { ground_roof: file.map.look.ground_roof, palettes: leak(zones.palettes), materials: leak(zones.materials), bare_trees: file.map.look.bare_trees, steady_lamps: leak(zones.steady), ..Dressing::PLAIN };
+            if shipped_refinery { refinery::dressing(own) } else { own }
+        },
         machines: Machines {
             perk_machines: leak(perk_machines),
             pack_a_punch,
@@ -727,8 +749,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         fixed_joins: leak(graph.joins.clone()),
         shifting: if quarantined.shifting.is_empty() { leak(pieces) } else { quarantined.shifting },
         quarantine: quarantined.quarantine,
-        fuel_lines: &[],
-        floods: &[],
+        fuel_lines,
+        floods,
         nav_nodes: leak(nodes),
         nav_edges: leak(edges),
         jump_pads: leak(jump_pads),
@@ -745,7 +767,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         sun,
         look,
         lamp_style,
-        rail_style: RailStyle::Solid,
+        rail_style,
         bulb_zones: leak(zones.bulb),
         plan,
         build,
@@ -773,7 +795,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 7] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder"];
+const SHIPPED_FOLDERS: [&str; 8] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder", "refinery"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)

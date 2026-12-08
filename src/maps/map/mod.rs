@@ -1041,14 +1041,6 @@ const fn prop(kind: PropKind, zone: ZoneId, at: (f32, f32, f32), size: (f32, f32
     }
 }
 
-impl Prop {
-    /// This Prop with its model turned `quarters` quarter turns (see `turn`).
-    const fn turned(mut self, quarters: u8) -> Self {
-        self.turn = quarters;
-        self
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpawnKind {
     /// Outside a window. The Zombie has to get in through that window's Barrier.
