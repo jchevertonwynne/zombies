@@ -5,6 +5,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::state::app::StatesPlugin;
 
 use super::*;
+use crate::editor::catalogue::Entry;
 use crate::editor::doc::tests::{greybox, greybox_dir};
 use crate::enemies::zombie::headless::Sim;
 use crate::layers::GameLayer;
@@ -176,4 +177,153 @@ fn the_dev_switch_names_a_shipped_map_a_map_of_your_own_or_a_folder() {
     assert_eq!(wanted(folder.to_str().unwrap(), assets, Some(saves)).1, MapSource::Player);
     let shipped = folder.parent().unwrap().parent().unwrap();
     assert_eq!(wanted(folder.to_str().unwrap(), shipped, Some(saves)).1, MapSource::Shipped);
+}
+
+/// Clicks `points` out as `shape` and makes it, as the pointer does.
+fn draw_shape(doc: &mut Document, shape: draw::Shape, points: &[(f32, f32)]) -> Item {
+    let mut sketch = draw::Sketch::new(shape, 0.0);
+    for &(x, z) in points {
+        sketch.click(Vec2::new(x, z));
+    }
+    let geometry = Geometry::new(doc.map());
+    doc.edit(|map| sketch.finish(map, &geometry)).unwrap_or_else(|why| panic!("{shape:?}: {why}"))
+}
+
+/// Puts `entry` at `at`, a spot on a floor or by a Wall's face.
+fn put_entry(doc: &mut Document, entry: Entry, at: Vec3) -> Item {
+    let geometry = Geometry::new(doc.map());
+    doc.edit(|map| catalogue::place(map, &geometry, entry, at, None, 0.25)).unwrap_or_else(|why| panic!("{entry:?}: {why}"))
+}
+
+#[test]
+fn a_two_zone_map_with_a_door_a_window_and_a_perk_machine_is_drawn_validated_and_played() {
+    use crate::economy::perk::Perk;
+    use crate::editor::cuts::Gap;
+    use crate::editor::draw::Shape;
+    use crate::maps::validate::MachineList;
+
+    let saves = TempDir::new("editor-draw-and-play");
+    // New Map: a fresh Map id, and the Player's Name as its creator.
+    let dir = crate::maps::library::create("Bo", Some(&saves.0)).unwrap();
+    let mut doc = Document::open(&dir, MapSource::Player).unwrap();
+    assert_eq!(doc.map().creator, "Bo");
+    assert!(doc.map().zones.is_empty() && doc.map().walls.is_empty());
+    let other = crate::maps::library::create("Bo", Some(&saves.0)).unwrap();
+    assert_ne!(Document::open(&other, MapSource::Player).unwrap().map().id, doc.map().id);
+
+    // Two Zones side by side, walled round and divided.
+    assert_eq!(draw_shape(&mut doc, Shape::Zone, &[(-8.0, -4.0), (0.0, -4.0), (0.0, 4.0), (-8.0, 4.0)]), Item::Zone(0));
+    assert_eq!(draw_shape(&mut doc, Shape::Zone, &[(0.0, -4.0), (8.0, -4.0), (8.0, 4.0), (0.0, 4.0)]), Item::Zone(1));
+    assert_eq!(draw_shape(&mut doc, Shape::Walls, &[(-8.0, -4.0), (8.0, -4.0), (8.0, 4.0), (-8.0, 4.0), (-8.0, -4.0)]), Item::Wall(0));
+    assert_eq!(doc.map().walls.len(), 4, "the click back on the first corner closed the loop");
+    assert_eq!(draw_shape(&mut doc, Shape::Walls, &[(0.0, -4.0), (0.0, 4.0)]), Item::Wall(4));
+
+    // One click each: a Door in the divide, a window in the west end Wall (the ground outside comes
+    // with it), and what a Run needs.
+    assert_eq!(put_entry(&mut doc, Entry::Cut(Gap::Door), Vec3::new(0.2, 1.0, 0.0)), Item::Door(0));
+    assert_eq!(put_entry(&mut doc, Entry::Cut(Gap::Window), Vec3::new(-8.3, 1.0, 0.0)), Item::Window(0));
+    assert_eq!(doc.map().ground.len(), 1);
+    for at in [(-6.0, -2.0), (-6.0, 2.0), (-4.0, -2.0), (-4.0, 2.0)] {
+        put_entry(&mut doc, Entry::Seat, Vec3::new(at.0, 0.0, at.1));
+    }
+    let perk = put_entry(&mut doc, Entry::Perk(Perk::Juggernog), Vec3::new(6.0, 0.0, 0.0));
+    assert!(matches!(perk, Item::Machine(MachineList::PerkMachine, 0)));
+    put_entry(&mut doc, Entry::PackAPunch, Vec3::new(4.0, 0.0, 3.0));
+    put_entry(&mut doc, Entry::BoxLocation, Vec3::new(-2.0, 0.0, 3.0));
+
+    // It validates, and the editor's own checks have nothing against playing it.
+    let mine = doc.as_mine("Bo");
+    let found = check::check(1, &mine, doc.dir());
+    let errors: Vec<String> = found.report.errors().map(ToString::to_string).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(found.unplayable.is_empty(), "{:?}", found.unplayable);
+    assert!(!found.paths.nodes.is_empty() && !found.paths.edges.is_empty(), "the path graph is there to show");
+
+    // Saved, opened again, and played headlessly.
+    let saved = doc.save("Bo", Some(&saves.0)).unwrap();
+    let reopened = Document::open(&saved.dir, MapSource::Player).unwrap();
+    assert_eq!(reopened.map(), doc.map());
+    let playing = trial::build(reopened.map(), reopened.dir()).unwrap_or_else(|why| panic!("{why:?}"));
+    let layout = playing.layout();
+    assert_eq!(layout.file.map(|file| (file.geometry.windows.len(), file.geometry.doors.len())), Some((1, 1)));
+    use crate::maps::barrier::{Barriers, Entering, PlankTorn, enter_through_windows};
+    use crate::maps::map::{BarrierId, window_spawn};
+    use crate::maps::zone::ZoneId;
+    let mut sim = Sim::on(playing, 60.0, |app| {
+        app.add_message::<PlankTorn>()
+            .add_message::<crate::audio::PlayCue>()
+            .insert_resource(crate::run::round::Round::shown(1, None))
+            .add_systems(FixedUpdate, enter_through_windows);
+    });
+    let player = Vec3::from(reopened.map().seats[0].at);
+    // A Zombie outside the window, its planks torn, climbs in to the Player's Zone and goes for them.
+    let barrier = BarrierId(0);
+    for _ in 0..crate::tuning::BARRIER_PLANKS {
+        sim.world_mut().resource_mut::<Barriers>().tear(barrier);
+    }
+    let zombie = sim.spawn(window_spawn(playing, barrier), None);
+    sim.run(sim.frames(0.5));
+    sim.world_mut().entity_mut(zombie).insert(Entering::new(playing, barrier));
+    let path: Vec<Vec3> = sim.track(zombie, sim.frames(30.0)).into_iter().map(|sample| sample.pos).collect();
+    let end = *path.last().unwrap();
+    assert_eq!(crate::enemies::nav::zone_at(playing, end + Vec3::Y * 0.1), Some(ZoneId(0)), "it got into the West Zone: ended at {end}");
+    let closest = path.iter().map(|at| at.distance(player)).fold(f32::MAX, f32::min);
+    assert!(closest < 3.0, "the Zombie got no nearer than {closest} m to the Player");
+}
+
+#[test]
+fn sketching_and_the_path_tools_edit_the_map_one_undoable_step_at_a_time() {
+    let saves = TempDir::new("editor-sketch-and-paths");
+    let dir = crate::maps::library::create("Bo", Some(&saves.0)).unwrap();
+    let mut editor = Editor::new(Document::open(&dir, MapSource::Player).unwrap());
+    editor.grid = 1.0;
+    editor.start_sketch(draw::Shape::Zone);
+    for (x, z) in [(-6.0, -4.0), (6.0, -4.0), (6.0, 4.0), (-6.0, 4.0)] {
+        editor.sketch_click(Vec2::new(x, z));
+    }
+    assert!(editor.sketch.is_some(), "four corners are not yet a Zone");
+    // A click back on the first corner closes the shape and makes it.
+    editor.sketch_click(Vec2::new(-5.8, -3.9));
+    assert!(editor.sketch.is_none());
+    assert_eq!((editor.doc.map().zones.len(), editor.selected), (1, Some(Item::Zone(0))));
+    // One that can't be made says why and keeps the corners to carry on from.
+    editor.start_sketch(draw::Shape::Infill);
+    for (x, z) in [(50.0, 50.0), (51.0, 50.0), (51.0, 51.0)] {
+        editor.sketch_click(Vec2::new(x, z));
+    }
+    editor.finish_sketch();
+    assert!(editor.status.contains("inside a Zone"), "{}", editor.status);
+    assert_eq!(editor.sketch.as_ref().map(|sketch| sketch.points.len()), Some(3));
+    editor.sketch = None;
+
+    // The graph the generator made of it is shown, and clicks on its nodes edit the Map.
+    let found = check::check(1, editor.doc.map(), editor.doc.dir());
+    assert!(found.paths.nodes.len() > 4);
+    let nodes = found.paths.nodes.clone();
+    editor.checker.found = Some(found);
+    let over = |at: Vec3| Ray3d::new(at + Vec3::Y * 6.0, Dir3::NEG_Y);
+    editor.path_tool = Some(paths::Tool::AddEdge);
+    editor.path_click(over(nodes[0]));
+    assert_eq!(editor.edge_from, Some(nodes[0]));
+    editor.path_click(over(nodes[nodes.len() - 1]));
+    assert_eq!((editor.edge_from, editor.doc.map().nav.added_edges.len()), (None, 1));
+    editor.path_tool = Some(paths::Tool::Pin);
+    editor.path_click(over(nodes[1]));
+    assert_eq!(editor.doc.map().nav.pinned_nodes.len(), 1);
+    editor.path_tool = Some(paths::Tool::DeleteNode);
+    editor.path_click(over(nodes[2]));
+    assert_eq!(editor.doc.map().nav.removed_nodes.len(), 1);
+    editor.path_tool = Some(paths::Tool::AddNode);
+    editor.path_click(over(Vec3::new(1.2, 0.0, 1.2)));
+    assert_eq!(editor.doc.map().nav.added_nodes, vec![[1.0, 0.0, 1.0]]);
+    // Each was a step of its own, and undoes.
+    for _ in 0..4 {
+        editor.undo();
+    }
+    assert_eq!(editor.doc.map().nav, crate::storage::map_file::model::NavEdits::default());
+    assert_eq!(editor.doc.map().zones.len(), 1);
+    // Nothing under the click says so.
+    editor.path_tool = Some(paths::Tool::Pin);
+    editor.path_click(over(Vec3::new(100.0, 0.0, 100.0)));
+    assert!(editor.status.contains("click on a node"), "{}", editor.status);
 }

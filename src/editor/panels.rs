@@ -17,6 +17,8 @@ use crate::weapons::arsenal::WeaponId;
 use crate::weapons::wall_weapon::wall_price;
 
 use super::catalogue;
+use super::draw;
+use super::paths;
 use super::item::{self, Item, Part};
 use super::ops::{self, Turning};
 use super::tools::{GizmoMode, snapped_spot};
@@ -48,6 +50,10 @@ pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings
     egui::Panel::right("editor-properties").resizable(true).default_size(300.0).show(&mut root, |ui| {
         egui::ScrollArea::vertical().id_salt("editor-right").auto_shrink([false, false]).show(ui, |ui| {
             properties(ui, &mut editor);
+            ui.separator();
+            draw_section(ui, &mut editor);
+            ui.separator();
+            paths_section(ui, &mut editor);
             ui.separator();
             catalogue_list(ui, &mut editor);
         });
@@ -485,17 +491,91 @@ fn properties(ui: &mut egui::Ui, editor: &mut Editor) {
     });
 }
 
+/// Drawing Footprints and Walls: corners clicked on the ground at a height.
+fn draw_section(ui: &mut egui::Ui, editor: &mut Editor) {
+    ui.strong("Draw");
+    ui.horizontal(|ui| {
+        ui.label("At height");
+        let was = editor.level;
+        number(ui, &mut editor.level, 0.05);
+        // Corners already clicked go up or down with it.
+        if let Some(sketch) = &mut editor.sketch {
+            sketch.level = editor.level;
+        }
+        if was != editor.level {
+            editor.status.clear();
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for shape in draw::Shape::ALL {
+            let on = editor.sketch.as_ref().is_some_and(|sketch| sketch.shape == shape);
+            if ui.selectable_label(on, shape.label()).clicked() {
+                if on {
+                    editor.sketch = None;
+                } else {
+                    editor.start_sketch(shape);
+                }
+            }
+        }
+    });
+    match &editor.sketch {
+        Some(sketch) => {
+            ui.label(format!("{}: {} corners clicked. Click the ground to add one; Backspace takes one back, Enter finishes, Esc stops.", sketch.shape.label(), sketch.points.len()));
+            let mut finish = false;
+            ui.horizontal(|ui| {
+                finish = ui.button("Finish").clicked();
+                if ui.button("Cancel").clicked() {
+                    editor.sketch = None;
+                }
+            });
+            if finish {
+                editor.finish_sketch();
+            }
+        }
+        None => {
+            ui.weak("A Zone floor is its own Zone; Infills and Raised Floors go in the Zone of the first corner. Walls chain: each starts where the last ended.");
+        }
+    }
+}
+
+/// The path-node graph: shown over the Map, and edited by clicking nodes and edges.
+fn paths_section(ui: &mut egui::Ui, editor: &mut Editor) {
+    ui.strong("Path graph");
+    ui.checkbox(&mut editor.show_paths, "Show path graph");
+    ui.horizontal_wrapped(|ui| {
+        for tool in paths::Tool::ALL {
+            if ui.selectable_label(editor.path_tool == Some(tool), tool.label()).clicked() {
+                let on = editor.path_tool == Some(tool);
+                editor.path_tool = if on { None } else { Some(tool) };
+                editor.edge_from = None;
+                editor.sketch = None;
+                editor.placing = None;
+                if !on {
+                    editor.show_paths = true;
+                }
+            }
+        }
+    });
+    match editor.path_tool {
+        Some(tool) => ui.label(format!("{} Esc stops. Edits are kept in the Map and kept by the generator: yellow is pinned, cyan added, red deleted.", tool.hint())),
+        None => ui.weak("Green is what the generator made. Pick a tool to pin, add or delete nodes and edges."),
+    };
+}
+
 fn catalogue_list(ui: &mut egui::Ui, editor: &mut Editor) {
     ui.strong("Catalogue");
     match editor.placing {
         Some(entry) => ui.label(format!("Click to place: {}. Shift keeps placing, Esc stops.", catalogue::label(entry))),
         None => ui.weak("Pick one, then click in the world."),
     };
-    for (section, entries) in catalogue::sections() {
+    for (section, entries) in catalogue::all_sections() {
         egui::CollapsingHeader::new(section).id_salt(("catalogue", section)).show(ui, |ui| {
             for entry in entries {
                 if ui.selectable_label(editor.placing == Some(entry), catalogue::label(entry)).clicked() {
                     editor.placing = Some(entry);
+                    editor.sketch = None;
+                    editor.path_tool = None;
+                    editor.edge_from = None;
                 }
             }
         });
