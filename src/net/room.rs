@@ -6,15 +6,18 @@
 
 use super::link::{Event, Link};
 use super::protocol::{
-    BUILD, HOST, PROTOCOL, Peer, Refusal, RoomMap, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer,
-    clean_name, decode, encode,
+    BUILD, HOST, PROTOCOL, Peer, Piece, Refusal, RoomMap, RoomView, Seat, SeatView, ToHost, ToPlayer, Unlocks, answer,
+    clean_name, decode, encode, map_hash,
 };
+use super::transfer::{Fetch, Sender};
 use crate::maps::library;
 use crate::maps::map::MapId;
 use crate::storage::records::map_heading;
+use bevy::log::warn;
 use std::path::PathBuf;
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
+use crate::storage::map_file::load::MAX_ASSETS;
 use crate::tuning::*;
 
 /// Someone in a Seat.
@@ -26,6 +29,10 @@ struct Member {
     unlocks: Unlocks,
     /// What they come back by, should the way to the Host break during the Run. The Host's is 0.
     token: u64,
+    /// The Custom Map they last said they hold whole, by hash.
+    has: Option<[u8; 32]>,
+    /// How far they say they are in getting the Room's Custom Map, in percent.
+    percent: u8,
 }
 
 /// The Host's book of the Room: its settings and who sits in each Seat.
@@ -54,6 +61,8 @@ impl Room {
             ready: true,
             unlocks,
             token: 0,
+            has: None,
+            percent: 0,
         };
         let mut seats: [Option<Member>; ROOM_SEATS] = Default::default();
         seats[0] = Some(host);
@@ -138,11 +147,41 @@ impl Room {
         self.started = started;
     }
 
-    /// Whether the Host may Start: enough Players, and every joiner Ready.
+    /// Whether the Host may Start: enough Players, every joiner Ready, and every Player with the
+    /// whole of the Room's Map.
     pub fn can_start(&self) -> bool {
         self.players() >= ROOM_MIN_PLAYERS
             && !self.started
             && self.seats.iter().flatten().all(|member| member.ready)
+            && self.seats.iter().flatten().all(|member| self.has_the_map(member))
+    }
+
+    /// The hash of the Room's Map if it is a Custom one, which a Player may have to get.
+    fn custom_hash(&self) -> Option<[u8; 32]> {
+        if self.map.is_shipped() { None } else { map_hash(self.map) }
+    }
+
+    /// Whether `member` holds the Room's Map. The Host does; a Shipped Map is on every machine of the
+    /// same build (a Player whose copy differs leaves by themselves).
+    fn has_the_map(&self, member: &Member) -> bool {
+        member.peer == HOST || self.custom_hash().is_none_or(|hash| member.has == Some(hash))
+    }
+
+    /// A Player says they hold the whole of the Custom Map `hash`.
+    pub fn set_has(&mut self, peer: Peer, hash: [u8; 32]) {
+        if let Some(member) = self.seat_of(peer).and_then(|at| self.seats[at].as_mut()) {
+            member.has = Some(hash);
+        }
+    }
+
+    /// A Player says how far they are in getting the Custom Map `hash`, if it is the Room's.
+    pub fn set_progress(&mut self, peer: Peer, hash: [u8; 32], percent: u8) {
+        let current = self.custom_hash() == Some(hash);
+        if let Some(member) = self.seat_of(peer).and_then(|at| self.seats[at].as_mut())
+            && current
+        {
+            member.percent = percent.min(99);
+        }
     }
 
     /// The Players with a Seat and a Name, in Seat order.
@@ -204,6 +243,9 @@ impl Room {
     pub fn set_map(&mut self, map: MapId) {
         if self.map != map && !map.is_trial() {
             self.map = map;
+            for member in self.seats.iter_mut().flatten() {
+                member.percent = 0;
+            }
             self.unready();
         }
     }
@@ -258,6 +300,7 @@ impl Room {
             name,
             password,
             unlocks,
+            map: held,
             ..
         } = hello
         else {
@@ -285,6 +328,8 @@ impl Room {
             ready: false,
             unlocks: unlocks.clone(),
             token,
+            has: *held,
+            percent: 0,
         });
         ToPlayer::Welcome {
             token,
@@ -341,6 +386,7 @@ impl Room {
                 self.seats[at].as_ref().map(|member| SeatView {
                     name: member.name.clone(),
                     ready: member.ready,
+                    fetching: (!self.has_the_map(member)).then_some(member.percent),
                 })
             }),
         }
@@ -355,6 +401,10 @@ pub struct Hosting<L: Link> {
     told: Option<RoomView>,
     /// The Host has left, and the Players have been told.
     closed: bool,
+    /// Where the Host's own and received Maps are, for sending a Custom Map from.
+    save_dir: Option<PathBuf>,
+    /// The Custom Map on its way to those who lack it.
+    sender: Sender,
 }
 
 impl<L: Link> Hosting<L> {
@@ -364,7 +414,15 @@ impl<L: Link> Hosting<L> {
             room,
             told: None,
             closed: false,
+            save_dir: None,
+            sender: Sender::default(),
         }
+    }
+
+    /// Where the Host's Maps are, so that a Custom Map can be sent to a Player who lacks it.
+    pub fn with_maps(mut self, save_dir: Option<PathBuf>) -> Self {
+        self.save_dir = save_dir;
+        self
     }
 
     /// What Players dial to reach this Room, once it is known.
@@ -381,13 +439,23 @@ impl<L: Link> Hosting<L> {
                 Event::Message(peer, bytes) => self.hear(peer, &bytes),
                 Event::Left(peer) | Event::Lost(peer) => {
                     self.room.remove(peer);
+                    self.sender.forget(peer);
                 }
                 Event::Failed(why) => failed = Some(why),
                 Event::Joined(_) | Event::Datagram(..) => {}
             }
         }
+        self.send_pieces();
         self.tell();
         failed
+    }
+
+    /// Sends each Player who asked for the Room's Map the next of it.
+    fn send_pieces(&mut self) {
+        self.sender.keep_only(self.room.custom_hash());
+        for (peer, piece) in self.sender.pump() {
+            self.link.send(peer, encode(&ToPlayer::Piece(piece)));
+        }
     }
 
     fn hear(&mut self, peer: Peer, bytes: &[u8]) {
@@ -408,6 +476,24 @@ impl<L: Link> Hosting<L> {
                 }
             }
             ToHost::Ready(ready) => self.room.set_ready(peer, ready),
+            ToHost::WantMap { map } if self.room.seat_of(peer).is_some() => {
+                let room = RoomMap::of(self.room.map);
+                if !self.sender.want_map(peer, &room, map, self.save_dir.as_deref()) {
+                    // The Host has lost its own copy, or the Player asks for another Map than the Room's.
+                    if room.hash == Some(map) {
+                        let why = Refusal::NoMap(map_heading(&room.name, &room.key.creator));
+                        self.link.send(peer, encode(&ToPlayer::Refused(why)));
+                        self.link.close(peer);
+                        self.room.remove(peer);
+                    }
+                }
+            }
+            ToHost::WantAssets { map, assets } if self.room.seat_of(peer).is_some() => {
+                self.sender.want_assets(peer, map, &assets[..assets.len().min(MAX_ASSETS)]);
+            }
+            ToHost::Progress { map, percent } => self.room.set_progress(peer, map, percent),
+            ToHost::HaveMap { map } => self.room.set_has(peer, map),
+            ToHost::WantMap { .. } | ToHost::WantAssets { .. } => {}
             ToHost::Unlocks(unlocks) => self.room.set_unlocks(peer, unlocks),
             ToHost::LeftRun | ToHost::Hit(_) | ToHost::Launch(_) | ToHost::Request(_) => {}
         }
@@ -535,6 +621,16 @@ pub struct Joining<L: Link> {
     save_dir: Option<PathBuf>,
     /// The Room's Map as last heard, and the `MapId` that plays this Player's copy of it.
     here: Option<(RoomMap, MapId)>,
+    /// The Host's Custom Map this Player lacks, being received.
+    fetch: Option<Fetch>,
+}
+
+/// Whether this Player has the Room's Map.
+#[derive(Debug, PartialEq, Eq)]
+enum Found {
+    Here,
+    /// It is being received from the Host.
+    Fetching,
 }
 
 impl<L: Link> Joining<L> {
@@ -548,12 +644,14 @@ impl<L: Link> Joining<L> {
                 name: clean_name(name),
                 password: password.to_string(),
                 unlocks: unlocks.clone(),
+                map: None,
             },
             state: Joined::Dialling,
             sent: unlocks,
             token: 0,
             save_dir: None,
             here: None,
+            fetch: None,
         }
     }
 
@@ -569,19 +667,70 @@ impl<L: Link> Joining<L> {
     }
 
     /// Whether this machine has the very version of the Map `room` names, which it must to play it:
-    /// finds it, and remembers it. If not, why the Player is turned away. Finding a Custom Map
-    /// the first time checks it, which takes a second or so.
-    fn find_map(&mut self, room: &RoomMap) -> Result<(), Refusal> {
+    /// finds it, and remembers it. If it is a Custom Map the Player lacks and there is somewhere to
+    /// keep it, asks the Host for it (once). If not, why the Player is turned away. Finding a Custom
+    /// Map the first time checks it, which takes a second or so.
+    fn find_map(&mut self, room: &RoomMap) -> Result<Found, Refusal> {
         if self.here.as_ref().is_some_and(|(known, _)| known == room) {
-            return Ok(());
+            return Ok(Found::Here);
         }
-        match library::here(room, self.save_dir.as_deref()) {
-            Some(map) => {
-                self.here = Some((room.clone(), map));
-                Ok(())
+        if self.fetch.as_ref().is_some_and(|fetch| fetch.room() == room) {
+            return Ok(Found::Fetching);
+        }
+        // What was being received is for a Map the Room has left.
+        self.fetch = None;
+        let heading = || map_heading(&room.name, &room.key.creator);
+        if let Some(map) = library::here(room, self.save_dir.as_deref()) {
+            self.here = Some((room.clone(), map));
+            if let Some(hash) = room.hash.filter(|_| !room.key.is_shipped()) {
+                self.link.send(HOST, encode(&ToHost::HaveMap { map: hash }));
             }
-            None if room.key.is_shipped() => Err(Refusal::Map(room.name.clone())),
-            None => Err(Refusal::NoMap(map_heading(&room.name, &room.key.creator))),
+            return Ok(Found::Here);
+        }
+        if room.key.is_shipped() {
+            return Err(Refusal::Map(room.name.clone()));
+        }
+        // A copy is here but can't be played: getting the Host's again would be the same.
+        if library::locate(room, self.save_dir.as_deref()).is_some() {
+            return Err(Refusal::BadMap(heading()));
+        }
+        let Some(hash) = room.hash else { return Err(Refusal::NoMap(heading())) };
+        match self.save_dir.as_deref().and_then(|dir| Fetch::start(room.clone(), dir)) {
+            Some(fetch) => {
+                self.here = None;
+                self.fetch = Some(fetch);
+                self.link.send(HOST, encode(&ToHost::WantMap { map: hash }));
+                Ok(Found::Fetching)
+            }
+            None => Err(Refusal::NoMap(heading())),
+        }
+    }
+
+    /// A part of the Host's Custom Map has arrived: puts it together, asking for what is still
+    /// lacking, and tells the Host how far on this Player is.
+    fn take_piece(&mut self, piece: Piece) {
+        let Some(fetch) = self.fetch.as_mut() else { return };
+        let (room, map) = (fetch.room().clone(), fetch.hash());
+        match fetch.feed(piece) {
+            Err(why) => {
+                warn!("The Host's copy of {} can't be had: {why}", room.name);
+                self.fetch = None;
+                self.state = Joined::Refused(Refusal::BadMap(map_heading(&room.name, &room.key.creator)));
+            }
+            Ok(fed) => {
+                if let Some(assets) = fed.ask {
+                    self.link.send(HOST, encode(&ToHost::WantAssets { map, assets }));
+                }
+                if let Some(percent) = fed.percent {
+                    self.link.send(HOST, encode(&ToHost::Progress { map, percent }));
+                }
+                if fed.done {
+                    self.fetch = None;
+                    if self.find_map(&room).is_err() {
+                        self.state = Joined::Refused(Refusal::BadMap(map_heading(&room.name, &room.key.creator)));
+                    }
+                }
+            }
         }
     }
 
@@ -612,12 +761,30 @@ impl<L: Link> Joining<L> {
         let Ok(message) = decode::<ToPlayer>(bytes) else {
             return;
         };
-        if let (ToPlayer::Room(room) | ToPlayer::Start(room), Joined::In { .. }) = (&message, &self.state)
-            && let Err(why) = self.find_map(&room.map)
-        {
-            // The game lets go of a refused joiner's link, and so their Seat.
-            self.state = Joined::Refused(why);
-            return;
+        let message = match message {
+            ToPlayer::Piece(piece) => {
+                if matches!(self.state, Joined::In { .. }) {
+                    self.take_piece(piece);
+                }
+                return;
+            }
+            other => other,
+        };
+        if let (ToPlayer::Room(room) | ToPlayer::Start(room), Joined::In { .. }) = (&message, &self.state) {
+            let starting = matches!(message, ToPlayer::Start(_));
+            match self.find_map(&room.map) {
+                Err(why) => {
+                    // The game lets go of a refused joiner's link, and so their Seat.
+                    self.state = Joined::Refused(why);
+                    return;
+                }
+                // The Host starts only when every Player has the Map: one that says otherwise is wrong.
+                Ok(Found::Fetching) if starting => {
+                    self.state = Joined::Refused(Refusal::NoMap(map_heading(&room.map.name, &room.map.key.creator)));
+                    return;
+                }
+                Ok(_) => {}
+            }
         }
         match (message, &mut self.state) {
             (ToPlayer::Welcome { seat, token }, state) => {
@@ -641,6 +808,7 @@ impl<L: Link> Joining<L> {
                 | ToPlayer::Launched(_)
                 | ToPlayer::Burst(_)
                 | ToPlayer::Fx(_)
+                | ToPlayer::Piece(_)
                 | ToPlayer::Event(_),
                 _,
             ) => {}
@@ -673,7 +841,14 @@ impl<L: Link> Joining<L> {
     /// What the Host gave this Player to come back by, and what they said Hello with, for a Run
     /// that has started.
     pub fn rejoin(&self) -> (u64, ToHost) {
-        (self.token, self.hello.clone())
+        let mut hello = self.hello.clone();
+        // Coming back to a Run, this Player has its Map: the Host has nothing to send.
+        if let (ToHost::Hello { map, .. }, Some((room, _))) = (&mut hello, &self.here)
+            && !room.key.is_shipped()
+        {
+            *map = room.hash;
+        }
+        (self.token, hello)
     }
 
     /// The link, once the Run has started and it is the Run's.
@@ -801,7 +976,11 @@ mod tests {
             if let Some(name) = other {
                 load::store(&load::player_map_dir(&theirs.0, file.id), &fork_of_the_greybox("Hostess", name)).unwrap();
             }
-            let (_hub, _host, joiner) = joined_on(map, &theirs.0);
+            // A Player with nowhere to keep a Map can't be sent one (#569), so is still turned away.
+            let (hub, mut host) = open();
+            host.room.set_map(map);
+            let mut joiner = join(&hub, "Ada", "").with_maps(None);
+            settle(&hub, &mut host, &mut [&mut joiner]);
             let Joined::Refused(why) = &joiner.state else { panic!("{:?}", joiner.state) };
             assert_eq!(why, &Refusal::NoMap("Fort by Hostess".into()));
             assert!(why.reason().contains("Fort by Hostess"), "{}", why.reason());
@@ -910,6 +1089,7 @@ mod tests {
             name: "Old".into(),
             password: String::new(),
             unlocks: Unlocks::default(),
+            map: None,
         };
         settle(&hub, &mut host, &mut [&mut old]);
         assert_eq!(old.state, Joined::Refused(Refusal::Version));
@@ -1026,5 +1206,217 @@ mod tests {
         settle(&hub, &mut host, &mut [&mut ada, &mut bo]);
         assert_eq!(ada.state, Joined::Closed);
         assert_eq!(bo.state, Joined::Closed);
+    }
+
+    // ---- sending a Custom Map (#569) ----
+
+    use crate::net::protocol::Wanted;
+    use crate::storage::map_file::model::AssetKind;
+    use std::sync::{Arc, Mutex};
+
+    /// A Host's link that notes which files it starts sending.
+    struct Spy {
+        inner: Memory,
+        started: Arc<Mutex<Vec<Wanted>>>,
+    }
+
+    impl Link for Spy {
+        fn send(&mut self, to: Peer, bytes: Vec<u8>) {
+            if let Ok(ToPlayer::Piece(piece)) = decode::<ToPlayer>(&bytes)
+                && piece.at == 0
+            {
+                self.started.lock().unwrap().push(piece.file);
+            }
+            self.inner.send(to, bytes);
+        }
+        fn datagram(&mut self, to: Peer, bytes: Vec<u8>) {
+            self.inner.datagram(to, bytes);
+        }
+        fn poll(&mut self) -> Option<Event> {
+            self.inner.poll()
+        }
+    }
+
+    type Started = Arc<Mutex<Vec<Wanted>>>;
+
+    /// A Host whose Room is on `map`, a Custom Map kept under `save`, on a network that loses a fifth
+    /// of its datagrams (seeded) and takes a step to carry anything.
+    fn serving(map: MapId, save: &std::path::Path) -> (Hub, Hosting<Spy>, Started) {
+        let hub = Hub::new(1, 0.2);
+        let started = Started::default();
+        let spy = Spy { inner: hub.host(), started: Arc::clone(&started) };
+        let mut host = Hosting::new(spy, Room::new("Hostess", Unlocks::default(), Mode::Classic)).with_maps(Some(save.to_path_buf()));
+        host.room.set_map(map);
+        (hub, host, started)
+    }
+
+    fn keeping(hub: &Hub, name: &str, save: &std::path::Path) -> Joining<Memory> {
+        join(hub, name, "").with_maps(Some(save.to_path_buf()))
+    }
+
+    fn run_for<L: Link>(hub: &Hub, hosting: &mut Hosting<L>, joiners: &mut [&mut Joining<Memory>], rounds: usize) {
+        for _ in 0..rounds {
+            hub.step();
+            hosting.poll();
+            for joiner in joiners.iter_mut() {
+                joiner.poll();
+            }
+        }
+    }
+
+    type MapFile = crate::storage::map_file::model::MapFile;
+
+    /// A fork of the Greybox called `name` that names the sounds `assets` (as bytes).
+    fn naming(name: &str, assets: &[&[u8]]) -> MapFile {
+        let mut file = fork_of_the_greybox("Hostess", name);
+        for bytes in assets {
+            let hash = MapHash::of_bytes(bytes).to_string();
+            file.assets.push(crate::storage::map_file::model::AssetRef { hash, kind: AssetKind::Sound, ext: "ogg".into() });
+        }
+        file
+    }
+
+    /// Keeps `file` and its assets among the Player's Maps under `save`, and picks it.
+    fn keeping_map(save: &std::path::Path, file: &MapFile, assets: &[&[u8]]) -> MapId {
+        let dir = load::player_map_dir(save, file.id);
+        for bytes in assets {
+            load::store_asset(&dir, AssetKind::Sound, "ogg", bytes).unwrap();
+        }
+        pick(save, file)
+    }
+
+    /// A fork of the Greybox called `name` carrying `assets`, kept under `save` and picked.
+    fn with_assets(save: &std::path::Path, name: &str, assets: &[&[u8]]) -> (MapFile, MapId) {
+        let file = naming(name, assets);
+        let map = keeping_map(save, &file, assets);
+        (file, map)
+    }
+
+    fn cached(save: &std::path::Path, hash: [u8; 32]) -> std::path::PathBuf {
+        load::cache_map_dir(save, MapHash::from_bytes(hash))
+    }
+
+    #[test]
+    fn a_client_without_the_map_gets_it() {
+        let (hosts, theirs) = (TempDir::new("send-host"), TempDir::new("send-joiner"));
+        let file = fork_of_the_greybox("Hostess", "Keep");
+        let map = pick(&hosts.0, &file);
+        let hash = map_hash(map).unwrap();
+        let (hub, mut host, started) = serving(map, &hosts.0);
+        let mut ada = keeping(&hub, "Ada", &theirs.0);
+        run_for(&hub, &mut host, &mut [&mut ada], 40);
+
+        // They hold the very file the Host has, byte for byte, in the cache, and can play it.
+        let sent = std::fs::read(load::player_map_dir(&hosts.0, file.id).join("map.ron")).unwrap();
+        assert!(sent.len() > crate::net::protocol::PIECE, "the file takes several pieces");
+        assert_eq!(std::fs::read(cached(&theirs.0, hash).join("map.ron")).unwrap(), sent);
+        assert!(matches!(ada.state, Joined::In { .. }), "{:?}", ada.state);
+        let here = ada.map().expect("they have the Map");
+        assert_eq!(map_hash(here), Some(hash));
+        assert_eq!(*started.lock().unwrap(), [Wanted::Ron]);
+        // Nothing is left half done.
+        assert!(!theirs.0.join("incoming").join(MapHash::from_bytes(hash).to_string()).exists());
+
+        // The Room says they are through, and the Run may start once they are Ready.
+        assert_eq!(view_of(&ada).seats[1].as_ref().unwrap().fetching, None);
+        ada.ready(true);
+        run_for(&hub, &mut host, &mut [&mut ada], 10);
+        assert!(host.room.can_start());
+    }
+
+    #[test]
+    fn a_cached_map_is_not_sent_again() {
+        let (hosts, theirs) = (TempDir::new("cached-host"), TempDir::new("cached-joiner"));
+        let (kept, map) = with_assets(&hosts.0, "Again", &[]);
+        let (hub, mut host, started) = serving(map, &hosts.0);
+        let mut ada = keeping(&hub, "Ada", &theirs.0);
+        run_for(&hub, &mut host, &mut [&mut ada], 60);
+        assert_eq!(started.lock().unwrap().len(), 1, "the first time: map.ron");
+        let first = ada.map().expect("got it");
+
+        // They leave and come back: the cache has it, so nothing more is sent.
+        hub.cut(ada.link.peer());
+        run_for(&hub, &mut host, &mut [], 6);
+        let mut again = keeping(&hub, "Ada", &theirs.0);
+        run_for(&hub, &mut host, &mut [&mut again], 40);
+        assert_eq!(started.lock().unwrap().len(), 1);
+        assert_eq!(again.map(), Some(first));
+        again.ready(true);
+        run_for(&hub, &mut host, &mut [&mut again], 10);
+        assert!(host.room.can_start());
+
+        // A Player who already has it in their own Maps is never sent it either, and their Hello
+        // says so when they come back to the Run.
+        let mine = TempDir::new("cached-mine");
+        let same = keeping_map(&mine.0, &kept, &[]);
+        assert_eq!(map_hash(same), map_hash(map));
+        let mut bo = keeping(&hub, "Bo", &mine.0);
+        run_for(&hub, &mut host, &mut [&mut again, &mut bo], 40);
+        assert_eq!(started.lock().unwrap().len(), 1);
+        let (_, hello) = bo.rejoin();
+        assert!(matches!(hello, ToHost::Hello { map: Some(held), .. } if Some(held) == map_hash(map)));
+    }
+
+    #[test]
+    fn the_run_waits_for_every_download() {
+        let (hosts, theirs) = (TempDir::new("wait-host"), TempDir::new("wait-joiner"));
+        let (file, map) = with_assets(&hosts.0, "Slow", &[]);
+        let hash = map_hash(map).unwrap();
+        let (hub, mut host, _) = serving(map, &hosts.0);
+        // Ada has the Map, Bo doesn't.
+        let mine = TempDir::new("wait-ada");
+        keeping_map(&mine.0, &file, &[]);
+        let (mut ada, mut bo) = (keeping(&hub, "Ada", &mine.0), keeping(&hub, "Bo", &theirs.0));
+        let mut was_waiting = false;
+        let mut shown = None;
+        for _ in 0..80 {
+            run_for(&hub, &mut host, &mut [&mut ada, &mut bo], 1);
+            // Ready as soon as they are in a Seat, which is before Bo has the Map.
+            ada.ready(true);
+            bo.ready(true);
+            let view = host.room.view();
+            if let Some(Some(percent)) = view.seats[2].as_ref().map(|seat| seat.fetching) {
+                shown = Some(percent);
+                // Everyone Ready, and still not to start: Bo hasn't got the Map.
+                was_waiting |= view.seats[2].as_ref().is_some_and(|seat| seat.ready) && !host.room.can_start();
+            }
+        }
+        assert!(shown.is_some_and(|percent| percent < 100), "the Room showed Bo's progress");
+        assert!(was_waiting, "the Run did not start while Bo lacked the Map");
+        // Then they have it, and it may.
+        assert_eq!(map_hash(bo.map().unwrap()), Some(hash));
+        assert_eq!(host.room.view().seats[2].as_ref().unwrap().fetching, None);
+        assert!(host.room.can_start());
+        let Ok((_, _, roster)) = host.start() else { panic!("the Host may start") };
+        assert_eq!(roster.len(), 2);
+        for _ in 0..6 {
+            hub.step();
+            ada.poll();
+            bo.poll();
+        }
+        assert!(matches!(ada.state, Joined::Started { .. }) && matches!(bo.state, Joined::Started { .. }));
+    }
+
+    #[test]
+    fn a_player_who_lacks_the_map_is_not_started_without_it() {
+        // A Host that says Start though this Player has not the Map is wrong, and is left.
+        let hosts = TempDir::new("start-host");
+        let theirs = TempDir::new("start-joiner");
+        let file = fork_of_the_greybox("Hostess", "Early");
+        let map = pick(&hosts.0, &file);
+        let (hub, host, _) = serving(map, &hosts.0);
+        let view = host.room.view();
+        let mut link = hub.host();
+        let mut joiner = keeping(&hub, "Ada", &theirs.0);
+        for step in 0..12 {
+            hub.step();
+            joiner.poll();
+            while link.poll().is_some() {}
+            if step == 4 {
+                link.send(1, encode(&ToPlayer::Welcome { token: 1, seat: 1 }));
+                link.send(1, encode(&ToPlayer::Start(view.clone())));
+            }
+        }
+        assert_eq!(joiner.state, Joined::Refused(Refusal::NoMap("Early by Hostess".into())));
     }
 }

@@ -286,6 +286,15 @@ impl Library {
     }
 }
 
+/// This machine's copy of the very version of the Custom Map a Room names, in the Player's own
+/// Maps or the cache of received ones. Checked against its hash and key, not yet for playing.
+pub fn locate(map: &RoomMap, save_dir: Option<&Path>) -> Option<LoadedMap> {
+    let (save_dir, hash) = (save_dir?, MapHash::from_bytes(map.hash?));
+    let mine = || load::load_dir(&load::player_map_dir(save_dir, map.key.id), MapSource::Player).ok();
+    let received = || load::load_cached(save_dir, hash).ok();
+    mine().filter(|loaded| loaded.hash == hash).or_else(received).filter(|loaded| MapKey::of(&loaded.map) == map.key)
+}
+
 /// The `MapId` that plays, on this machine, the very version of the Map a Room names: a Shipped
 /// Map as this build has it, or a copy of a Custom Map among the Player's own or received.
 pub fn here(map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
@@ -293,10 +302,8 @@ pub fn here(map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
         let found = loaded_maps().iter().copied().find(|&here| MapKey::shipped(here) == map.key)?;
         return (map_hash(found) == map.hash).then_some(found);
     }
-    let (save_dir, hash) = (save_dir?, MapHash::from_bytes(map.hash?));
-    let mine = || load::load_dir(&load::player_map_dir(save_dir, map.key.id), MapSource::Player).ok();
-    let received = || load::load_cached(save_dir, hash).ok();
-    let loaded = mine().filter(|loaded| loaded.hash == hash).or_else(received).filter(|loaded| MapKey::of(&loaded.map) == map.key)?;
+    let loaded = locate(map, save_dir)?;
+    let hash = loaded.hash;
     match custom::check(loaded).map_err(|reasons| reasons.join("; ")).and_then(|_| custom::map_id(hash)) {
         Ok(found) => Some(found),
         Err(why) => {

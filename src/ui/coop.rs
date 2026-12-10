@@ -633,7 +633,7 @@ fn run_actions(
                 notice.0.clear();
                 let mut room = Room::new(&settings.name, armory_of(&file), settings.last_mode);
                 room.set_heat(room_heat(&file, settings.last_mode));
-                *session = CoopSession::Host(Box::new(Hosting::new(Box::new(Transport::host()) as Box<dyn Link>, room)));
+                *session = CoopSession::Host(Box::new(Hosting::new(Box::new(Transport::host()) as Box<dyn Link>, room).with_maps(save_dir.0.clone())));
                 next.set(MainMenuScreen::Room);
             }
             CoopButton::Join => {
@@ -1150,7 +1150,9 @@ fn refresh_room(
                                 ..default()
                             },
                         ));
+                        let getting = seat.as_ref().and_then(|seat| seat.fetching).map(|percent| format!("map {percent}%"));
                         let ready = match &seat {
+                            Some(_) if getting.is_some() => (getting.as_deref().unwrap_or_default(), HINT_GREY),
                             Some(seat) if at == 0 || seat.ready => ("READY", READY_GREEN),
                             Some(_) => ("not ready", HINT_GREY),
                             None => ("", HINT_GREY),

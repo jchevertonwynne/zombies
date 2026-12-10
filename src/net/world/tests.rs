@@ -107,6 +107,7 @@ impl Run {
                     name: format!("P{seat}"),
                     password: String::new(),
                     unlocks: Default::default(),
+                    map: None,
                 };
                 app.world_mut().insert_resource(Rejoin::new(token_of(seat), hello));
             }));
@@ -135,6 +136,7 @@ impl Run {
                 name: "Stranger".into(),
                 password: String::new(),
                 unlocks: Default::default(),
+                map: None,
             }),
         );
         let mut answer = None;

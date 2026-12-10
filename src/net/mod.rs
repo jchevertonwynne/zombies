@@ -15,6 +15,7 @@ pub mod protocol;
 pub mod remote;
 pub mod room;
 pub mod state;
+pub mod transfer;
 pub mod transport;
 pub mod world;
 pub mod zombies;
@@ -63,6 +64,7 @@ mod tests {
                 name: "Ada".into(),
                 password: String::new(),
                 unlocks: Default::default(),
+                map: None,
             }),
         );
         let Event::Message(peer, bytes) = next(&hub, &mut host) else {
@@ -140,8 +142,18 @@ mod tests {
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 26);
+        assert_eq!(PROTOCOL, 27);
         let ToPlayer::Refused(why) = join_with(25) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
+    /// A Host now sends a Custom Map a Player lacks (#569), which broke the wire format again, so a
+    /// game on the version before it, 26, is refused.
+    #[test]
+    fn a_player_on_the_version_before_maps_were_sent_is_refused() {
+        let ToPlayer::Refused(why) = join_with(26) else {
             panic!("expected a refusal");
         };
         assert_eq!(why, Refusal::Version);
