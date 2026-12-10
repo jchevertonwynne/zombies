@@ -27,7 +27,7 @@ pub type Seat = u8;
 
 /// What version of the wire format this game speaks. The Host refuses a Player on
 /// another, and it is raised whenever the format changes (along with the ALPN).
-pub const PROTOCOL: u32 = 26;
+pub const PROTOCOL: u32 = 27;
 
 /// The build this game is, set when it is compiled: CI puts the release (the git tag without
 /// its `v`, so `v0.3.0` is `0.3.0`) in `ZOMBIES_BUILD`, and a build without it is `dev`. The
@@ -69,6 +69,9 @@ pub enum Refusal {
     /// The Player has no copy of the very version of the Custom Map the Host picked, credited
     /// here. Found by the Player's own game.
     NoMap(String),
+    /// The Host's copy of the Custom Map, credited here, didn't arrive whole: it was cut short, was
+    /// too big, didn't hash to what the Room said, or couldn't be played.
+    BadMap(String),
     /// Every Seat in the Room is taken.
     Full,
     /// The Room has a password and it wasn't the one given.
@@ -86,7 +89,8 @@ impl Refusal {
             Refusal::Version => "Host is on a different version".into(),
             Refusal::Build(host) => format!("Host is on {host}, you are on {BUILD}, run update"),
             Refusal::Map(name) => format!("Your {name} differs from the Host's, run update"),
-            Refusal::NoMap(map) => format!("You don't have the Host's copy of {map}, and it can't be sent yet"),
+            Refusal::NoMap(map) => format!("You don't have the Host's copy of {map}, and there is nowhere here to keep it"),
+            Refusal::BadMap(map) => format!("The Host's copy of {map} didn't arrive intact"),
             Refusal::Full => "Room is full".into(),
             Refusal::WrongPassword => "Wrong password".into(),
             Refusal::Started => "Run already started".into(),
@@ -174,6 +178,32 @@ impl RoomView {
 pub struct SeatView {
     pub name: String,
     pub ready: bool,
+    /// How far through getting the Host's Custom Map this Player is, in percent, while they lack it.
+    pub fetching: Option<u8>,
+}
+
+/// The most bytes of a file one `Piece` carries: well under what the link takes in one message.
+pub const PIECE: usize = 32 * 1024;
+
+/// Which of a Map's files a `Piece` is of.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// `map.ron` itself.
+    Ron,
+    /// An asset, by its content hash (`AssetRef::hash`).
+    Asset([u8; 32]),
+}
+
+/// A part of one file of the Map `map`, sent over the reliable stream: `bytes` are at offset `at`
+/// of `total`. Whoever receives it trusts none of it: the sizes are capped, the offsets must be
+/// in order, and the whole is hashed before it is used.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub map: [u8; 32],
+    pub file: Wanted,
+    pub total: u32,
+    pub at: u32,
+    pub bytes: Vec<u8>,
 }
 
 /// One Player's end-of-Run line: what the Host counted for them.
@@ -204,7 +234,18 @@ pub enum ToHost {
         /// The Room's password, or nothing if it has none.
         password: String,
         unlocks: Unlocks,
+        /// The hash of the Custom Map the Player already holds and will play, if they know one: a
+        /// Player coming back to a Run has it, and is never sent it again.
+        map: Option<[u8; 32]>,
     },
+    /// The Player lacks the Room's Custom Map `map` and asks for its `map.ron`.
+    WantMap { map: [u8; 32] },
+    /// Having `map.ron` of `map`, the Player asks for the assets (by hash) they lack.
+    WantAssets { map: [u8; 32], assets: Vec<[u8; 32]> },
+    /// How far the Player is through getting `map`, in percent.
+    Progress { map: [u8; 32], percent: u8 },
+    /// The Player holds the whole of `map`, checked.
+    HaveMap { map: [u8; 32] },
     /// Ready or not. Taken back whenever the Room changes.
     Ready(bool),
     /// Their Armory has changed. Taken as no longer Ready.
@@ -229,6 +270,8 @@ pub enum ToPlayer {
         seat: Seat,
     },
     Refused(Refusal),
+    /// A part of a file of the Room's Custom Map, which the Player asked for.
+    Piece(Piece),
     /// The Room as it now is.
     Room(RoomView),
     /// The Host has sent this Player away.
@@ -307,6 +350,7 @@ mod tests {
             name: "Ada".into(),
             password: String::new(),
             unlocks: Unlocks::default(),
+            map: None,
         };
         assert_eq!(decode::<ToHost>(&encode(&hello)).unwrap(), hello);
         let welcome = ToPlayer::Welcome { token: 9, seat: 2 };
@@ -340,6 +384,7 @@ mod tests {
             name: "Ada".into(),
             password: String::new(),
             unlocks: Unlocks::default(),
+            map: None,
         }
     }
 

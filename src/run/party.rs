@@ -333,7 +333,8 @@ fn back_to_room(world: &mut World) {
                     room.remove(stale);
                 }
             }
-            CoopSession::Host(Box::new(Hosting::resume(link, room)))
+            let save_dir = world.get_resource::<SaveDir>().and_then(|dir| dir.0.clone());
+            CoopSession::Host(Box::new(Hosting::resume(link, room).with_maps(save_dir)))
         }
         None => {
             let unlocks = armory_of(world.resource::<GauntletFile>());

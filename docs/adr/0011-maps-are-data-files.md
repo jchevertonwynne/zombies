@@ -20,7 +20,7 @@ A Map is known by its **Map id** (a UUID made when it is created) and its **crea
 
 ## Custom assets and Co-op
 
-A Map may carry its own glTF/GLB models, PNG/KTX2 textures and OGG sounds, never code, within 64 MB, a triangle cap per model and 2048² per texture. `map.ron` names each by content hash. The Room and `Hello` carry the Map's hash; the Host sends `map.ron` with `Start`, as Block Racers sends its map, the client asks only for the hashes it lacks, and the Host sends them in chunks over the reliable stream while the Room shows each Player's progress. Everything received is cached by hash. A Map Server may come later.
+A Map may carry its own glTF/GLB models, PNG/KTX2 textures and OGG sounds, never code, within 64 MB, a triangle cap per model and 2048² per texture. `map.ron` names each by content hash. The Room and `Hello` carry the Map's hash; a Player who lacks the Map asks the Host for `map.ron` the moment the Room names it (not at `Start`, so the Run can wait for them and the Room can show each Player's progress), checks it against the hash, asks only for the asset hashes it lacks, and the Host sends all of it in chunks over the reliable stream. The Run starts only when every Player holds the whole Map; a Player returning to a Run has it already. Everything received is cached by hash. A Map Server may come later.
 
 ## The Map Editor
 
