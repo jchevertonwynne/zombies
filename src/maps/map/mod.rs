@@ -50,7 +50,7 @@ pub(crate) mod village;
 mod shipped;
 pub use shipped::MOST_TRIALS;
 
-use build::{Builder, Gap};
+use build::Builder;
 #[cfg(test)]
 pub(crate) use build::{Gap as BoxGap, porting};
 
@@ -77,7 +77,9 @@ use std::collections::HashMap;
 use crate::maps::generator::{Generator, SectionId};
 use crate::maps::jump_pad::JumpPad;
 use crate::maps::zipline::Zipline;
-pub use crate::maps::water::{Canal, Level, Pool, TideLevel, Wading, water_at};
+pub use crate::maps::water::{Canal, Pool, TideLevel, Wading, water_at};
+#[cfg(test)]
+pub use crate::maps::water::Level;
 use crate::enemies::sapper::SapperTiming;
 
 /// One storey.
@@ -549,22 +551,6 @@ impl Layout {
     }
 }
 
-/// Two arrays end to end.
-const fn concat<T: Copy, const A: usize, const B: usize, const N: usize>(a: [T; A], b: [T; B]) -> [T; N] {
-    assert!(A + B == N && A > 0);
-    let mut out = [a[0]; N];
-    let mut i = 0;
-    while i < A {
-        out[i] = a[i];
-        i += 1;
-    }
-    while i < N {
-        out[i] = b[i - A];
-        i += 1;
-    }
-    out
-}
-
 impl MapId {
     /// The Map's windows, as Barriers.
     pub fn barriers(self) -> impl Iterator<Item = BarrierId> + Clone {
@@ -862,12 +848,6 @@ pub fn materials(map: MapId, zone: Option<ZoneId>) -> Option<MaterialSet> {
     zone.map(|zone| map.layout().dressing.material_set(zone))
 }
 
-/// A Zone's `MaterialSet`: its floor and its walls, the decals they wear and the Props it dresses
-/// its own way.
-const fn wears(floor: textures::Material, wall: textures::Material, decals: Option<decals::DecalFamily>, props: &'static [(PropKind, &'static [PropVariant])]) -> MaterialSet {
-    MaterialSet { floor, wall, decals, props }
-}
-
 /// What the floor under `feet` on `map` is made of, for footsteps: the floor of the Zone they're in,
 /// or of the Map's outside when they're in none. `None` if neither has a material.
 pub fn floor_family(map: MapId, feet: Vec3) -> Option<crate::audio::cues::FloorFamily> {
@@ -919,10 +899,6 @@ impl Infill {
         let top = layout.wall_top(floor, hi.y);
         (floor, top)
     }
-}
-
-const fn infill(zone: ZoneId, min: (f32, f32), max: (f32, f32)) -> Infill {
-    Infill { zone, min: Vec2::new(min.0, min.1), max: Vec2::new(max.0, max.1) }
 }
 
 /// A flight of steps or a ramp between two floors. The middle of its foot is `foot`, on the lower
@@ -1077,10 +1053,6 @@ impl Plugin for MapPlugin {
         .init_resource::<MapId>()
         .add_systems(OnEnter(GameState::Playing), spawn_map);
     }
-}
-
-fn door(a: ZoneId, b: ZoneId, price: u64) -> Gap {
-    Gap::Door(Some((a, b)), Some(price))
 }
 
 /// How far under the ceiling a pendant's globe hangs: just 0.15 m, unless the Map drops it further.
@@ -2228,7 +2200,7 @@ pub(crate) mod tests {
             match pool.kind(cove.canals(), TideLevel::Low) {
                 Some(Wading::Shallow) => {
                     shallow += 1;
-                    assert!((depth - cove::FILM).abs() < 1e-4, "a pool in {} is {depth} m deep", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone));
+                    assert!((depth - 0.1).abs() < 1e-4, "a pool in {} is {depth} m deep", crate::maps::map::MapId::Cove.layout().zone_name(pool.zone));
                 }
                 Some(Wading::Deep) => {
                     sea += 1;

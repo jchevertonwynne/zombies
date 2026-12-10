@@ -8,7 +8,7 @@
 //! file, so Zones, windows and path nodes are numbered alike.
 //!
 //! What the game can't play yet is refused with its reason, never skipped: floors that aren't
-//! boxes, Walls that slant, climb or are off the usual thickness, Ziplines, the Tide
+//! boxes, Walls that slant, climb or are off the usual thickness, the Tide
 //! and the Quarantine, a window's own Riser and custom assets. The later ports and the
 //! editor add them.
 
@@ -41,6 +41,7 @@ mod cosmetics;
 mod pieces;
 mod pools;
 mod tide;
+pub(crate) mod ziplines;
 
 use super::build::{Builder, Gap};
 mod fire;
@@ -518,9 +519,6 @@ impl Resolve<'_> {
     fn unsupported(&mut self) {
         let map = self.map;
         let machines = &map.machines;
-        if !machines.ziplines.is_empty() {
-            self.refuse("it has Ziplines, which the game can't play from a file yet");
-        }
         if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
             self.refuse("it has custom assets or sound slots, which the game can't play from a file yet");
         }
@@ -667,6 +665,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let floods = resolve.floods();
     let contested = resolve.contested(&geometry);
     let pieces = resolve.pieces();
+    let ziplines = resolve.ziplines(&geometry);
     let equipment = resolve.equipment(&geometry);
     let wall_weapons = resolve.wall_weapons(&geometry);
     let box_locations: Vec<(ZoneId, Vec3, Vec2)> = machines
@@ -754,7 +753,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         nav_nodes: leak(nodes),
         nav_edges: leak(edges),
         jump_pads: leak(jump_pads),
-        ziplines: &[],
+        ziplines: leak(ziplines),
         sapper: contested.sapper,
         sections: contested.sections,
         generators: contested.generators,
@@ -795,7 +794,7 @@ pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable
 }
 
 /// The folders of `assets/maps/` the game plays its Shipped Maps from.
-const SHIPPED_FOLDERS: [&str; 8] = ["greybox", "quarry", "village", "dam", "sanatorium", "archive", "polder", "refinery"];
+const SHIPPED_FOLDERS: [&str; 9] = ["greybox", "quarry", "village", "dam", "cove", "sanatorium", "archive", "polder", "refinery"];
 
 fn shipped_dir(folder: &str) -> PathBuf {
     assets_root().join("maps").join(folder)
