@@ -17,6 +17,7 @@ use crate::weapons::arsenal::WeaponId;
 use crate::weapons::equipment::EquipmentWall;
 use crate::weapons::wall_weapon::wall_price;
 
+use super::cuts::{self, Gap};
 use super::item::{Item, Part};
 use super::ops::{self, MOUNT_WIDTH, snap, tidy};
 
@@ -51,6 +52,8 @@ pub enum Entry {
     Mainframe,
     WallWeapon(WeaponId),
     EquipmentWall(EquipmentWall),
+    /// Cut into a Wall with one click, as is a Door or an Opening.
+    Cut(Gap),
 }
 
 pub const EQUIPMENT: [EquipmentWall; 3] = [EquipmentWall::Frags, EquipmentWall::Claymore, EquipmentWall::BowieKnife];
@@ -77,6 +80,18 @@ pub fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     ]
 }
 
+/// What is cut into a Wall with a click, shown in the catalogue beside the Buyables.
+pub fn cut_entries() -> Vec<Entry> {
+    Gap::ALL.map(Entry::Cut).to_vec()
+}
+
+/// Every section of the catalogue the editor shows.
+pub fn all_sections() -> Vec<(&'static str, Vec<Entry>)> {
+    let mut sections = sections();
+    sections.push(("Windows, Doors and Openings (click a Wall's face)", cut_entries()));
+    sections
+}
+
 pub fn label(entry: Entry) -> String {
     match entry {
         Entry::Prop(kind) => format!("{kind:?}"),
@@ -93,12 +108,17 @@ pub fn label(entry: Entry) -> String {
         Entry::Mainframe => "Mainframe".into(),
         Entry::WallWeapon(weapon) => format!("Wall Weapon: {weapon:?}"),
         Entry::EquipmentWall(wall) => format!("Equipment wall: {wall:?}"),
+        Entry::Cut(gap) => match gap {
+            Gap::Window => "Window (with ground outside)".into(),
+            Gap::Door => "Door".into(),
+            Gap::Opening => "Opening".into(),
+        },
     }
 }
 
 /// Whether the entry hangs on a Wall's face.
 pub fn on_wall(entry: Entry) -> bool {
-    matches!(entry, Entry::WallWeapon(_) | Entry::EquipmentWall(_))
+    matches!(entry, Entry::WallWeapon(_) | Entry::EquipmentWall(_) | Entry::Cut(_))
 }
 
 /// How big a new Prop of each kind is: along its length, up, and through.
@@ -182,6 +202,9 @@ fn machine(at: Vec3, yaw: f32, kind: impl Into<String>) -> Machine {
 /// Places `entry` at `point`, a spot on a floor (or for a Buyable, on the Wall `wall` at the face
 /// the spot is before), and says what it made. `grid` is the snap.
 pub fn place(map: &mut MapFile, geometry: &Geometry, entry: Entry, point: Vec3, wall: Option<usize>, grid: f32) -> Result<Item, String> {
+    if let Entry::Cut(gap) = entry {
+        return cuts::place(map, geometry, gap, point, wall, grid);
+    }
     if let Entry::WallWeapon(_) | Entry::EquipmentWall(_) = entry {
         return hang(map, entry, point, wall, grid);
     }
@@ -279,7 +302,7 @@ pub fn place(map: &mut MapFile, geometry: &Geometry, entry: Entry, point: Vec3, 
             map.machines.mainframe = Some(Mainframe { at: Placement { at: point.to_array(), yaw }, arrival, hounds: arrival, holding });
             Item::Mainframe
         }
-        Entry::WallWeapon(_) | Entry::EquipmentWall(_) => unreachable!("hung above"),
+        Entry::WallWeapon(_) | Entry::EquipmentWall(_) | Entry::Cut(_) => unreachable!("hung or cut above"),
     })
 }
 
@@ -295,6 +318,14 @@ fn hang(map: &mut MapFile, entry: Entry, point: Vec3, wall: Option<usize>, grid:
     let along = (flat(point) - run.from).dot(run.along);
     let back = (flat(point) - run.point(along, 0.0)).dot(run.normal()) < 0.0;
     let at = ops::along(run, along, MOUNT_WIDTH, grid);
+    let (low, high) = (at - MOUNT_WIDTH / 2.0, at + MOUNT_WIDTH / 2.0);
+    if let Some((other, ..)) = cuts::taken(map, index).into_iter().find(|&(_, start, end)| low < end && start < high) {
+        return Err(format!("that spot on Wall {index} is taken by {other}: click on a clear part of the Wall"));
+    }
+    let crowded = map.machines.wall_weapons.iter().chain(&map.machines.equipment_walls).filter_map(|machine| machine.mount.as_ref());
+    if crowded.into_iter().any(|mount| mount.on.wall as usize == index && mount.back == back && (mount.on.at - at).abs() < MOUNT_WIDTH) {
+        return Err(format!("something is already hung there on Wall {index}: click on a clear part of it"));
+    }
     let before = run.point(at, if back { -1.0 } else { 1.0 } * (run.thickness / 2.0 + 0.1));
     let geometry = Geometry::new(map);
     if geometry.zone_at(Vec3::new(before.x, run.base_at(at) + 1.0, before.y)).is_none() {

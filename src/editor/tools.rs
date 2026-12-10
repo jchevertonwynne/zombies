@@ -13,6 +13,7 @@ use crate::storage::map_file::model::MapFile;
 
 use super::camera::{Fly, commanding};
 use super::catalogue::{self, Entry};
+use super::draw;
 use super::item::{self, Bounds, Item};
 use super::ops::{self, Turning};
 use super::{Ask, Editor, trial};
@@ -273,6 +274,8 @@ pub fn pointer(
     let (Ok(window), Ok((camera, view))) = (window.single(), camera.single()) else { return };
     let Some(cursor) = window.cursor_position() else { return };
     let Ok(ray) = camera.viewport_to_world(view, cursor) else { return };
+    let ground = editor.sketch.as_ref().and_then(|sketch| on_level(ray, sketch.level));
+    editor.sketch_cursor = ground.filter(|_| !egui.is_pointer_over_area()).map(|at| draw::snapped(at, editor.grid));
 
     if let Some(drag) = editor.drag {
         let map = drag.apply(editor.doc.before(), ray, cursor, editor.grid, editor.turn);
@@ -292,6 +295,20 @@ pub fn pointer(
         return;
     }
     if !buttons.just_pressed(MouseButton::Left) || egui.is_pointer_over_area() || editor.needs_name() {
+        return;
+    }
+    if editor.sketch.is_some() {
+        match ground {
+            Some(at) => {
+                let at = draw::snapped(at, editor.grid);
+                editor.sketch_click(at);
+            }
+            None => editor.say("click on the ground in front of the camera"),
+        }
+        return;
+    }
+    if editor.path_tool.is_some() {
+        editor.path_click(ray);
         return;
     }
     if let Some(entry) = editor.placing {
@@ -347,11 +364,24 @@ pub fn keys(mut editor: ResMut<Editor>, keys: Res<ButtonInput<KeyCode>>, egui: R
     if keys.just_pressed(KeyCode::KeyR) {
         editor.turn_selected();
     }
-    if keys.any_just_pressed([KeyCode::Delete, KeyCode::Backspace]) {
+    if let Some(sketch) = &mut editor.sketch {
+        if keys.just_pressed(KeyCode::Backspace) {
+            sketch.back();
+        }
+        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+            editor.finish_sketch();
+        }
+    } else if keys.any_just_pressed([KeyCode::Delete, KeyCode::Backspace]) {
         editor.delete_selected();
     }
-    if keys.just_pressed(KeyCode::Escape) && editor.placing.take().is_none() {
-        editor.selected = None;
+    if keys.just_pressed(KeyCode::Escape) {
+        if editor.sketch.take().is_some() {
+            editor.say("Stopped drawing.");
+        } else if editor.path_tool.take().is_some() {
+            editor.edge_from = None;
+        } else if editor.placing.take().is_none() {
+            editor.selected = None;
+        }
     }
     if keys.just_pressed(trial::KEY) {
         editor.asked = Some(Ask::Play);
@@ -379,6 +409,8 @@ pub fn draw(
             }
         }
     }
+    draw_sketch(&editor, &mut gizmos);
+    draw_paths(&editor, &mut gizmos);
     let Some(item) = editor.selected else { return };
     let geometry = editor.geometry();
     let Some(bounds) = item::bounds(editor.doc.map(), &geometry, item) else { return };
@@ -410,6 +442,59 @@ pub fn draw(
                 gizmos.cube(Transform::from_translation(anchor).with_scale(Vec3::splat(length * 0.16)), Color::WHITE);
             }
         }
+    }
+}
+
+/// The corners clicked so far, and the side being made, over the Map.
+fn draw_sketch(editor: &Editor, gizmos: &mut Gizmos<Handles>) {
+    let Some(sketch) = &editor.sketch else { return };
+    let colour = Color::srgb(0.2, 0.9, 1.0);
+    let up = |at: Vec2| Vec3::new(at.x, sketch.level + 0.05, at.y);
+    for (i, &at) in sketch.points.iter().enumerate() {
+        // The first corner is the one to click to close the shape.
+        let first = i == 0 && sketch.points.len() >= 3;
+        gizmos.sphere(up(at), if first { draw::CLOSE / 2.0 } else { 0.12 }, if first { Color::srgb(0.4, 1.0, 0.4) } else { colour });
+    }
+    let mut line: Vec<Vec3> = sketch.points.iter().copied().map(up).collect();
+    line.extend(editor.sketch_cursor.map(up));
+    if sketch.shape.is_area() && line.len() >= 3 {
+        line.push(line[0]);
+    }
+    gizmos.linestrip(line, colour);
+}
+
+/// The path-node graph the generator made, and the hand edits to it.
+fn draw_paths(editor: &Editor, gizmos: &mut Gizmos<Handles>) {
+    if !editor.show_paths && editor.path_tool.is_none() {
+        return;
+    }
+    let lift = Vec3::Y * 0.15;
+    if let Some(found) = &editor.checker.found {
+        let (edge, node) = (Color::srgba(0.3, 0.9, 0.4, 0.8), Color::srgb(0.6, 1.0, 0.7));
+        for &(a, b) in &found.paths.edges {
+            if let (Some(&a), Some(&b)) = (found.paths.nodes.get(a), found.paths.nodes.get(b)) {
+                gizmos.line(a + lift, b + lift, edge);
+            }
+        }
+        for &at in &found.paths.nodes {
+            gizmos.cross(at + lift, 0.1, node);
+        }
+    }
+    let nav = &editor.doc.map().nav;
+    let marks = [(&nav.pinned_nodes, Color::srgb(1.0, 0.85, 0.2)), (&nav.added_nodes, Color::srgb(0.2, 0.9, 1.0)), (&nav.removed_nodes, Color::srgb(1.0, 0.2, 0.2))];
+    for (nodes, colour) in marks {
+        for &at in nodes {
+            gizmos.sphere(Vec3::from(at) + lift, 0.22, colour);
+        }
+    }
+    for &(a, b) in &nav.added_edges {
+        gizmos.line(Vec3::from(a) + lift, Vec3::from(b) + lift, Color::srgb(0.2, 0.9, 1.0));
+    }
+    for &(a, b) in &nav.removed_edges {
+        gizmos.line(Vec3::from(a) + lift, Vec3::from(b) + lift, Color::srgb(1.0, 0.2, 0.2));
+    }
+    if let Some(from) = editor.edge_from {
+        gizmos.sphere(from + lift, 0.3, Color::WHITE);
     }
 }
 

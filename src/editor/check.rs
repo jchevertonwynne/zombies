@@ -56,6 +56,8 @@ pub struct Checked {
     pub revision: u64,
     pub report: Report,
     pub unplayable: Vec<(Item, String)>,
+    /// The path-node graph the generator made of this version, to draw and to edit.
+    pub paths: super::paths::Shown,
 }
 
 /// The checking under way, and what the last one found.
@@ -90,9 +92,13 @@ impl Checker {
 
 /// Checks `map` as the Player's own, which is how it would be saved and played.
 pub fn check(revision: u64, map: &MapFile, dir: &std::path::Path) -> Checked {
-    let report = validate::validate(map, MapSource::Player, dir);
+    let (report, built) = validate::inspect(map, MapSource::Player, dir);
+    let paths = built.map_or_else(super::paths::Shown::default, |(_, graph)| super::paths::Shown {
+        nodes: graph.nodes.iter().map(|node| node.at).collect(),
+        edges: graph.edges.iter().map(|edge| (edge.from, edge.to)).collect(),
+    });
     let unplayable = unplayable(map, &Geometry::new(map));
-    Checked { revision, report, unplayable }
+    Checked { revision, report, unplayable, paths }
 }
 
 #[cfg(test)]

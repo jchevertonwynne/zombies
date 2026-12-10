@@ -22,11 +22,14 @@ use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryE
 mod camera;
 mod catalogue;
 mod check;
+mod cuts;
 pub mod doc;
+mod draw;
 mod drive;
 mod item;
 mod ops;
 mod panels;
+mod paths;
 mod preview;
 mod tools;
 pub mod trial;
@@ -66,6 +69,17 @@ pub struct Editor {
     grid: f32,
     turn: f32,
     placing: Option<Entry>,
+    /// Corners being clicked out: a Footprint, or a chain of Walls.
+    sketch: Option<draw::Sketch>,
+    /// The height new shapes and Walls are drawn at.
+    level: f32,
+    /// Where the pointer is on the sketch's level, to draw the side being made.
+    sketch_cursor: Option<Vec2>,
+    /// What a click does to the path graph, when it is being edited.
+    path_tool: Option<paths::Tool>,
+    /// The first node of an edge being added.
+    edge_from: Option<Vec3>,
+    show_paths: bool,
     ceilings: bool,
     drag: Option<Drag>,
     status: String,
@@ -96,6 +110,12 @@ impl Editor {
             grid: 0.25,
             turn: 15.0_f32.to_radians(),
             placing: None,
+            sketch: None,
+            level: 0.0,
+            sketch_cursor: None,
+            path_tool: None,
+            edge_from: None,
+            show_paths: false,
             ceilings: false,
             drag: None,
             status: String::new(),
@@ -196,6 +216,97 @@ impl Editor {
                 self.refusals.clear();
             }
             Err(why) => self.say(why),
+        }
+    }
+
+    /// Starts clicking out a `shape`.
+    fn start_sketch(&mut self, shape: draw::Shape) {
+        self.placing = None;
+        self.path_tool = None;
+        self.edge_from = None;
+        self.sketch = Some(draw::Sketch::new(shape, self.level));
+        self.say(if shape.is_area() {
+            "Click the corners round it; click the first corner or press Enter to finish."
+        } else {
+            "Click where each Wall starts and ends; Enter finishes, clicking the first corner closes the loop."
+        });
+    }
+
+    /// A click on the ground at `at` while sketching: a corner, and the shape is made when the
+    /// last one closes it.
+    fn sketch_click(&mut self, at: Vec2) {
+        let Some(sketch) = &mut self.sketch else { return };
+        if sketch.click(at) {
+            self.finish_sketch();
+        }
+    }
+
+    /// Makes what is sketched. If it can't be, says why and keeps the corners.
+    fn finish_sketch(&mut self) {
+        let Some(sketch) = self.sketch.take() else { return };
+        let geometry = self.geometry();
+        match self.doc.edit(|map| sketch.finish(map, &geometry)) {
+            Ok(item) => {
+                self.selected = Some(item);
+                self.reveal = true;
+                self.say(format!("Drew {}", item::label(self.doc.map(), item).trim()));
+                self.refusals.clear();
+            }
+            Err(why) => {
+                self.say(format!("Can't make that: {why}"));
+                let mut sketch = sketch;
+                // A loop that wouldn't do is still open to carry on from.
+                sketch.closed = false;
+                self.sketch = Some(sketch);
+            }
+        }
+    }
+
+    /// A click on the path graph with the path tool: `ray` is the pointer's.
+    fn path_click(&mut self, ray: Ray3d) {
+        let Some(tool) = self.path_tool else { return };
+        let shown = self.checker.found.as_ref().map(|found| found.paths.clone()).unwrap_or_default();
+        let (origin, direction) = (ray.origin, *ray.direction);
+        let node = paths::pick_node(&shown.nodes, origin, direction).map(|i| shown.nodes[i]);
+        let result = match tool {
+            paths::Tool::AddNode => match item::floor_struck(self.doc.map(), origin, direction) {
+                Some((_, at)) => {
+                    let grid = self.grid;
+                    let at = Vec3::new(ops::snap(at.x, grid), ops::tidy(at.y), ops::snap(at.z, grid));
+                    self.doc.edit(|map| paths::add_node(map, at)).map(|()| "Added a node")
+                }
+                None => Err("click on a floor".to_string()),
+            },
+            _ if shown.nodes.is_empty() => Err("there are no path nodes to show yet: the Map needs a Zone with a floor, and the graph is still being worked out".to_string()),
+            paths::Tool::Pin | paths::Tool::DeleteNode | paths::Tool::AddEdge => match node {
+                None => Err("click on a node: they are shown with Show path graph on".to_string()),
+                Some(at) => match tool {
+                    paths::Tool::Pin => self.doc.edit(|map| paths::pin(map, at)).map(|()| "Pinned the node"),
+                    paths::Tool::DeleteNode => self.doc.edit(|map| paths::delete_node(map, at)).map(|()| "Deleted the node"),
+                    _ => match self.edge_from.take() {
+                        None => {
+                            self.edge_from = Some(at);
+                            Ok("Now click the node it goes to")
+                        }
+                        Some(from) => self.doc.edit(|map| paths::add_edge(map, from, at)).map(|()| "Joined the two nodes"),
+                    },
+                },
+            },
+            paths::Tool::DeleteEdge => match paths::pick_edge(&shown, origin, direction) {
+                None => Err("click on an edge".to_string()),
+                Some(i) => {
+                    let (a, b) = shown.edges[i];
+                    let (a, b) = (shown.nodes[a], shown.nodes[b]);
+                    self.doc.edit(|map| paths::delete_edge(map, a, b)).map(|()| "Deleted the edge")
+                }
+            },
+        };
+        match result {
+            Ok(said) => self.say(said),
+            Err(why) => {
+                self.edge_from = None;
+                self.say(why);
+            }
         }
     }
 
