@@ -1278,4 +1278,70 @@ mod tests {
             .unwrap();
         assert!(bad.is_empty(), "{bad:#?}");
     }
+
+    /// With no Door bought, a Player capsule (every collision layer) can't get from one side of a Range to the other: the way through is
+    /// the Aisle and its gate Door, and the gate's caps and the Range's wall leave no strip round it (#640). The sweep floods the floor on
+    /// a 0.2 m grid for a standing Player, from the middle of one mouth strip, and must never reach the middle of the other.
+    #[test]
+    fn no_player_walks_round_a_ranges_gate_door() {
+        use std::collections::{HashMap, VecDeque};
+
+        use avian3d::prelude::*;
+        use bevy::ecs::system::RunSystemOnce;
+
+        use crate::enemies::zombie::headless::Sim;
+        use crate::tuning::{PLAYER_CAPSULE_LENGTH, PLAYER_RADIUS};
+        const CELL: f32 = 0.2;
+        let mut sim = Sim::on(MapId::Archive, 60.0, |_| {});
+        let leaks: Vec<String> = sim
+            .world_mut()
+            .run_system_once(|spatial: SpatialQuery| -> Vec<String> {
+                let filter = SpatialQueryFilter::default();
+                let body = Collider::capsule(PLAYER_RADIUS, PLAYER_CAPSULE_LENGTH);
+                let mut leaks = Vec::new();
+                for r in &ranges() {
+                    let (lo, hi) = (r.rail - 6.0, r.rail + r.length() + 6.0);
+                    let (nlo, nhi) = (-9.0, 9.0);
+                    let rows = ((hi - lo) / CELL) as i32;
+                    let cols = ((nhi - nlo) / CELL) as i32;
+                    let plan = |i: i32, j: i32| r.point(lo + i as f32 * CELL, nlo + j as f32 * CELL);
+                    let free = |at: Vec2| {
+                        let centre = Vec3::new(at.x, r.floor + 0.1 + PLAYER_RADIUS + PLAYER_CAPSULE_LENGTH / 2.0, at.y);
+                        spatial.shape_intersections(&body, centre, Quat::IDENTITY, &filter).is_empty()
+                    };
+                    let cell_of = |along: f32, across: f32| (((along - lo) / CELL).round() as i32, ((across - nlo) / CELL).round() as i32);
+                    let mid = r.aisle_mid(r.start);
+                    // From the middle of the low mouth strip to a metre outside the gate Door's grille.
+                    let (from, to) = (cell_of(mid, -(BOOKCASE.z / 2.0 + MOUTH / 2.0)), cell_of(mid, r.gate_side * (BOOKCASE.z / 2.0 + GATE_OFF + 1.0)));
+                    assert!(free(plan(from.0, from.1)) && free(plan(to.0, to.1)), "{}'s mouth strips are blocked", r.name);
+                    let mut came: HashMap<(i32, i32), (i32, i32)> = HashMap::from([(from, from)]);
+                    let mut queue = VecDeque::from([from]);
+                    while let Some(at) = queue.pop_front() {
+                        if at == to {
+                            break;
+                        }
+                        for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let next = (at.0 + di, at.1 + dj);
+                            if next.0 < 0 || next.1 < 0 || next.0 > rows || next.1 > cols || came.contains_key(&next) || !free(plan(next.0, next.1)) {
+                                continue;
+                            }
+                            came.insert(next, at);
+                            queue.push_back(next);
+                        }
+                    }
+                    if came.contains_key(&to) {
+                        // The step of the way that crosses the Range's wall, where the gap is.
+                        let mut path = vec![to];
+                        while path.last() != Some(&from) {
+                            path.push(came[path.last().unwrap()]);
+                        }
+                        let way: Vec<String> = path.iter().rev().step_by(4).map(|&(i, j)| format!("{:.1},{:.1}", plan(i, j).x, plan(i, j).y)).collect();
+                        leaks.push(format!("{}: a Player walks round its gate Door, by way of {}", r.name, way.join(" ")));
+                    }
+                }
+                leaks
+            })
+            .unwrap();
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
 }
