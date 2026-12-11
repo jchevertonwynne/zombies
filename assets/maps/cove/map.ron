@@ -2681,6 +2681,20 @@
             look: None,
             paint: None,
         ),
+        // The Battery's south wall gap (x 15.5..17.5) drops onto the Upper Lane, which Zombies use.
+        // This raises the Upper Lane's east wall (x 18, top y 12) to y 14.5 along the gap, so a
+        // running jump from the gap can't clear it into the unfloored slot beyond (#675). Flush
+        // against that wall's east face. Last in the list so no Window or Door's Wall index moves.
+        (
+            from: (18.4, 40.0),
+            to: (18.4, 44.0),
+            base: (8.0, 8.0),
+            height: 6.5,
+            thickness: 0.4,
+            material: None,
+            look: None,
+            paint: None,
+        ),
     ],
     blocks: [
         (
