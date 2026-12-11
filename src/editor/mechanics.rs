@@ -20,8 +20,6 @@ use crate::storage::map_file::model::{CanalSpec, DoorKind, Footprint, LeverSpec,
 
 /// The most Wings a Map has (the loader's own cap).
 pub const MOST_WINGS: usize = 8;
-/// The most Generators a Map has (the loader's own cap).
-pub const MOST_GENERATORS: usize = 8;
 /// The Tide's most Canals, so a Pool's number stays a byte.
 pub const MOST_CANALS: usize = 255;
 /// The largest number a mechanic can be set to (the loader's own cap).

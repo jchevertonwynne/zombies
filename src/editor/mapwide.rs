@@ -2,7 +2,7 @@
 //! Zone, and its ambient sounds. Plain edits of the `MapFile`, tested without a window;
 //! `settings_panel` draws them.
 
-use crate::storage::map_file::model::{Ambient, Look, MapFile, Outside, Paint, Rgb, Zone, ZoneDressing};
+use crate::storage::map_file::model::{MapFile, Outside, Paint, Rgb, Zone, ZoneDressing};
 
 /// The longest a Map's name is (the file's own cap, `storage::map_file::load`).
 pub const MAX_NAME: usize = 100;
@@ -55,10 +55,6 @@ pub fn set_outside(map: &mut MapFile, to: Option<(String, String)>) {
     map.look.outside = to.map(|(floor, wall)| Outside { floor, wall });
 }
 
-pub fn look(map: &MapFile) -> &Look {
-    &map.look
-}
-
 /// Which part of a Zone's paint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coat {
@@ -108,10 +104,6 @@ pub fn set_tint(map: &mut MapFile, zone: usize, coat: Coat, rgb: Rgb) {
 }
 
 // ---- sound ----
-
-pub fn ambient(map: &MapFile) -> &Ambient {
-    &map.ambient
-}
 
 /// The slot for the Map's bed loop, empty for none.
 pub fn set_bed(map: &mut MapFile, typed: &str) {
