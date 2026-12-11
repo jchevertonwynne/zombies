@@ -2668,6 +2668,19 @@
             look: None,
             paint: None,
         ),
+        // A parapet on the Fish Market's west wall, under the Piazza's balustrade gap, so a running
+        // jump from the gap's edge can't clear the wall into the unfloored strip beside the Lower
+        // Lane (#662). Last in the list so no Window or Door's Wall index moves.
+        (
+            from: (-20.0, 20.0),
+            to: (-20.0, 24.0),
+            base: (8.0, 8.0),
+            height: 2.5,
+            thickness: 0.4,
+            material: None,
+            look: None,
+            paint: None,
+        ),
     ],
     blocks: [
         (
