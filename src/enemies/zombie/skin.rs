@@ -443,14 +443,17 @@ fn attach(
             None => entity.index().index(),
         };
         let Some(look) = Look::of_zombie(zombie, key) else { continue };
-        commands.entity(entity).insert(Skinned);
-        commands.spawn((
+        let body = (
             Name::new("Zombie body"),
             SkinRoot { zombie: entity, look },
             WorldAssetRoot(ready.scenes[look.body].clone()),
             skin_transform(is_prone(zombie)),
-            ChildOf(entity),
-        ));
+        );
+        // The Zombie may be despawned (killed, cleaned up, or on a client by the Host's word) before
+        // this lands: then it gets no body, rather than a panic or a body left at the origin.
+        commands.entity(entity).queue_silenced(move |mut zombie: EntityWorldMut| {
+            zombie.insert(Skinned).with_child(body);
+        });
     }
 }
 
@@ -499,7 +502,9 @@ fn dress_parts(
     for (entity, name) in &meshes {
         let Some((root, zombie)) = skin_root_of(entity, &parents, &roots) else { continue };
         let Ok(root) = roots.get(root) else { continue };
-        commands.entity(entity).insert((
+        // `try_insert` here and below: a body goes with its Zombie, which may be despawned before
+        // the command lands.
+        commands.entity(entity).try_insert((
             MeshMaterial3d(ready.materials[root.look.materials()][Part::material(name)].clone()),
             SkinPart { zombie, part: Part::of(name) },
         ));
@@ -526,7 +531,7 @@ fn setup_players(
     let State::Ready(ready) = &bodies.0 else { return };
     for entity in &players {
         let Some((_, zombie)) = skin_root_of(entity, &parents, &roots) else { continue };
-        commands.entity(entity).insert((AnimationGraphHandle(ready.graph.clone()), AnimationTransitions::new(), SkinPlayer { zombie }));
+        commands.entity(entity).try_insert((AnimationGraphHandle(ready.graph.clone()), AnimationTransitions::new(), SkinPlayer { zombie }));
     }
 }
 
@@ -597,7 +602,7 @@ fn drive_clips(
             if repeat {
                 active.repeat();
             }
-            commands.entity(entity).insert(Playing(node));
+            commands.entity(entity).try_insert(Playing(node));
         }
         if let Some(active) = player.animation_mut(node) {
             match wanted {
@@ -745,7 +750,7 @@ fn build_skeletons(
                 }
             }
         }
-        commands.entity(root).insert(Skeleton { entities, joints });
+        commands.entity(root).try_insert(Skeleton { entities, joints });
     }
 }
 
@@ -1053,5 +1058,99 @@ mod tests {
         assert!((pace - 1.5).abs() < 1e-4);
         let Some(Want::Jog(pace)) = want(Activity::Moving, JOG_SPEED) else { panic!() };
         assert!((pace - 1.0).abs() < 1e-4);
+    }
+
+    /// The bodies as loaded, with placeholder handles: all the skin systems read of them.
+    fn ready_bodies() -> Bodies {
+        let node = AnimationNodeIndex::new(0);
+        Bodies(State::Ready(Ready {
+            scenes: std::array::from_fn(|_| Handle::default()),
+            materials: vec![std::array::from_fn(|_| Handle::default()); BODY_COUNT * WAY_COUNT],
+            graph: Handle::default(),
+            nodes: Nodes { idle: node, walk: node, jog: node, sprint: node, scratch: node, death: node, hit: node },
+            scratch_secs: 1.0,
+        }))
+    }
+
+    #[derive(Resource)]
+    struct Doomed(Entity);
+
+    fn despawn_doomed(mut commands: Commands, doomed: Res<Doomed>) {
+        commands.entity(doomed.0).despawn();
+    }
+
+    /// A world with the bodies loaded and one plain Zombie, its body and the body's player.
+    fn world_with_a_skinned_zombie() -> (World, Entity, Entity, Entity) {
+        let mut world = World::new();
+        world.insert_resource(ready_bodies());
+        let zombie = world.spawn((Zombie::new_for_test(100.0), Gait::default())).id();
+        let root = world.spawn((SkinRoot { zombie, look: Look::of(0) }, ChildOf(zombie))).id();
+        let player = world.spawn((AnimationPlayer::default(), AnimationTransitions::new(), SkinPlayer { zombie }, ChildOf(root))).id();
+        (world, zombie, root, player)
+    }
+
+    /// Runs `system` in a frame where `zombie` is despawned by a system whose commands land first:
+    /// the Zombie dies between `system` queueing its command and the command landing (#650).
+    fn race_a_despawn<M>(world: &mut World, zombie: Entity, system: impl IntoScheduleConfigs<bevy::ecs::system::ScheduleSystem, M>) {
+        world.insert_resource(Doomed(zombie));
+        let mut schedule = Schedule::default();
+        schedule.add_systems((despawn_doomed, system).chain_ignore_deferred());
+        schedule.run(world);
+        assert!(world.get_entity(zombie).is_err(), "the Zombie is gone");
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_its_skin_player_is_inserted_does_not_panic() {
+        let mut world = World::new();
+        world.insert_resource(ready_bodies());
+        let zombie = world.spawn_empty().id();
+        let root = world.spawn((SkinRoot { zombie, look: Look::of(0) }, ChildOf(zombie))).id();
+        let player = world.spawn((AnimationPlayer::default(), ChildOf(root))).id();
+        race_a_despawn(&mut world, zombie, setup_players);
+        assert!(world.get_entity(player).is_err(), "the player went with its Zombie");
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_it_is_given_a_body_gets_none() {
+        let mut world = World::new();
+        world.insert_resource(ready_bodies());
+        let zombie = world.spawn((Zombie::new_for_test(100.0), Rig::Bare)).id();
+        race_a_despawn(&mut world, zombie, attach);
+        assert_eq!(world.query::<&SkinRoot>().iter(&world).count(), 0, "no body is left behind");
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_its_body_is_dressed_does_not_panic() {
+        let (mut world, zombie, root, _) = world_with_a_skinned_zombie();
+        world.spawn((Name::new("Body"), Mesh3d(Handle::default()), ChildOf(root)));
+        race_a_despawn(&mut world, zombie, dress_parts);
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_its_clip_is_noted_does_not_panic() {
+        let (mut world, zombie, _, _) = world_with_a_skinned_zombie();
+        race_a_despawn(&mut world, zombie, drive_clips);
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_its_skeleton_is_built_does_not_panic() {
+        let (mut world, zombie, root, _) = world_with_a_skinned_zombie();
+        world.spawn((Name::new("pelvis"), Transform::default(), ChildOf(root)));
+        race_a_despawn(&mut world, zombie, build_skeletons);
+    }
+
+    #[test]
+    fn a_living_zombie_still_gets_its_body_and_player() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(ready_bodies());
+        let zombie = world.spawn((Zombie::new_for_test(100.0), Rig::Bare)).id();
+        world.run_system_once(attach).unwrap();
+        assert!(world.get::<Skinned>(zombie).is_some());
+        let root = world.query_filtered::<Entity, With<SkinRoot>>().single(&world).unwrap();
+        assert_eq!(world.get::<ChildOf>(root).map(ChildOf::parent), Some(zombie));
+        let player = world.spawn((AnimationPlayer::default(), ChildOf(root))).id();
+        world.run_system_once(setup_players).unwrap();
+        assert_eq!(world.get::<SkinPlayer>(player).map(|skin| skin.zombie), Some(zombie));
     }
 }
