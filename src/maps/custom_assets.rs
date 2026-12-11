@@ -188,12 +188,6 @@ pub struct ModelShape {
     pub points: Vec<Vec3>,
 }
 
-impl ModelShape {
-    pub fn size(&self) -> Vec3 {
-        self.max - self.min
-    }
-}
-
 /// What a glTF accessor of positions holds: its points. Only FLOAT VEC3s are positions.
 fn positions(gltf: &Value, buffers: &[Cow<[u8]>], accessor: usize) -> Result<Vec<Vec3>, String> {
     let bad = || "the model has positions it can't read".to_string();
