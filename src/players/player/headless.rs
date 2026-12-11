@@ -118,6 +118,11 @@ impl Sim {
     /// Puts the Player's feet at `feet`, facing `yaw` radians (0 faces -Z), standing still, by
     /// `Teleport`.
     pub fn place(&mut self, feet: Vec3, yaw: f32) {
+        self.place_for(feet, yaw, 20);
+    }
+
+    /// `place`, then `frames` frames for the Player to land.
+    pub fn place_for(&mut self, feet: Vec3, yaw: f32, frames: usize) {
         self.hold(&[]);
         self.mouse(Vec2::ZERO);
         let world = self.app.world_mut();
@@ -127,7 +132,7 @@ impl Sim {
             feet,
             facing: Some(Quat::from_rotation_y(yaw)),
         });
-        self.run(20);
+        self.run(frames);
     }
 
     pub fn hold(&mut self, keys: &[KeyCode]) {
@@ -1702,7 +1707,7 @@ fn the_player_cannot_leave_through_a_window_or_stand_on_its_sill() {
 }
 
 #[cfg(test)]
-mod void_sweep;
+mod edge_probe;
 
 /// The Cove's Strand: dry sand along z -7 and up, and the surf from there to the sea wall.
 mod wading {
