@@ -306,6 +306,15 @@ fn turn_prop(prop: &mut Prop) {
     }
 }
 
+/// Turns one of the Player's own models a quarter: the model itself turns, and the box round it
+/// (which stays square to the world) swaps its sides.
+fn turn_custom_prop(prop: &mut Prop) {
+    prop.at.yaw = wrap(prop.at.yaw + FRAC_PI_2);
+    if let Some([x, y, z]) = prop.size {
+        prop.size = Some([z, y, x]);
+    }
+}
+
 /// Which way a Prop's front looks.
 pub fn prop_facing(prop: &Prop) -> Vec2 {
     let size = prop.size.unwrap_or([1.0; 3]);
@@ -355,8 +364,14 @@ pub fn rotate(map: &mut MapFile, item: Item, angle: f32) {
     let yawed = |yaw: &mut f32| *yaw = wrap(*yaw + angle);
     match item {
         Item::Prop(i) => {
+            let custom = map.props.get(i).is_some_and(|prop| crate::maps::custom_assets::is_custom_model(&map.assets, &prop.model));
             if let Some(prop) = map.props.get_mut(i) {
-                (0..quarter).for_each(|_| turn_prop(prop));
+                // One of the Player's own models turns as it is: its yaw, and the box round it with it.
+                if custom {
+                    (0..quarter).for_each(|_| turn_custom_prop(prop));
+                } else {
+                    (0..quarter).for_each(|_| turn_prop(prop));
+                }
             }
         }
         Item::Wall(i) => {

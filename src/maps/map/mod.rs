@@ -353,6 +353,8 @@ pub struct Layout {
     /// clambered onto with a running jump; nothing a Player gets on top of lifts them out of a
     /// Zombie's reach. Tall ones are walls to weave round.
     pub props: &'static [Prop],
+    /// The Map's own models and sounds, which a Player imported (see `maps::custom_assets`).
+    pub custom: crate::maps::custom_assets::CustomAssets,
     /// The lamps: the Zone whose tint each takes, and where it hangs.
     pub lamps: &'static [(ZoneId, Vec3)],
     /// Joins between Zones that never close: archways, ramps and drops. A drop is one-way to walk
@@ -1154,6 +1156,11 @@ pub fn spawn_map(
         } else {
             b.prop(prop, nth);
         }
+    }
+    // The Player's own models: solid as they chose, drawn once the model has loaded.
+    for prop in layout.custom.props {
+        let scene = asset_server.as_deref().filter(|_| can_load_images).map(|server| server.load(GltfAssetLabel::Scene(0).from_asset(prop.model)));
+        b.custom_prop(prop, scene);
     }
 
     // Ceilings over the indoor Zones.

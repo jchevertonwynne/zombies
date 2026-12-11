@@ -13,7 +13,10 @@ use crate::audio::ambience::{BedRule, Soundscape};
 use crate::audio::cues::Cue;
 use crate::maps::zone::ZoneId;
 
-use super::{Resolve, leak};
+use crate::maps::custom_assets::{self, Slot};
+use crate::storage::map_file::model::AssetKind;
+
+use super::{Resolve, leak, leak_str};
 
 impl Resolve<'_> {
     fn scape_zones(&mut self, line: &str, words: &[&str]) -> Option<Vec<ZoneId>> {
@@ -32,6 +35,35 @@ impl Resolve<'_> {
                 None
             }
         }
+    }
+
+    /// A sound slot of the Map's `ambient`: a name in the sound catalogue or a custom sound's hash.
+    fn slot(&mut self, name: &str) -> Option<Slot> {
+        if let Some(asset) = custom_assets::asset_of(self.map, AssetKind::Sound, name) {
+            return Some(Slot::Asset(leak_str(&custom_assets::path_of(asset))));
+        }
+        let cue = Cue::ALL.iter().copied().find(|cue| cue.spec().name == name);
+        if cue.is_none() {
+            self.refuse(format!("there is no sound called {name:?}, in the catalogue or among the Map's assets"));
+        }
+        cue.map(Slot::Cue)
+    }
+
+    /// The Map's `ambient.bed` and `stings`: the bed loops under the whole Map and each sting
+    /// sounds now and then. A bed from the catalogue is one of the flat beds of the soundscape,
+    /// everywhere.
+    pub(super) fn slots(&mut self, scape: &mut Soundscape) -> (Option<&'static str>, Vec<Slot>) {
+        let map = self.map;
+        let mut beds: Vec<(Cue, BedRule)> = scape.beds.to_vec();
+        let mut asset = None;
+        match map.ambient.bed.as_deref().and_then(|name| self.slot(name)) {
+            Some(Slot::Cue(cue)) => beds.push((cue, BedRule::Everywhere)),
+            Some(Slot::Asset(path)) => asset = Some(path),
+            None => {}
+        }
+        scape.beds = leak(beds);
+        let stings = map.ambient.stings.iter().filter_map(|name| self.slot(name)).collect();
+        (asset, stings)
     }
 
     pub(super) fn soundscape(&mut self) -> Soundscape {

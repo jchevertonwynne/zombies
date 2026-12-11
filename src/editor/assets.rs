@@ -1,0 +1,353 @@
+//! The editor's Assets section: a Player brings their own models, textures and sounds into the
+//! Map from files on their machine (never code: see `maps::custom_assets`), and puts them to use.
+//!
+//! - A model is placed as a Prop, and given a box, a convex hull or no collider.
+//! - Textures make a Material Set (a colour map, and perhaps a normal map and an ORM map) that a
+//!   Zone's floor wears, a name of hashes like any catalogue material's name.
+//! - A sound fills an ambient slot: the bed that loops, or a sting that sounds now and then.
+//!
+//! An import is refused with its reason when the file is over a cap or isn't what its extension
+//! says, and the Map is saved first if it isn't a Player's own yet, so there is a folder to keep
+//! the asset in.
+
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use bevy::prelude::*;
+use bevy_egui::egui;
+
+use crate::maps::custom_assets::{self, Choice};
+use crate::storage::map_file::load::MAX_ASSET_BYTES;
+use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile, Placement, Prop};
+
+use super::Editor;
+use super::item::Item;
+
+/// How far ahead of the camera, along the ground, a model is put when the camera looks at no ground.
+const AHEAD: f32 = 5.0;
+
+/// What a typed path holds, as `(extension, bytes)`: a plain file within the cap, read no further.
+pub fn read_file(typed: &str) -> Result<(String, Vec<u8>), String> {
+    let path = Path::new(typed.trim().trim_matches('"'));
+    let ext = path.extension().and_then(|ext| ext.to_str()).ok_or("that file has no extension: it should end .gltf, .glb, .png, .ktx2 or .ogg")?.to_string();
+    let meta = std::fs::metadata(path).map_err(|error| format!("couldn't open {}: {error}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} isn't a file", path.display()));
+    }
+    if meta.len() > MAX_ASSET_BYTES {
+        return Err(format!("{} is {} bytes, over the cap of {MAX_ASSET_BYTES} for a Map's assets", path.display(), meta.len()));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    File::open(path).and_then(|file| file.take(MAX_ASSET_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| format!("couldn't read {}: {error}", path.display()))?;
+    Ok((ext, bytes))
+}
+
+/// Imports the file at `typed` into the open Map, and says what it came to. The Map is saved
+/// first if it has no folder of its own (a Map not the Player's is Forked).
+pub fn import(editor: &mut Editor, name: &str, save_dir: Option<&Path>, typed: &str) -> Result<AssetRef, String> {
+    let (ext, bytes) = read_file(typed)?;
+    // Refused before anything is saved, if it is going to be.
+    let (kind, ext) = custom_assets::kind_of(&ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2) or sound (ogg)"))?;
+    crate::maps::validate::assets::vet(kind, &bytes)?;
+    let dir = editor.doc.assets_home(name, save_dir).map_err(|error| error.to_string())?;
+    let asset = custom_assets::import(&dir, editor.doc.map(), &ext, &bytes)?;
+    editor.doc.edit(|map| {
+        if !map.assets.contains(&asset) {
+            map.assets.push(asset.clone());
+        }
+    });
+    Ok(asset)
+}
+
+/// Puts the model `asset` into `map` where the camera looks at the ground, as a Prop solid as a
+/// box, and says which. `Err` for a model that can't be read.
+pub fn place_model(map: &mut MapFile, dir: &Path, asset: &AssetRef, at: Vec3) -> Result<Item, String> {
+    let shape = custom_assets::read(dir, asset).and_then(|bytes| custom_assets::model_shape(&bytes))?;
+    let (_, size) = custom_assets::bounds(&shape, 1.0, 0.0);
+    map.props.push(Prop { model: asset.hash.clone(), at: Placement { at: at.to_array(), yaw: 0.0 }, scale: 1.0, collider: Some("box".into()), size: Some(size.to_array()) });
+    Ok(Item::Prop(map.props.len() - 1))
+}
+
+/// Gives the custom model Prop `i` the collider `choice` says. The box round it (which path nodes
+/// steer clear of) is kept for a box or a hull and dropped for none.
+pub fn set_collider(map: &mut MapFile, dir: &Path, i: usize, choice: Choice) -> Result<(), String> {
+    let prop = map.props.get(i).ok_or("there is no such Prop")?;
+    let asset = custom_assets::model_asset(map, &prop.model).ok_or("that Prop isn't a custom model")?.clone();
+    let shape = custom_assets::read(dir, &asset).and_then(|bytes| custom_assets::model_shape(&bytes))?;
+    let prop = &mut map.props[i];
+    prop.collider = choice.name().map(str::to_string);
+    // Its box as the game sees it, before its scale: it has the Prop's turn in it.
+    prop.size = (choice != Choice::None).then(|| custom_assets::bounds(&shape, 1.0, prop.at.yaw).1.to_array());
+    Ok(())
+}
+
+/// The spot on the ground the camera looks at, `level` up, or a few metres ahead of it.
+pub fn spot(eye: Vec3, rotation: Quat, level: f32) -> Vec3 {
+    let forward = rotation * Vec3::NEG_Z;
+    if forward.y < -0.05 {
+        let t = (level - eye.y) / forward.y;
+        if t > 0.0 && t < 200.0 {
+            let hit = eye + forward * t;
+            return Vec3::new(hit.x, level, hit.z);
+        }
+    }
+    let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or(Vec3::NEG_Z);
+    let ahead = eye + flat * AHEAD;
+    Vec3::new(ahead.x, level, ahead.z)
+}
+
+/// What the section keeps between frames.
+#[derive(Clone, Default)]
+struct Typing {
+    path: String,
+    /// The colour, normal and ORM textures chosen for a Material Set, as hashes.
+    set: [Option<String>; 3],
+}
+
+fn short(hash: &str) -> &str {
+    hash.get(..8).unwrap_or(hash)
+}
+
+fn kind_label(kind: AssetKind) -> &'static str {
+    match kind {
+        AssetKind::Model => "model",
+        AssetKind::Texture => "texture",
+        AssetKind::Sound => "sound",
+    }
+}
+
+/// A hash is a texture's, or a model's: the name its slot gives it in the Map.
+fn name(asset: &AssetRef) -> String {
+    format!("{} {}.{}", kind_label(asset.kind), short(&asset.hash), asset.ext)
+}
+
+/// The Assets section of the right-hand panel.
+pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: Option<&Path>) {
+    let id = ui.id().with("editor-assets");
+    let mut typing: Typing = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
+    ui.strong("Assets");
+    ui.weak("Your own models (.gltf, .glb), textures (.png, .ktx2) and sounds (.ogg), within 64 MB, 20,000 triangles a model and 2048 pixels a texture. Never code.");
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut typing.path).hint_text("path to a file").desired_width(170.0));
+        if ui.add_enabled(!typing.path.trim().is_empty(), egui::Button::new("Import")).clicked() {
+            match import(editor, player, save_dir, &typing.path) {
+                Ok(asset) => {
+                    editor.say(format!("Imported the {}.", name(&asset)));
+                    typing.path.clear();
+                }
+                Err(why) => editor.say(format!("Couldn't import that: {why}")),
+            }
+        }
+    });
+    let assets = editor.doc.map().assets.clone();
+    let dir = editor.doc.dir().to_path_buf();
+    let mut remove = None;
+    for (n, asset) in assets.iter().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(name(asset));
+            match asset.kind {
+                AssetKind::Model => {
+                    if ui.small_button("Place").clicked() {
+                        let fly = editor.camera;
+                        let at = spot(fly.at, fly.rotation(), editor.level);
+                        let mut map = editor.doc.map().clone();
+                        match place_model(&mut map, &dir, asset, at) {
+                            Ok(item) => {
+                                editor.doc.edit(|doc| *doc = map);
+                                editor.selected = Some(item);
+                                editor.say("Placed the model.");
+                            }
+                            Err(why) => editor.say(format!("Couldn't place that: {why}")),
+                        }
+                    }
+                }
+                AssetKind::Texture => {
+                    for (slot, label) in ["colour", "normal", "ORM"].into_iter().enumerate() {
+                        if ui.selectable_label(typing.set[slot].as_deref() == Some(&asset.hash), label).clicked() {
+                            typing.set[slot] = if typing.set[slot].as_deref() == Some(&asset.hash) { None } else { Some(asset.hash.clone()) };
+                        }
+                    }
+                }
+                AssetKind::Sound => {
+                    if ui.small_button("Bed").clicked() {
+                        let hash = asset.hash.clone();
+                        editor.doc.edit(|map| map.ambient.bed = Some(hash));
+                    }
+                    if ui.small_button("Sting").clicked() {
+                        let hash = asset.hash.clone();
+                        editor.doc.edit(|map| {
+                            if !map.ambient.stings.contains(&hash) {
+                                map.ambient.stings.push(hash);
+                            }
+                        });
+                    }
+                }
+            }
+            if ui.small_button("Remove").clicked() {
+                remove = Some(n);
+            }
+        });
+    }
+    if let Some(n) = remove {
+        let gone = assets[n].clone();
+        editor.doc.edit(|map| map.assets.retain(|asset| *asset != gone));
+        editor.say(format!("Removed the {}: whatever used it is flagged below.", name(&gone)));
+    }
+    material_set(ui, editor, &typing);
+    ambient(ui, editor);
+    custom_prop(ui, editor, &dir);
+    ui.data_mut(|data| data.insert_temp(id, typing));
+}
+
+/// The Material Set being built: its textures, and the Zone whose floor it goes on.
+fn material_set(ui: &mut egui::Ui, editor: &mut Editor, typing: &Typing) {
+    let Some(color) = typing.set[0].clone() else {
+        if typing.set.iter().any(Option::is_some) {
+            ui.weak("A Material Set needs a colour texture.");
+        }
+        return;
+    };
+    let name = std::iter::once(color).chain(typing.set[1..].iter().flatten().cloned()).collect::<Vec<_>>().join("+");
+    // A normal or ORM map without the one before it can't be told from the other.
+    if typing.set[1].is_none() && typing.set[2].is_some() {
+        ui.weak("An ORM map goes after a normal map: pick one for the normal too.");
+        return;
+    }
+    let Some(Item::Zone(zone)) = editor.selected else {
+        ui.weak("Select a Zone to put this Material Set on its floor.");
+        return;
+    };
+    if ui.button("Use as the selected Zone's floor").clicked() {
+        editor.doc.edit(|map| {
+            if let Some(zone) = map.zones.get_mut(zone) {
+                zone.material = Some(name);
+            }
+        });
+    }
+}
+
+/// The Map's ambient slots, and what fills them.
+fn ambient(ui: &mut egui::Ui, editor: &mut Editor) {
+    let map = editor.doc.map();
+    let (bed, stings) = (map.ambient.bed.clone(), map.ambient.stings.clone());
+    if bed.is_none() && stings.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("Bed: {}. Stings: {}.", bed.as_deref().map_or("none", short), stings.len()));
+        if ui.small_button("Clear sounds").clicked() {
+            editor.doc.edit(|map| {
+                map.ambient.bed = None;
+                map.ambient.stings.clear();
+            });
+        }
+    });
+}
+
+/// The collider of the selected custom model.
+fn custom_prop(ui: &mut egui::Ui, editor: &mut Editor, dir: &Path) {
+    let Some(Item::Prop(i)) = editor.selected else { return };
+    let map = editor.doc.map();
+    let Some(prop) = map.props.get(i) else { return };
+    if custom_assets::model_asset(map, &prop.model).is_none() {
+        return;
+    }
+    let now = Choice::of(prop.collider.as_deref()).unwrap_or(Choice::None);
+    ui.horizontal(|ui| {
+        ui.label("Collider");
+        for (choice, label) in [(Choice::Box, "Box"), (Choice::Hull, "Convex hull"), (Choice::None, "None")] {
+            if ui.selectable_label(now == choice, label).clicked() && now != choice {
+                let mut map = editor.doc.map().clone();
+                match set_collider(&mut map, dir, i, choice) {
+                    Ok(()) => editor.doc.edit(|doc| *doc = map),
+                    Err(why) => editor.say(format!("Couldn't change that: {why}")),
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::doc::tests::greybox;
+    use crate::maps::custom_assets::fixtures::{ogg, png, pyramid};
+    use crate::storage::save::tests::TempDir;
+
+    fn editor_of() -> Editor {
+        let mut doc = greybox();
+        doc.edit(|map| map.name = "Mine".into());
+        Editor::new(doc)
+    }
+
+    fn file(dir: &Path, name: &str, bytes: &[u8]) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_model_texture_and_sound_are_imported_and_kept_by_hash() {
+        let temp = TempDir::new("editor-import");
+        let saves = temp.0.join("saves");
+        let mut editor = editor_of();
+        let hashes: Vec<String> = [("a.glb", pyramid(2.0, 3.0)), ("b.png", png(64, 64)), ("c.ogg", ogg())]
+            .into_iter()
+            .map(|(name, bytes)| {
+                let typed = file(&temp.0, name, &bytes);
+                import(&mut editor, "Ana", Some(&saves), &typed).unwrap().hash
+            })
+            .collect();
+        // The Map was saved to give it a folder, and the files are in it under their hashes.
+        let dir = editor.doc.dir().to_path_buf();
+        assert!(dir.starts_with(&saves));
+        assert_eq!(editor.doc.map().assets.len(), 3);
+        for (asset, hash) in editor.doc.map().assets.iter().zip(hashes) {
+            assert_eq!(asset.hash, hash);
+            assert!(dir.join("assets").join(asset.file_name()).is_file());
+        }
+        // Too big a texture says so and changes nothing.
+        let typed = file(&temp.0, "huge.png", &png(4096, 4096));
+        let why = import(&mut editor, "Ana", Some(&saves), &typed).unwrap_err();
+        assert!(why.contains("4096"), "{why}");
+        assert_eq!(editor.doc.map().assets.len(), 3);
+    }
+
+    #[test]
+    fn a_custom_model_is_placed_and_given_the_collider_chosen() {
+        let temp = TempDir::new("editor-collider");
+        let saves = temp.0.join("saves");
+        let mut editor = editor_of();
+        let typed = file(&temp.0, "pyramid.glb", &pyramid(2.0, 3.0));
+        let asset = import(&mut editor, "Ana", Some(&saves), &typed).unwrap();
+        let dir = editor.doc.dir().to_path_buf();
+        let mut map = editor.doc.map().clone();
+        let Ok(Item::Prop(i)) = place_model(&mut map, &dir, &asset, Vec3::new(1.0, 0.0, 2.0)) else { panic!("placed") };
+        assert_eq!((map.props[i].collider.as_deref(), map.props[i].size), (Some("box"), Some([2.0, 3.0, 2.0])));
+        set_collider(&mut map, &dir, i, Choice::Hull).unwrap();
+        assert_eq!(map.props[i].collider.as_deref(), Some("hull"));
+        assert!(map.props[i].size.is_some());
+        set_collider(&mut map, &dir, i, Choice::None).unwrap();
+        assert_eq!((map.props[i].collider.clone(), map.props[i].size), (None, None));
+        // A Prop that isn't a custom model has no such choice.
+        assert!(set_collider(&mut map, &dir, 0, Choice::Hull).is_err());
+    }
+
+    #[test]
+    fn a_file_that_is_missing_or_too_big_is_refused_before_it_is_read() {
+        assert!(read_file("/nonexistent/file.png").is_err());
+        assert!(read_file("/tmp").is_err());
+        assert!(read_file("noextension").is_err());
+    }
+
+    #[test]
+    fn the_spot_is_where_the_camera_looks_on_the_ground() {
+        let down = Quat::from_euler(EulerRot::YXZ, 0.0, -std::f32::consts::FRAC_PI_4, 0.0);
+        let at = spot(Vec3::new(0.0, 4.0, 0.0), down, 0.0);
+        assert!((at - Vec3::new(0.0, 0.0, -4.0)).length() < 1e-4, "{at}");
+        // Level, it is a few metres ahead.
+        let at = spot(Vec3::new(0.0, 4.0, 0.0), Quat::IDENTITY, 0.0);
+        assert!((at - Vec3::new(0.0, 0.0, -AHEAD)).length() < 1e-4, "{at}");
+    }
+}

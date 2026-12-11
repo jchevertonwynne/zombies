@@ -1325,6 +1325,40 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_asset_is_sent_to_a_client() {
+        let (hosts, theirs) = (TempDir::new("assets-host"), TempDir::new("assets-joiner"));
+        let (file, assets) = crate::maps::custom_assets::fixtures::with_custom_assets(&hosts.0, "Hostess", "Dressed");
+        let hosts_copy = |asset: &crate::storage::map_file::model::AssetRef| std::fs::read(load::player_map_dir(&hosts.0, file.id).join("assets").join(asset.file_name())).unwrap();
+        let map = pick(&hosts.0, &file);
+        let hash = map_hash(map).unwrap();
+        let (hub, mut host, started) = serving(map, &hosts.0);
+        let mut ada = keeping(&hub, "Ada", &theirs.0);
+        run_for(&hub, &mut host, &mut [&mut ada], 80);
+
+        // The Map File and each of its three assets (a model, a texture and a sound) were sent.
+        let mut files = started.lock().unwrap().clone();
+        files.sort_by_key(|file| format!("{file:?}"));
+        let mut wanted: Vec<Wanted> = std::iter::once(Wanted::Ron).chain(assets.iter().map(|asset| Wanted::Asset(*MapHash::of_bytes(&hosts_copy(asset)).as_bytes()))).collect();
+        wanted.sort_by_key(|file| format!("{file:?}"));
+        assert_eq!(files, wanted);
+        // They hold every file the Host has, byte for byte, in the cache under the Map's hash.
+        for asset in &assets {
+            let theirs = std::fs::read(cached(&theirs.0, hash).join("assets").join(asset.file_name())).expect("it was cached");
+            assert_eq!(theirs, hosts_copy(asset), "{}", asset.file_name());
+        }
+        // And can play it: the Map is the Host's, with its model solid and its sounds in their slots.
+        assert!(matches!(ada.state, Joined::In { .. }), "{:?}", ada.state);
+        let here = ada.map().expect("they have the Map");
+        assert_eq!(map_hash(here), Some(hash));
+        let custom = here.layout().custom;
+        assert_eq!(custom.props.len(), 3);
+        assert!(custom.bed.is_some() && custom.stings.len() == 1);
+        ada.ready(true);
+        run_for(&hub, &mut host, &mut [&mut ada], 10);
+        assert!(host.room.can_start());
+    }
+
+    #[test]
     fn a_cached_map_is_not_sent_again() {
         let (hosts, theirs) = (TempDir::new("cached-host"), TempDir::new("cached-joiner"));
         let (kept, map) = with_assets(&hosts.0, "Again", &[]);

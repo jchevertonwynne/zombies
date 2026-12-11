@@ -4,13 +4,17 @@
 //! `Piece`s over the reliable stream, a few each time the Room is polled so a big Map doesn't
 //! flood the link and the Room can show progress. The Player's `Fetch` asks for `map.ron` first;
 //! once that hashes to what the Room said, it knows which assets the Map names, keeps the ones it
-//! already has from another Map and asks for only the rest. Today a Map names no assets (#570),
-//! but the transfer already carries them, so they slot in without a wire change.
+//! already has from another Map and asks for only the rest. A Map's own models, textures and
+//! sounds (#570) travel this way, so a Player who lacks them is sent them with the Map and plays it
+//! as the Host does; nothing in the wire format is particular to them.
 //!
 //! Everything received is untrusted. Each file's size is capped before any of it is kept, its
 //! pieces must arrive in order, it is hashed before it is used, nothing in it is ever a path (an
 //! asset's file name is made from its hash and an allowed extension), and the whole Map is checked
-//! again as a Map File before it enters the cache, which is named by hash.
+//! again as a Map File before it enters the cache, which is named by hash. What each asset holds is
+//! held to its caps (a texture's size, a model's triangles) when the Map is checked to be played,
+//! which the Room does as soon as the transfer is done (`library::here`), so a Host can't send a
+//! Player a file that is more than a Map may hold.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -553,6 +557,32 @@ mod tests {
         let (started, done, ..) = transfer(&TempDir::new("missing-host-2").0, &both.0);
         assert_eq!(started, [Wanted::Ron]);
         assert!(done);
+    }
+
+    #[test]
+    fn a_received_asset_over_a_cap_is_refused_when_the_map_is_checked() {
+        use crate::maps::custom_assets::fixtures::png;
+        use crate::maps::map::custom;
+        let save = TempDir::new("transfer-oversized");
+        let scratch = save.0.join("scratch");
+        let mut file = fork_of_the_greybox("Hostess", "Oversized");
+        let big = png(4096, 4096);
+        file.assets.push(load::store_asset(&scratch, AssetKind::Texture, "png", &big).unwrap());
+        file.zones[0].material = Some(file.assets[0].hash.clone());
+        let hash = *load::store(&scratch, &file).unwrap().as_bytes();
+        let ron = fs::read(scratch.join(MAP_RON)).unwrap();
+        let room = RoomMap { key: MapKey::of(&file), name: file.name.clone(), hash: Some(hash) };
+        let mut fetch = Fetch::start(room, &save.0).unwrap();
+        let fed = feed_all(&mut fetch, hash, Wanted::Ron, &ron).unwrap();
+        assert_eq!(fed.ask.as_ref().map(Vec::len), Some(1));
+        // It arrives whole and as named: the transfer's own checks are all passed.
+        assert!(feed_all(&mut fetch, hash, Wanted::Asset(*MapHash::of_bytes(&big).as_bytes()), &big).unwrap().done);
+        drop(fetch);
+        // And the Map is not one that can be played: the reason is the texture's size.
+        let received = load::load_cached(&save.0, MapHash::from_bytes(hash)).unwrap();
+        let Err(reasons) = custom::check(received) else { panic!("an oversized texture was played") };
+        let why = reasons.join("; ");
+        assert!(why.contains("4096") && why.contains("2048"), "{why}");
     }
 
     #[test]

@@ -193,6 +193,17 @@ impl Document {
         Ok(())
     }
 
+    /// The folder the Map's assets are imported into: its own under `save_dir`. A Map that came
+    /// from elsewhere (a Shipped or a received one) gets one by being saved first, which Forks it
+    /// if it isn't `name`'s, so an import never writes anywhere but the Player's own Maps.
+    pub fn assets_home(&mut self, name: &str, save_dir: Option<&Path>) -> Result<PathBuf, SaveError> {
+        self.commit();
+        if self.source != MapSource::Player {
+            self.write(name, save_dir)?;
+        }
+        Ok(self.dir.clone())
+    }
+
     /// Whether the Map is `name`'s own, so editing it is not Forking it.
     pub fn is_mine(&self, name: &str) -> bool {
         self.map.creator == name

@@ -22,10 +22,11 @@ use super::{Cap, Check, Place, Report};
 /// Enough of a texture to say how big it is.
 const HEADER: u64 = 24;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const OGG: &[u8] = b"OggS";
 const KTX2: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";
 
 /// A texture's width and height, from the start of a PNG or KTX2.
-fn texture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn texture_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let word = |at: usize| bytes.get(at..at + 4).map(|word| [word[0], word[1], word[2], word[3]]);
     if bytes.starts_with(PNG) && bytes.get(12..16) == Some(b"IHDR") {
         Some((u32::from_be_bytes(word(16)?), u32::from_be_bytes(word(20)?)))
@@ -37,7 +38,7 @@ fn texture_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// The bytes a base64 `data:` URI carries, or `None` for any other URI.
-fn data_uri(uri: &str) -> Option<Vec<u8>> {
+pub(crate) fn data_uri(uri: &str) -> Option<Vec<u8>> {
     let (_, data) = uri.strip_prefix("data:")?.split_once(";base64,")?;
     let mut out = Vec::with_capacity(data.len() / 4 * 3);
     let (mut bits, mut held) = (0u32, 0);
@@ -68,7 +69,7 @@ struct Model {
 }
 
 /// The JSON and binary chunks of a GLB, or the whole of a glTF as its JSON.
-fn chunks(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(crate) fn chunks(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     if !bytes.starts_with(b"glTF") {
         return Some((bytes, &[]));
     }
@@ -81,11 +82,11 @@ fn chunks(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((json, chunk(20 + json.len(), b"BIN\0").unwrap_or(&[])))
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value[key].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn index(value: &Value) -> Option<usize> {
+pub(crate) fn index(value: &Value) -> Option<usize> {
     value.as_u64().and_then(|n| usize::try_from(n).ok())
 }
 
@@ -186,7 +187,7 @@ pub fn check(map: &MapFile, dir: &Path, report: &mut Report) -> HashMap<String, 
         let limit = match asset.kind {
             AssetKind::Texture => HEADER + 4,
             AssetKind::Model => size,
-            AssetKind::Sound => continue,
+            AssetKind::Sound => OGG.len() as u64,
         };
         let mut bytes = Vec::new();
         if file.take(limit).read_to_end(&mut bytes).is_err() {
@@ -194,6 +195,12 @@ pub fn check(map: &MapFile, dir: &Path, report: &mut Report) -> HashMap<String, 
             continue;
         }
         let textures = match asset.kind {
+            AssetKind::Sound => {
+                if !bytes.starts_with(OGG) {
+                    report.add(Check::BadAsset("the sound isn't an OGG".to_string()), place, None);
+                }
+                continue;
+            }
             AssetKind::Model => match model(&bytes) {
                 Ok(model) => {
                     if model.triangles > MODEL_TRIANGLE_CAP {
@@ -223,4 +230,32 @@ pub fn check(map: &MapFile, dir: &Path, report: &mut Report) -> HashMap<String, 
         report.add(Check::AssetOverCap { what: Cap::TotalBytes, size: total, cap: MAX_ASSET_BYTES }, Place::Map, None);
     }
     models
+}
+
+/// Holds `bytes`, the whole of a file about to join a Map, to the same caps as `check` holds the
+/// ones already in it (its triangles, if it is a model). The reason it can't join otherwise.
+pub fn vet(kind: AssetKind, bytes: &[u8]) -> Result<Option<u64>, String> {
+    let over = |what, size: u64, cap: u64| Check::AssetOverCap { what, size, cap }.to_string();
+    let side_cap = u64::from(TEXTURE_SIDE_CAP);
+    match kind {
+        AssetKind::Sound => bytes.starts_with(OGG).then_some(None).ok_or_else(|| "the sound isn't an OGG".to_string()),
+        AssetKind::Texture => {
+            let (width, height) = texture_size(bytes).ok_or("the texture isn't a PNG or KTX2")?;
+            match u64::from(width.max(height)) {
+                0 => Err("the texture has no size".to_string()),
+                side if side > side_cap => Err(over(Cap::TextureSide, side, side_cap)),
+                _ => Ok(None),
+            }
+        }
+        AssetKind::Model => {
+            let model = model(bytes)?;
+            if model.triangles > MODEL_TRIANGLE_CAP {
+                return Err(over(Cap::ModelTriangles, model.triangles, MODEL_TRIANGLE_CAP));
+            }
+            match model.textures.into_iter().max() {
+                Some(side) if u64::from(side) > side_cap => Err(over(Cap::TextureSide, u64::from(side), side_cap)),
+                _ => Ok(Some(model.triangles)),
+            }
+        }
+    }
 }

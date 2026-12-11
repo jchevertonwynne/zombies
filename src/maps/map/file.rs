@@ -9,11 +9,15 @@
 //!
 //! What the game can't play yet is refused with its reason, never skipped: floors that aren't
 //! boxes, Walls that slant, climb or are off the usual thickness, the Tide
-//! and the Quarantine, a window's own Riser and custom assets. The later ports and the
-//! editor add them.
+//! and the Quarantine and a window's own Riser. The later ports and the editor add them.
+//!
+//! A Map's custom assets (`maps::custom_assets`) are played from here: a custom model is a Prop
+//! of the Layout's `custom` with the collider its Map File chose, a texture is a Material Set a
+//! Zone wears, and a sound fills an ambient slot.
 
 pub(crate) mod contested;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy::asset::io::file::FileAssetReader;
@@ -22,6 +26,7 @@ use bevy::prelude::*;
 use crate::economy::perk::Perk;
 use crate::enemies::nav::Gate;
 use crate::maps::geometry::paths::PathGraph;
+use crate::maps::custom_assets::{self, Choice, CustomAssets, CustomProp, ModelShape};
 use crate::maps::geometry::Geometry;
 use crate::maps::teleporter::TeleporterPlacement;
 use crate::maps::trap::TrapSpot;
@@ -29,7 +34,7 @@ use crate::maps::zone::{ZoneDef, ZoneId};
 use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::{self, LoadedMap, MapSource};
 use crate::storage::map_file::model::{
-    DoorKind, Footprint, Machine, MapFile, Paint, SpawnKind as FileSpawn, Xyz, Zone,
+    AssetRef, DoorKind, Footprint, Machine, MapFile, Paint, Prop as FileProp, SpawnKind as FileSpawn, Xyz, Zone,
 };
 use crate::tuning::*;
 use crate::weapons::arsenal::WeaponId;
@@ -228,7 +233,12 @@ impl Resolve<'_> {
     fn material(&mut self, name: &str) -> Option<Material> {
         let found = Material::named(name);
         if found.is_none() {
-            self.refuse(format!("there is no material called {name:?}"));
+            // Or a Material Set of the Map's own textures, which a name of hashes makes.
+            match crate::maps::custom_assets::material_set(self.map, name) {
+                Some(Ok(set)) => return Some(Material::Custom(set)),
+                Some(Err(why)) => self.refuse(why),
+                None => self.refuse(format!("there is no material called {name:?}")),
+            }
         }
         found
     }
@@ -361,6 +371,31 @@ impl Resolve<'_> {
                 None => self.refuse(format!("a ramp of Zone {:?} doesn't climb a box along x or z", zone.name)),
             }
         }
+    }
+
+    /// A Prop that is one of the Map's own models, solid as its Map File chose. The model is read
+    /// once, however many times it is placed.
+    fn custom_prop(&mut self, dir: &Path, shapes: &mut HashMap<String, Option<ModelShape>>, prop: &FileProp, asset: &AssetRef, zone: ZoneId) -> Option<CustomProp> {
+        let Some(choice) = Choice::of(prop.collider.as_deref()) else {
+            self.refuse(format!("the model at {:?} has a collider that is {:?}, not a box, a hull or none", prop.at.at, prop.collider));
+            return None;
+        };
+        let shape = shapes.entry(asset.hash.clone()).or_insert_with(|| match custom_assets::read(dir, asset).and_then(|bytes| custom_assets::model_shape(&bytes)) {
+            Ok(shape) => Some(shape),
+            Err(why) => {
+                self.wrong.push(format!("the model {}: {why}", asset.file_name()));
+                None
+            }
+        });
+        let shape = shape.as_ref()?;
+        let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
+        let yaw = prop.at.yaw;
+        if !yaw.is_finite() || !scale.is_finite() || scale > 100.0 {
+            self.refuse(format!("the model at {:?} has a turn or a scale that isn't a number in range", prop.at.at));
+            return None;
+        }
+        let model = leak_str(&custom_assets::path_of(asset));
+        Some(CustomProp { zone, at: Vec3::from(prop.at.at), yaw, scale, model, solid: custom_assets::solid(shape, choice, scale, yaw) })
     }
 
     fn prop_kind(&mut self, name: &str) -> Option<PropKind> {
@@ -519,10 +554,6 @@ impl Resolve<'_> {
     fn unsupported(&mut self) {
         let map = self.map;
         let machines = &map.machines;
-        // The thumbnail is a picture for the Map's card, not something the game plays.
-        if map.assets.iter().any(|asset| Some(&asset.hash) != map.thumbnail.as_ref()) || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
-            self.refuse("it has custom assets or sound slots, which the game can't play from a file yet");
-        }
         let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters, &machines.jump_pads];
         if priced.into_iter().flatten().chain(machines.power_switch.as_ref()).any(|machine| machine.cost != 0) {
             self.refuse("it prices a machine other than a Door, which the game can't do yet");
@@ -592,7 +623,9 @@ fn name_graph(graph: &PathGraph) -> Named {
 /// `loaded` as a `Layout`, with `geometry` and `graph` its own (see `validate::inspect`). It is
 /// leaked: a Map once loaded lasts as long as the game.
 pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Result<&'static Layout, Unplayable> {
-    let LoadedMap { map, hash, source, .. } = loaded;
+    let LoadedMap { map, hash, source, dir } = loaded;
+    // Its assets can be read, by their hashes, through `map://`.
+    custom_assets::register(&dir, &map.assets);
     let mut resolve = Resolve { map: &map, wrong: Vec::new() };
     resolve.unsupported();
     let zones = resolve.zones();
@@ -609,10 +642,17 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let seats: [Vec3; 4] = std::array::from_fn(|i| map.seats.get(i).map_or(Vec3::ZERO, |seat| Vec3::from(seat.at)));
 
     let spawns = |kind: FileSpawn| -> Vec<(ZoneId, Vec3)> { map.spawn_points.iter().filter(|spawn| spawn.kind == kind).map(|spawn| (ZoneId(spawn.zone), Vec3::from(spawn.at.at))).collect() };
+    let mut custom_props: Vec<CustomProp> = Vec::new();
+    let mut shapes: HashMap<String, Option<ModelShape>> = HashMap::new();
     let props: Vec<Prop> = map
         .props
         .iter()
         .filter_map(|prop| {
+            if let Some(asset) = custom_assets::model_asset(&map, &prop.model) {
+                let zone = resolve.zone_of(&geometry, prop.at.at, "a Prop");
+                custom_props.extend(resolve.custom_prop(&dir, &mut shapes, prop, asset, zone));
+                return None;
+            }
             let kind = resolve.prop_kind(&prop.model)?;
             let Some(size) = prop.size.filter(|_| prop.collider.as_deref() == Some("box")) else {
                 resolve.refuse(format!("the {} at {:?} needs a box collider and its size", prop.model, prop.at.at));
@@ -660,7 +700,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let teleporter = resolve.teleporter(&geometry);
     let quarantined = resolve.quarantine(&geometry);
     let lamp_style = resolve.lamp_style();
-    let sound = resolve.soundscape();
+    let mut sound = resolve.soundscape();
+    let (bed, stings) = resolve.slots(&mut sound);
     let jump_pads = resolve.jump_pads(&geometry);
     let fuel_lines = resolve.fuel_lines();
     let floods = resolve.floods();
@@ -745,6 +786,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         water: leak(zones.water),
         tide,
         props: leak(props),
+        custom: CustomAssets { props: leak(custom_props), bed, stings: leak(stings) },
         lamps: leak(lamps),
         fixed_joins: leak(graph.joins.clone()),
         shifting: if quarantined.shifting.is_empty() { leak(pieces) } else { quarantined.shifting },

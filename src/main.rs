@@ -29,6 +29,8 @@ use bevy::prelude::*;
 
 fn main() -> AppExit {
     let mut app = App::new();
+    // A Map's own models, textures and sounds (`map://`), before the asset plugin is built.
+    maps::custom_assets::register_source(&mut app);
     app
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {

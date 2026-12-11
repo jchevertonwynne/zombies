@@ -609,6 +609,18 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         self.bare(Self::prop_collider(prop), prop.at + Vec3::Y * prop.size.y / 2.0, Quat::IDENTITY)
     }
 
+    /// A Player's own model (see `maps::custom_assets`): solid as they chose (a box, a convex hull
+    /// or not at all), and drawn from its glTF where it stands, if it can be loaded here. Without
+    /// the model (a headless run) it is still solid, as it is for everyone in Co-op.
+    pub fn custom_prop(&mut self, prop: &crate::maps::custom_assets::CustomProp, scene: Option<Handle<WorldAsset>>) {
+        if let Some((collider, middle)) = prop.solid.collider() {
+            self.bare(collider, prop.at + middle, Quat::IDENTITY);
+        }
+        if let Some(scene) = scene {
+            self.commands.spawn((InRun, WorldAssetRoot(scene), Transform::from_translation(prop.at).with_rotation(Quat::from_rotation_y(prop.yaw)).with_scale(Vec3::splat(prop.scale))));
+        }
+    }
+
     pub fn prop(&mut self, prop: &Prop, nth: usize) {
         let Prop { kind, zone, at, size, turn } = *prop;
         let middle = at + Vec3::Y * size.y / 2.0;
