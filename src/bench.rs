@@ -12,6 +12,10 @@
 //! or was occluded, other processes using a quarter of a core or more at the start or end, or a CPU
 //! speed limit from thermal pressure. An UNTRUSTED run says nothing about the game's own speed: rerun it.
 //!
+//! `ZOMBIES_BENCH_FILE=<folder>` benches a Map File's folder instead of a Shipped Map: what the
+//! Map Editor's Bench button starts, as a second copy of the game with a scratch `HOME`, so the
+//! editor stays open and the dev's pointer stays free (`ZOMBIES_BENCH_OUT` names the report file).
+//!
 //! The game's window lets go of the pointer while the bench runs, so the mouse is yours again. Keep it
 //! off the window: another window coming to the front makes the run UNTRUSTED.
 //!
@@ -73,6 +77,9 @@ impl Bench {
     /// The benchmark asked for by `ZOMBIES_BENCH`, if any. An unknown Map name is a mistake worth
     /// stopping for.
     pub fn from_env() -> Option<Self> {
+        if let Some(folder) = std::env::var_os("ZOMBIES_BENCH_FILE") {
+            return Some(Self { map: of_file(std::path::Path::new(&folder)) });
+        }
         let name = std::env::var("ZOMBIES_BENCH").ok()?;
         let maps = crate::maps::map::loaded_maps();
         let Some(&map) = maps.iter().find(|map| map.name().eq_ignore_ascii_case(&name)) else {
@@ -81,6 +88,20 @@ impl Bench {
         };
         Some(Self { map })
     }
+}
+
+/// The Map in a Map File's folder, checked and given its `MapId` as a Custom Map is: what the Map
+/// Editor's Bench button benches (`ZOMBIES_BENCH_FILE=<folder>`). A Map that can't be played is
+/// a mistake worth stopping for, saying why.
+fn of_file(folder: &std::path::Path) -> MapId {
+    use crate::maps::map::custom;
+    use crate::storage::map_file::load::{self, MapSource};
+    let loaded = load::load_dir(folder, MapSource::Player).unwrap_or_else(|why| panic!("ZOMBIES_BENCH_FILE={}: {why}", folder.display()));
+    let hash = loaded.hash;
+    if let Err(reasons) = custom::check(loaded) {
+        panic!("ZOMBIES_BENCH_FILE={}: the Map can't be played: {}", folder.display(), reasons.join("; "));
+    }
+    custom::map_id(hash).unwrap_or_else(|why| panic!("ZOMBIES_BENCH_FILE={}: {why}", folder.display()))
 }
 
 #[derive(Resource, Default)]
@@ -398,6 +419,21 @@ mod tests {
 
     fn ramp(from: f64, to: f64) -> Vec<f64> {
         (0..1000).map(|i| from + (to - from) * i as f64 / 999.0).collect()
+    }
+
+    /// What the editor's Bench button hands the game: a Player's Map File in a folder of its own.
+    #[test]
+    fn a_map_files_folder_is_benched_as_a_custom_map() {
+        use crate::storage::map_file::load::{self, MapSource};
+        let temp = crate::storage::save::tests::TempDir::new("bench-of-file");
+        let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/maps/greybox");
+        let mut map = load::load_dir(&shipped, MapSource::Shipped).unwrap().map;
+        map.creator = "Bo".into();
+        let folder = temp.0.join("map");
+        load::store(&folder, &map).unwrap();
+        let id = of_file(&folder);
+        assert!(!id.is_shipped());
+        assert_eq!(id.name(), map.name);
     }
 
     #[test]

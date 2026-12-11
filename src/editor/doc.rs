@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::maps::library;
 use crate::storage::map_file::load::{self, ASSETS_DIR, MAP_RON, MapFileError, MapSource};
-use crate::storage::map_file::model::{LineageEntry, MapFile};
+use crate::storage::map_file::model::{AssetKind, LineageEntry, MapFile};
 
 /// The most steps that can be undone. Each is a copy of the Map, so this bounds what undo holds.
 pub const MOST_UNDO: usize = 200;
@@ -20,6 +20,8 @@ pub enum SaveError {
     NoSaveDir,
     #[error("this Map isn't yours and you haven't changed it, so there is nothing to Fork")]
     NothingToFork,
+    #[error("this Map is still the Shipped or a downloaded one, so it has no folder of yours to keep a picture in: change something and save it first, which makes it yours")]
+    NoFolderOfYours,
     #[error(transparent)]
     File(#[from] MapFileError),
     #[error("couldn't {what}: {source}")]
@@ -164,6 +166,31 @@ impl Document {
         self.undo.push(std::mem::replace(&mut self.map, after));
         self.revision += 1;
         true
+    }
+
+    /// Makes the PNG `png` the Map's thumbnail: it is kept as a texture asset in the Map's folder
+    /// (so only a Map that has been saved as the Player's can have one) and named by `thumbnail`.
+    /// The picture it replaces is let go of unless something else of the Map uses it. One step of
+    /// undo.
+    pub fn set_thumbnail(&mut self, png: &[u8]) -> Result<(), SaveError> {
+        if self.source != MapSource::Player {
+            return Err(SaveError::NoFolderOfYours);
+        }
+        let asset = load::store_asset(&self.dir, AssetKind::Texture, "png", png)?;
+        self.edit(|map| {
+            if let Some(old) = map.thumbnail.take() {
+                // Its hash is in `assets` once, and again wherever else the Map names it.
+                let uses = ron::ser::to_string(&*map).map_or(2, |text| text.matches(old.as_str()).count());
+                if uses <= 1 {
+                    map.assets.retain(|known| known.hash != old);
+                }
+            }
+            if !map.assets.contains(&asset) {
+                map.assets.push(asset.clone());
+            }
+            map.thumbnail = Some(asset.hash);
+        });
+        Ok(())
     }
 
     /// Whether the Map is `name`'s own, so editing it is not Forking it.

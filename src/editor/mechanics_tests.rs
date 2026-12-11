@@ -1,0 +1,193 @@
+//! The mechanics the editor sets, taken through the Map File and built for play.
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use super::doc::tests::greybox_dir;
+static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+use super::mechanics::*;
+use super::trial;
+use crate::maps::geometry::Geometry;
+use crate::maps::map::MapId;
+use crate::maps::surge::SurgeRules;
+use crate::storage::map_file::load::{self, MapSource};
+use crate::storage::map_file::model::{MapFile, Placement};
+use crate::storage::save::tests::TempDir;
+
+/// A Shipped Map's file, as a Player's own (the game's own Maps are made by its team alone).
+fn shipped(folder: &str) -> (MapFile, std::path::PathBuf) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/maps").join(folder);
+    let mut map = load::load_dir(&dir, MapSource::Shipped).unwrap().map;
+    map.creator = "Bo".into();
+    (map, dir)
+}
+
+fn greybox_mine() -> MapFile {
+    shipped("greybox").0
+}
+
+/// `map` saved and read back, then built for play from where it was read.
+fn through_the_file(map: &MapFile, dir: &Path) -> (MapFile, Result<MapId, Vec<String>>) {
+    let temp = TempDir::new(&format!("mechanics-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let saved = temp.0.join("map");
+    load::store(&saved, map).unwrap();
+    let loaded = load::load_dir(&saved, MapSource::Player).unwrap().map;
+    let built = trial::build(&loaded, dir);
+    (loaded, built)
+}
+
+/// Each mechanic turned on in the Greybox, set off its defaults, saved, read back, validated and
+/// built: it plays with the numbers it was given.
+#[test]
+fn every_mechanic_turns_on_and_sets_and_plays() {
+    let sets: [(Kind, &[(&str, f32)]); 6] = [
+        (Kind::Darkness, &[("fog_start", 5.0), ("fog_end", 30.0)]),
+        (Kind::Sections, &[("claim_secs", 12.0), ("reclaim_secs", 6.0)]),
+        (Kind::Surge, &[("gap_secs", 2.5), ("alive_max", 9.0), ("per_extra_player", 3.0)]),
+        (Kind::Sapper, &[("first_from", 5.0), ("first_to", 7.0), ("gap_from", 2.0), ("gap_to", 3.0)]),
+        (Kind::Tide, &[("bell_zone", 1.0), ("bell_secs", 4.0), ("turn_secs", 8.0)]),
+        (Kind::Shifting, &[]),
+    ];
+    for (kind, numbers) in sets {
+        let mut map = greybox_mine();
+        assert!(!is_on(&map, kind), "{kind:?} starts off");
+        set_on(&mut map, kind, true).unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+        for &(key, to) in numbers {
+            set_value(&mut map, kind, key, to);
+            assert_eq!(value(&map, kind, key), Some(to), "{kind:?} {key}");
+        }
+        let (back, built) = through_the_file(&map, &greybox_dir());
+        assert_eq!(back, map, "{kind:?} round-trips through the file");
+        let id = built.unwrap_or_else(|why| panic!("{kind:?} can't be played: {why:?}"));
+        let layout = id.layout();
+        match kind {
+            Kind::Darkness => assert_eq!(layout.darkness.map(|d| (d.fog_start, d.fog_end)), Some((5.0, 30.0))),
+            Kind::Sections => assert_eq!((layout.charging.claim_secs, layout.charging.reclaim_secs), (12.0, 6.0)),
+            Kind::Surge => assert_eq!(layout.surge.map(|s| (s.alive_max, s.per_extra_player)), Some((9, 3))),
+            Kind::Sapper => assert_eq!((*layout.sapper.first.start(), *layout.sapper.gaps.end()), (5, 3)),
+            Kind::Tide => assert_eq!(layout.tide.map(|t| (t.times.bell_secs, t.times.turn_secs, t.bell.0)), Some((4.0, 8.0, 1))),
+            Kind::Shifting => assert_eq!(layout.shifting.len(), 1),
+            Kind::Quarantine => {}
+        }
+        // And off again, it plays as it did.
+        let mut off = map.clone();
+        set_on(&mut off, kind, false).unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+        assert!(!is_on(&off, kind));
+        trial::build(&off, &greybox_dir()).unwrap_or_else(|why| panic!("{kind:?} off can't be played: {why:?}"));
+    }
+}
+
+#[test]
+fn a_number_is_held_to_what_the_game_takes() {
+    let mut map = greybox_mine();
+    set_on(&mut map, Kind::Surge, true).unwrap();
+    set_value(&mut map, Kind::Surge, "gap_secs", -4.0);
+    assert_eq!(value(&map, Kind::Surge, "gap_secs"), Some(0.1));
+    set_value(&mut map, Kind::Surge, "alive_max", 6.6);
+    assert_eq!(value(&map, Kind::Surge, "alive_max"), Some(7.0));
+    set_value(&mut map, Kind::Surge, "nonsense", 1.0);
+    assert_eq!(value(&map, Kind::Surge, "nonsense"), None);
+    // Off, it is not set, and its numbers read as the game's own.
+    set_on(&mut map, Kind::Surge, false).unwrap();
+    set_value(&mut map, Kind::Surge, "alive_max", 20.0);
+    assert!(!is_on(&map, Kind::Surge));
+    assert_eq!(value(&map, Kind::Surge, "alive_max"), Some(SurgeRules::DEFAULT.alive_max as f32));
+}
+
+#[test]
+fn the_surge_brings_its_sections_and_sections_off_takes_the_surge() {
+    let mut map = greybox_mine();
+    set_on(&mut map, Kind::Surge, true).unwrap();
+    assert!(is_on(&map, Kind::Sections) && map.machines.generators.len() == 1);
+    set_on(&mut map, Kind::Sections, false).unwrap();
+    assert!(!is_on(&map, Kind::Surge) && map.machines.generators.is_empty());
+    trial::build(&map, &greybox_dir()).unwrap();
+}
+
+fn matches_at(geometry: &Geometry, door: usize, flip: bool, placement: &Placement) -> bool {
+    let Some(built) = geometry.doors.iter().find(|built| built.index == door) else { return false };
+    let Some((first, second)) = built.joins else { return false };
+    doorway(geometry, door, if flip { second } else { first })
+        .is_some_and(|found| Vec3::from(found.at).distance(Vec3::from(placement.at)) < 0.05 && (found.yaw.sin() - placement.yaw.sin()).abs() < 1e-3 && (found.yaw.cos() - placement.yaw.cos()).abs() < 1e-3)
+}
+
+/// The Sanatorium's Wings, taken apart and made again from its Doors, come out as they were.
+#[test]
+fn wings_made_at_doors_are_where_the_file_puts_them() {
+    let (map, dir) = shipped("sanatorium");
+    let geometry = Geometry::new(&map);
+    let was = wings(&map);
+    assert_eq!(was.len(), 3);
+    let mut bare = map.clone();
+    set_on(&mut bare, Kind::Quarantine, false).unwrap();
+    assert!(wings(&bare).is_empty());
+    let by_door = |placement: &Placement| {
+        wing_doors(&map, &geometry)
+            .into_iter()
+            .map(|(door, _)| door)
+            .find(|&door| [false, true].into_iter().any(|flip| matches_at(&geometry, door, flip, placement)))
+            .unwrap_or_else(|| panic!("no Door is at {placement:?}"))
+    };
+    for wing in &was {
+        let [a, b] = [&wing.doorways[0], &wing.doorways[1]].map(by_door);
+        let flip = [false, true].into_iter().find(|&flip| [a, b].iter().zip(&wing.doorways).all(|(&door, placement)| matches_at(&geometry, door, flip, placement))).expect("both Doors agree on a side");
+        add_wing(&mut bare, &geometry, a, b, &wing.name, flip).unwrap();
+    }
+    for (made, was) in wings(&bare).iter().zip(&was) {
+        assert_eq!(made.name, was.name);
+        for (made, was) in made.doorways.iter().zip(&was.doorways) {
+            assert!(Vec3::from(made.at).distance(Vec3::from(was.at)) < 0.05, "{made:?} vs {was:?}");
+        }
+    }
+    // The stages' times set from the panel play, and come back from the file the same.
+    for (key, to) in [("all_clear_secs", 20.0), ("warning_secs", 8.0), ("sealed_secs", 45.0), ("release_secs", 2.0)] {
+        set_value(&mut bare, Kind::Quarantine, key, to);
+    }
+    let (back, built) = through_the_file(&bare, &dir);
+    assert_eq!(back, bare);
+    let layout = built.unwrap_or_else(|why| panic!("{why:?}")).layout();
+    let quarantine = layout.quarantine.as_ref().expect("the Quarantine plays");
+    assert_eq!((quarantine.times.all_clear_secs, quarantine.times.sealed_secs), (20.0, 45.0));
+    assert_eq!(quarantine.wings.len(), 3);
+    remove_wing(&mut bare, 0);
+    assert_eq!(wings(&bare).len(), 2);
+}
+
+#[test]
+fn canals_are_added_and_taken_out_with_the_pools_that_follow_them() {
+    let (mut map, dir) = shipped("polder");
+    assert!(canals(&map).len() >= 2);
+    let followers = pools(&map).iter().filter(|(_, _, canal)| canal.is_some()).count();
+    assert!(followers > 0);
+    // A Tide that drives a Piece can't be turned off from under it.
+    assert!(set_on(&mut map.clone(), Kind::Tide, false).is_err());
+    add_canal(&mut map).unwrap();
+    let last = canals(&map).len() as u8 - 1;
+    let (zone, pool, _) = pools(&map).into_iter().find(|(_, _, canal)| canal.is_some()).unwrap();
+    set_pool_canal(&mut map, zone, pool, Some(last));
+    let (back, built) = through_the_file(&map, &dir);
+    assert_eq!(back, map);
+    built.unwrap_or_else(|why| panic!("{why:?}"));
+    remove_canal(&mut map, usize::from(last)).unwrap();
+    assert_eq!(pools(&map).iter().filter(|(_, _, canal)| canal.is_some()).count(), followers - 1);
+    trial::build(&map, &dir).unwrap_or_else(|why| panic!("{why:?}"));
+    // The last Canal stays: the Tide goes off instead.
+    let mut one = map.clone();
+    one.mechanics.tide.as_mut().unwrap().canals.truncate(1);
+    assert!(remove_canal(&mut one, 0).is_err());
+}
+
+#[test]
+fn a_wing_needs_two_doors_that_are_bought() {
+    let (map, _) = shipped("sanatorium");
+    let geometry = Geometry::new(&map);
+    let mut bare = map.clone();
+    set_on(&mut bare, Kind::Quarantine, false).unwrap();
+    assert!(set_on(&mut bare, Kind::Quarantine, true).is_err(), "it takes a Wing");
+    let doors = wing_doors(&bare, &geometry);
+    assert!(add_wing(&mut bare, &geometry, doors[0].0, doors[0].0, "Twin", false).is_err());
+    assert!(add_wing(&mut bare, &geometry, doors[0].0, doors[1].0, "  ", false).is_err());
+    assert!(add_wing(&mut bare, &geometry, doors[0].0, 9999, "Ghost", false).is_err());
+    assert!(!is_on(&bare, Kind::Quarantine));
+}

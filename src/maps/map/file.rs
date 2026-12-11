@@ -519,7 +519,8 @@ impl Resolve<'_> {
     fn unsupported(&mut self) {
         let map = self.map;
         let machines = &map.machines;
-        if !map.assets.is_empty() || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
+        // The thumbnail is a picture for the Map's card, not something the game plays.
+        if map.assets.iter().any(|asset| Some(&asset.hash) != map.thumbnail.as_ref()) || map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
             self.refuse("it has custom assets or sound slots, which the game can't play from a file yet");
         }
         let priced = [&machines.perk_machines, &machines.pack_a_punch, &machines.box_locations, &machines.wall_weapons, &machines.equipment_walls, &machines.traps, &machines.teleporters, &machines.jump_pads];
