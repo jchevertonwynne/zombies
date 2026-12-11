@@ -7,6 +7,7 @@
 //! [`mix`].
 
 pub mod ambience;
+pub mod custom;
 pub mod fire;
 pub mod range;
 pub mod cues;
@@ -243,6 +244,7 @@ impl Plugin for AudioPlugin {
                         ambience::lamp_flicker_clicks,
                         ambience::phantom_sounds,
                         ambience::drips,
+                        custom::custom_sounds,
                         range::range_loops,
                         fire::fire_loops,
                     )

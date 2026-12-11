@@ -22,7 +22,7 @@ use crate::storage::map_file::load::{LoadedMap, MapSource};
 use crate::storage::map_file::model::{Machine, Machines, MapFile};
 use crate::tuning::*;
 
-mod assets;
+pub(crate) mod assets;
 mod budget;
 mod built;
 mod data;

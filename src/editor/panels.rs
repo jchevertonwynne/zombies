@@ -11,7 +11,7 @@ use crate::maps::map::PropKind;
 use crate::maps::map::textures::Material;
 use crate::maps::validate::{MachineList, Severity};
 use crate::storage::map_file::model::{DoorKind, MapFile, SpawnKind};
-use crate::storage::settings::Settings;
+use crate::storage::settings::{SaveDir, Settings};
 use crate::tuning::PLAYER_NAME_MAX_CHARS;
 use crate::weapons::arsenal::WeaponId;
 use crate::weapons::wall_weapon::wall_price;
@@ -38,7 +38,7 @@ pub fn clean_name(typed: &str) -> String {
     typed.trim().chars().filter(|c| !c.is_control()).take(PLAYER_NAME_MAX_CHARS).collect::<String>().trim_end().to_string()
 }
 
-pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings: ResMut<Settings>) -> Result {
+pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings: ResMut<Settings>, save_dir: Res<SaveDir>) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     if editor.needs_name() {
         ask_name(&ctx, &mut editor, &mut settings);
@@ -55,6 +55,8 @@ pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings
     egui::Panel::right("editor-properties").resizable(true).default_size(300.0).show(&mut root, |ui| {
         egui::ScrollArea::vertical().id_salt("editor-right").auto_shrink([false, false]).show(ui, |ui| {
             properties(ui, &mut editor);
+            ui.separator();
+            super::assets::section(ui, &mut editor, &settings.name, save_dir.0.as_deref());
             ui.separator();
             draw_section(ui, &mut editor);
             ui.separator();
@@ -399,7 +401,12 @@ fn own(ui: &mut egui::Ui, map: &mut MapFile, item: Item) {
             spawn.zone = zone.unwrap_or(spawn.zone);
         }
         Item::Prop(i) => {
+            let custom = map.props.get(i).is_some_and(|prop| crate::maps::custom_assets::is_custom_model(&map.assets, &prop.model));
             let Some(prop) = map.props.get_mut(i) else { return };
+            if custom {
+                ui.label(format!("Your model {}. It turns in quarters, and is solid as its collider says (see Assets).", prop.model.get(..8).unwrap_or(&prop.model)));
+                return;
+            }
             choice(ui, "Kind", &mut prop.model, PropKind::ALL.into_iter().map(|kind| format!("{kind:?}")));
             let facing = ops::prop_facing(prop);
             let way = if facing.y > 0.5 { "south" } else if facing.y < -0.5 { "north" } else if facing.x > 0.5 { "east" } else { "west" };

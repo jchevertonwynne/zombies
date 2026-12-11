@@ -19,6 +19,7 @@ use bevy::window::{ClosingWindow, CursorGrabMode, CursorOptions, WindowCloseRequ
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 
+mod assets;
 mod benching;
 mod camera;
 mod capture;

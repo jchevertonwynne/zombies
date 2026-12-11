@@ -151,6 +151,9 @@ _Avoid_: surf spawn, water Riser
 
 **Map File**: A Map as data: a folder holding `map.ron` and the Map's own assets, which is everything about the Map. Every Map is one, loaded when a Run starts.
 
+**Custom asset**: A glTF/GLB model, PNG/KTX2 texture or OGG sound a Player imports into a Map in the Map Editor, never code. It is kept by content hash in the Map's `assets/`, within 64 MB for the Map, 20,000 triangles for a model and 2048 pixels across for a texture; anything over, or that isn't what it says it is, is refused on import and on load with the reason. A custom model is given a box, a convex hull or no collider; custom textures make a Material Set, and a custom sound fills an ambient slot. A Custom asset travels with its Map to a Co-op Player who lacks it.
+_Avoid_: mod, plugin, upload
+
 **Shipped Map**: A Map that comes with the game, in `assets/maps/`. Only Runs on Shipped Maps earn Scrip and Commendations.
 _Avoid_: official map, built-in map
 
@@ -177,7 +180,7 @@ _Avoid_: user map, mod map
 
 **Zone**: A named area of a Map, such as a room or a yard. Each Zone is either open or closed to the Player. Opening a Zone (usually by buying a Door) activates its Barriers and Spawn Points. Zones decide where Zombies come from, not how they move.
 
-**Material Set**: What a Zone's floor and walls are made of (planks and damaged plaster, say), and the decals they wear, such as leak streaks or oil stains. Neighbouring Zones differ by family of material more than by colour. Trim stays in the Zone's paint, and a Zone without a Material Set, or whose files are missing, is drawn in its flat palette.
+**Material Set**: What a Zone's floor and walls are made of (planks and damaged plaster, say), and the decals they wear, such as leak streaks or oil stains. A Material Set can be made of a Player's own textures (a colour map and perhaps a normal map and an ORM map). Neighbouring Zones differ by family of material more than by colour. Trim stays in the Zone's paint, and a Zone without a Material Set, or whose files are missing, is drawn in its flat palette.
 _Avoid_: theme, skin
 
 **Finish**: What a part of a Weapon's model is made of: gunmetal, blued steel, worn wood, olive paint, brass, tape, leather glove, olive wool sleeve, or plain. Each part carries one, and its UVs point at that Finish's tile in the shared weapon atlas. An Upgraded Weapon's metal and wood show the purple camo instead. With the atlas missing, every part keeps its flat vertex colour.

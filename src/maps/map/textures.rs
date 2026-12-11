@@ -128,6 +128,8 @@ pub enum Material {
     RustyMetal04,
     ContainerSide,
     CorrugatedIron03,
+    /// A Material Set of a Player's own textures, by its number in `custom_assets::set`.
+    Custom(u8),
 }
 
 impl Material {
@@ -327,6 +329,8 @@ impl Material {
             Material::RustyMetal04 => ("rusty_metal_04", 2.0),
             Material::ContainerSide => ("container_side", 1.94),
             Material::CorrugatedIron03 => ("corrugated_iron_03", 2.0),
+            // Named as a Zone names it, so it round-trips through a Map File.
+            Material::Custom(n) => (crate::maps::custom_assets::set(n).name, CUSTOM_TILE),
         }
     }
 
@@ -373,15 +377,41 @@ impl Material {
             | DecrepitWallpaper | WornPlasterWall | BrownLeather | BookPattern | Paper006 | RebarReinforcedConcrete => {
                 FloorFamily::Concrete
             }
+            // Nothing says what a Player's textures sound like underfoot.
+            Custom(_) => FloorFamily::Concrete,
         }
     }
 
-    /// Its three files, as asset paths.
+    /// Its three files, as asset paths. A custom set may lack a normal or an ORM map: its `parts`
+    /// say which, and here each missing one is its colour map again.
     pub fn files(self) -> [String; 3] {
-        let dir = self.def().0;
-        ["color", "normal", "orm"].map(|map| format!("materials/{dir}/{map}.ktx2"))
+        match self {
+            Material::Custom(n) => {
+                let set = crate::maps::custom_assets::set(n);
+                [set.color.clone(), set.normal.unwrap_or_else(|| set.color.clone()), set.orm.unwrap_or(set.color)]
+            }
+            _ => {
+                let dir = self.def().0;
+                ["color", "normal", "orm"].map(|map| format!("materials/{dir}/{map}.ktx2"))
+            }
+        }
+    }
+
+    /// Its colour, normal and ORM files: a shipped set has all three, a custom one at least the
+    /// colour.
+    pub fn parts(self) -> [Option<String>; 3] {
+        match self {
+            Material::Custom(n) => {
+                let set = crate::maps::custom_assets::set(n);
+                [Some(set.color), set.normal, set.orm]
+            }
+            _ => self.files().map(Some),
+        }
     }
 }
+
+/// How many metres one repeat of a Player's own texture covers.
+const CUSTOM_TILE: f32 = 2.0;
 
 /// The shape a textured piece is drawn as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -528,7 +558,7 @@ pub fn cylinder_uv_mesh(size: Vec3, at: Vec3, rotation: Quat, tile: f32) -> Mesh
 enum Entry {
     /// A file isn't on disk.
     Missing,
-    Loading { material: Handle<StandardMaterial>, images: [Handle<Image>; 3] },
+    Loading { material: Handle<StandardMaterial>, images: Vec<Handle<Image>> },
 }
 
 #[derive(Resource, Default)]
@@ -554,38 +584,47 @@ fn request(
     for material in pieces.iter().filter_map(|(textured, veneer)| textured.map(|t| t.material).or(veneer.map(|v| v.0))) {
         library.0.entry(material).or_insert_with(|| {
             let tint = material.tint();
-            let files = material.files();
-            if !files.iter().all(|file| on_disk(file)) {
+            let files = material.parts();
+            if !files.iter().flatten().all(|file| on_disk(file)) {
                 debug!("{material:?}: files missing, staying in the palette");
                 return Entry::Missing;
             }
-            let [color, normal, orm] = files.map(|file| load_tiling(&asset_server, file));
+            // Only the colour map is sRGB; a normal or ORM map is data (a KTX2 says so itself, a PNG doesn't).
+            let load = |slot: usize, srgb: bool| files[slot].clone().map(|file| load_tiling(&asset_server, file, srgb));
+            let (color, normal, orm) = (load(0, true), load(1, false), load(2, false));
+            // A set with no ORM map is plain rough non-metal; with one, its green and blue are the
+            // roughness and metal, as they are.
+            let (roughness, metallic) = if orm.is_some() { (1.0, 1.0) } else { (0.9, 0.0) };
             let material = materials.add(StandardMaterial {
                 base_color: tint,
-                base_color_texture: Some(color.clone()),
-                normal_map_texture: Some(normal.clone()),
-                metallic_roughness_texture: Some(orm.clone()),
-                occlusion_texture: Some(orm.clone()),
-                // The ORM map's green and blue are the roughness and metal, as they are.
-                perceptual_roughness: 1.0,
-                metallic: 1.0,
+                base_color_texture: color.clone(),
+                normal_map_texture: normal.clone(),
+                metallic_roughness_texture: orm.clone(),
+                occlusion_texture: orm.clone(),
+                perceptual_roughness: roughness,
+                metallic,
                 ..default()
             });
-            Entry::Loading { material, images: [color, normal, orm] }
+            Entry::Loading { material, images: [color, normal, orm].into_iter().flatten().collect() }
         });
     }
 }
 
 /// Whether the asset at `path` (under `assets/`) is on disk.
 pub(crate) fn on_disk(path: &str) -> bool {
+    // A Player's own asset is on disk if a loaded Map holds it.
+    if path.starts_with("map://") {
+        return crate::maps::custom_assets::is_registered(path);
+    }
     FileAssetReader::get_base_path().join("assets").join(path).is_file()
 }
 
 /// An image that repeats across the piece, sharp at a glancing angle.
-fn load_tiling(asset_server: &AssetServer, path: String) -> Handle<Image> {
+fn load_tiling(asset_server: &AssetServer, path: String, srgb: bool) -> Handle<Image> {
     asset_server
         .load_builder()
-        .with_settings(|settings: &mut ImageLoaderSettings| {
+        .with_settings(move |settings: &mut ImageLoaderSettings| {
+            settings.is_srgb = srgb;
             settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 address_mode_u: ImageAddressMode::Repeat,
                 address_mode_v: ImageAddressMode::Repeat,
@@ -619,7 +658,7 @@ fn put_on(
         let Some(entry) = library.0.get(&textured.material) else { continue };
         let choice = match entry {
             Entry::Missing => dress(false, &[]),
-            Entry::Loading { images, .. } => dress(true, &images.each_ref().map(|image| load_of(&asset_server, image))),
+            Entry::Loading { images, .. } => dress(true, &images.iter().map(|image| load_of(&asset_server, image)).collect::<Vec<_>>()),
         };
         match (choice, entry) {
             (Dress::Wait, _) => continue,
@@ -670,7 +709,7 @@ fn reveal(
 ) {
     for (entity, veneer, mut visibility) in &mut pieces {
         let Some(Entry::Loading { images, .. }) = library.0.get(&veneer.0) else { continue };
-        if dress(true, &images.each_ref().map(|image| load_of(&asset_server, image))) == Dress::Textured {
+        if dress(true, &images.iter().map(|image| load_of(&asset_server, image)).collect::<Vec<_>>()) == Dress::Textured {
             *visibility = Visibility::Inherited;
             commands.entity(entity).try_insert(Revealed);
         }
