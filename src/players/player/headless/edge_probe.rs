@@ -680,12 +680,6 @@ const KNOWN: &[Known] = &[
         what: "running jumps from the Sun Roof's Beds clear its west parapet",
         at: Where::From(Vec3::new(-50.0, 3.5, 19.5), Vec3::new(-49.0, 5.5, 28.0)),
     },
-    Known {
-        map: "Cove",
-        issue: 675,
-        what: "a running jump through the Battery's south wall gap falls into an unfloored slot",
-        at: Where::From(Vec3::new(16.0, 11.0, 44.0), Vec3::new(17.0, 13.0, 45.0)),
-    },
 ];
 
 /// Probes `map`, passing (with its summary) only if every exit found is a `known` one and every
