@@ -19,7 +19,9 @@ use bevy::window::{ClosingWindow, CursorGrabMode, CursorOptions, WindowCloseRequ
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 
+mod benching;
 mod camera;
+mod capture;
 mod catalogue;
 mod check;
 mod cuts;
@@ -27,10 +29,14 @@ pub mod doc;
 mod draw;
 mod drive;
 mod item;
+mod mapwide;
+mod mechanics;
 mod ops;
 mod panels;
+mod parts_view;
 mod paths;
 mod preview;
+mod settings_panel;
 mod tools;
 pub mod trial;
 
@@ -97,6 +103,10 @@ pub struct Editor {
     /// The Editor has been closed, and its Map is to be let go of.
     closed: bool,
     geometry: Option<(u64, Arc<Geometry>)>,
+    /// Taking the Map's thumbnail: the panels are away while the picture is.
+    capture: capture::Capture,
+    /// The Bench of the Map, under way or done.
+    bench: benching::State,
 }
 
 impl Editor {
@@ -129,6 +139,8 @@ impl Editor {
             closing: false,
             closed: false,
             geometry: None,
+            capture: capture::Capture::default(),
+            bench: benching::State::default(),
         }
     }
 
@@ -366,7 +378,7 @@ impl Plugin for EditorPlugin {
             .add_systems(OnExit(GameState::Editor), (leave, preview::clear))
             .add_systems(
                 Update,
-                (watch_name, tools::pointer, tools::keys, settle, answer, camera_orders, camera::fly, preview::rebuild, tools::draw)
+                (watch_name, tools::pointer, tools::keys, settle, answer, camera_orders, camera::fly, preview::rebuild, tools::draw, parts_view::draw, capture::drive, poll_bench)
                     .chain()
                     .run_if(in_state(GameState::Editor)),
             )
@@ -552,6 +564,13 @@ fn answer(
     }
 }
 
+/// Notices when the Bench's game has finished.
+fn poll_bench(mut editor: ResMut<Editor>) {
+    if editor.bench.running() {
+        benching::poll(&mut editor.bench);
+    }
+}
+
 fn camera_orders(mut editor: ResMut<Editor>, mut cameras: Query<&mut Fly>) {
     let Some(to) = editor.fly_to else { return };
     for mut fly in &mut cameras {
@@ -560,5 +579,7 @@ fn camera_orders(mut editor: ResMut<Editor>, mut cameras: Query<&mut Fly>) {
     }
 }
 
+#[cfg(test)]
+mod mechanics_tests;
 #[cfg(test)]
 mod tests;

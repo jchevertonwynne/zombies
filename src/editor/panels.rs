@@ -19,6 +19,7 @@ use crate::weapons::wall_weapon::wall_price;
 use super::catalogue;
 use super::draw;
 use super::paths;
+use super::settings_panel;
 use super::item::{self, Item, Part};
 use super::ops::{self, Turning};
 use super::tools::{GizmoMode, snapped_spot};
@@ -43,6 +44,10 @@ pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings
         ask_name(&ctx, &mut editor, &mut settings);
         return Ok(());
     }
+    // A picture of the view is being taken: nothing of the panels is in it.
+    if editor.capture.hides_panels() {
+        return Ok(());
+    }
     let mut root = egui::Ui::new(ctx.clone(), "map-editor".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
     egui::Panel::top("editor-tools").show(&mut root, |ui| toolbar(ui, &mut editor, &settings.name));
     egui::Panel::bottom("editor-checks").resizable(true).default_size(130.0).show(&mut root, |ui| checks(ui, &mut editor));
@@ -54,6 +59,8 @@ pub fn show(mut contexts: EguiContexts, mut editor: ResMut<Editor>, mut settings
             draw_section(ui, &mut editor);
             ui.separator();
             paths_section(ui, &mut editor);
+            ui.separator();
+            settings_panel::show(ui, &mut editor, &settings.name);
             ui.separator();
             catalogue_list(ui, &mut editor);
         });

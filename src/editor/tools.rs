@@ -398,6 +398,10 @@ pub fn draw(
     camera: Query<&GlobalTransform, With<Fly>>,
 ) {
     let Ok(view) = camera.single() else { return };
+    // A picture of the view is being taken: no handles or marks in it.
+    if editor.capture.hides_panels() {
+        return;
+    }
     if let Some(found) = &editor.checker.found {
         let red = Color::srgb(1.0, 0.15, 0.1);
         let amber = Color::srgb(1.0, 0.7, 0.1);
