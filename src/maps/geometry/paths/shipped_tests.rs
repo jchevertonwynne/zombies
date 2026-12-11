@@ -258,6 +258,46 @@ fn generated_graphs_reach_every_zone_the_shipped_maps_reach_today() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The edges of `map`'s built graph (with no Door bought) that run through a Door's opening
+/// without waiting for a Door: any gate but a Door's, a drop beside one, or the Rest of a Piece
+/// whose own gate is a Door.
+fn edges_through_a_shut_door(map: MapId) -> Vec<String> {
+    let geometry = Geometry::new(&converted(map));
+    let graph = NavGraph::new(map);
+    graph
+        .edges
+        .iter()
+        .filter(|edge| {
+            let waits = match edge.gate {
+                Gate::Door(..) | Gate::DoorDrop(..) => true,
+                Gate::Rest(piece, _) => map.layout().shifting[usize::from(piece.0)].door.is_some(),
+                _ => false,
+            };
+            !waits && through_a_door(&geometry, graph.nodes[edge.from].at, graph.nodes[edge.to].at)
+        })
+        .map(|edge| format!("{} -> {} {:?}", graph.nodes[edge.from].name, graph.nodes[edge.to].name, edge.gate))
+        .collect()
+}
+
+/// Bug #639: no edge of any Shipped Map's graph runs through a shut Door (the Polder's old
+/// hand-listed graph had six). Every peer builds the same graph, so this holds in Co-op too.
+#[test]
+fn no_shipped_path_edge_runs_through_a_shut_door() {
+    let wrong: Vec<String> = MapId::ALL
+        .into_iter()
+        .filter_map(|map| {
+            let edges = edges_through_a_shut_door(map);
+            (!edges.is_empty()).then(|| format!("{}: {edges:?}", map.name()))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn no_polder_path_edge_runs_through_a_shut_door() {
+    assert_eq!(edges_through_a_shut_door(MapId::Polder), Vec::<String>::new());
+}
+
 #[test]
 fn generated_walks_bear_out_on_the_built_shipped_maps() {
     let mut wrong = Vec::new();
