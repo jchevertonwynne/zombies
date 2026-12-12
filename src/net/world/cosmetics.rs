@@ -18,8 +18,10 @@ const FROST_RETELL_SECS: f32 = 0.5;
 
 /// The cues the Host makes for what only it simulates, and so tells: an Ammo Mod's sound, the
 /// Pack Alpha's howl.
-const SHARED_CUES: [Cue; 8] = [
+const SHARED_CUES: [Cue; 9] = [
     Cue::CrashBar,
+    // A Zombie's growl as it winds up a swipe through a Barrier's Planks.
+    Cue::ZombieAttack,
     Cue::DoorPound,
     Cue::BossHowl,
     Cue::AmmoModBlastFurnace,

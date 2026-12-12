@@ -571,6 +571,7 @@ pub fn describe(
         match entering.at_window() {
             AtWindow::Approaching => {}
             AtWindow::Working { cycle } => return Activity::Tearing { cycle },
+            AtWindow::Swinging { progress } => return Activity::Swinging { progress, arm: Swing::Arm(arm) },
             AtWindow::Vaulting { variant } => return Activity::Vaulting { variant },
         }
     }
