@@ -1006,7 +1006,7 @@ fn sabotage(
             // Something it can't Sabotage any more (a machine someone started using) is let go.
             if !open.iter().any(|c| c.target == goal.target) {
                 sapper.working = None;
-                commands.entity(entity).remove::<Sabotaging>();
+                commands.entity(entity).try_remove::<Sabotaging>();
                 continue;
             }
             if left - dt > 0.0 {
@@ -1015,7 +1015,7 @@ fn sabotage(
             }
             sapper.working = None;
             sapper.goal = None;
-            commands.entity(entity).remove::<Sabotaging>();
+            commands.entity(entity).try_remove::<Sabotaging>();
             let mut taken = vec![goal];
             if matches!(goal.job, Job::Sabotage(_)) {
                 taken.extend(extra_sabotages(&open, &goal, sapper.sabotages_at_once));
@@ -1023,7 +1023,7 @@ fn sabotage(
             for taken in taken {
                 match taken.target {
                     Target::Entity(target) => {
-                        commands.entity(target).insert(Sabotaged);
+                        commands.entity(target).try_insert(Sabotaged);
                     }
                     Target::Teleporter => teleporter.sabotage(),
                     // Lost for good: there's nothing to restore, only a Reclaim.
@@ -1081,7 +1081,7 @@ fn sabotage(
         match sapper.goal {
             Some(goal) => {
                 if seeking.is_none_or(|seek| seek.0 != goal.spot) {
-                    commands.entity(entity).insert(Seeking(goal.spot));
+                    commands.entity(entity).try_insert(Seeking(goal.spot));
                 }
                 let feet = at - Vec3::Y * (ZOMBIE_RADIUS + ZOMBIE_CAPSULE_LENGTH / 2.0);
                 if !stunned
@@ -1089,7 +1089,7 @@ fn sabotage(
                     && (goal.spot.y - feet.y).abs() < 1.5
                 {
                     sapper.working = Some(goal.job.secs());
-                    commands.entity(entity).insert(Sabotaging);
+                    commands.entity(entity).try_insert(Sabotaging);
                 }
             }
             None => {

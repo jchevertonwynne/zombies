@@ -275,7 +275,7 @@ fn wade(
             (None, true) => {
                 let mut factor = ZombieMoveFactor::default();
                 factor.set(WADING, WADE_SPEED_MULT);
-                commands.entity(entity).insert(factor);
+                commands.entity(entity).try_insert(factor);
             }
             (Some(mut factor), false) if !factor.is_empty() => {
                 factor.clear(WADING);
@@ -317,7 +317,7 @@ fn blaze_slow(
             (None, true) => {
                 let mut factor = ZombieMoveFactor::default();
                 factor.set(BLAZE, BLAZE_ZOMBIE_SPEED_MULT);
-                commands.entity(entity).insert(factor);
+                commands.entity(entity).try_insert(factor);
             }
             (Some(mut factor), false) if factor.has(BLAZE) => {
                 factor.clear(BLAZE);
@@ -1794,7 +1794,7 @@ fn knock_down(
             continue;
         }
         zombie.wind_up = None;
-        commands.entity(request.zombie).insert(KnockedDown {
+        commands.entity(request.zombie).try_insert(KnockedDown {
             elapsed: 0.0,
             push: request.push,
             facing: transform.rotation,
@@ -1813,7 +1813,7 @@ fn stun(
         if let Some(mut stunned) = stunned {
             stunned.left -= time.delta_secs();
             if stunned.left <= 0.0 {
-                commands.entity(entity).remove::<Stunned>();
+                commands.entity(entity).try_remove::<Stunned>();
             }
         }
     }
@@ -1825,7 +1825,7 @@ fn stun(
         match stunned {
             Some(mut stunned) => stunned.left = stunned.left.max(request.secs),
             None => {
-                commands.entity(request.zombie).insert(Stunned { left: request.secs });
+                commands.entity(request.zombie).try_insert(Stunned { left: request.secs });
             }
         }
     }
@@ -2834,5 +2834,42 @@ mod tests {
         assert_eq!(ZombieKind::of(&Zombie::special(SpecialKind::Sapper, 10.0, Vec3::ZERO)), ZombieKind::Special(SpecialKind::Sapper));
         assert_eq!(ZombieKind::of(&Zombie::nova_crawler(10.0, Vec3::ZERO)), ZombieKind::NovaCrawler);
         assert_eq!(ZombieKind::of(&Zombie::new_for_test(10.0)), ZombieKind::Normal);
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_it_is_stunned_does_not_panic() {
+        let mut world = World::new();
+        world.init_resource::<Messages<StunZombie>>();
+        world.init_resource::<Time>();
+        let zombie = world.spawn(Zombie::new_for_test(100.0)).id();
+        world.resource_mut::<Messages<StunZombie>>().write(StunZombie { zombie, secs: 1.0 });
+        crate::enemies::race::race_a_despawn(&mut world, zombie, stun);
+    }
+
+    #[test]
+    fn a_zombie_despawned_before_it_is_knocked_down_does_not_panic() {
+        let mut world = World::new();
+        world.init_resource::<Messages<KnockDown>>();
+        world.init_resource::<Messages<StunZombie>>();
+        let zombie = world.spawn((Zombie::new_for_test(100.0), Transform::default())).id();
+        world.resource_mut::<Messages<KnockDown>>().write(KnockDown { zombie, push: Vec3::X });
+        crate::enemies::race::race_a_despawn(&mut world, zombie, knock_down);
+    }
+
+    #[test]
+    fn a_living_zombie_is_still_stunned_and_knocked_down() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Messages<StunZombie>>();
+        world.init_resource::<Messages<KnockDown>>();
+        world.init_resource::<Time>();
+        let stunned = world.spawn(Zombie::new_for_test(100.0)).id();
+        let felled = world.spawn((Zombie::new_for_test(100.0), Transform::default())).id();
+        world.resource_mut::<Messages<StunZombie>>().write(StunZombie { zombie: stunned, secs: 1.0 });
+        world.resource_mut::<Messages<KnockDown>>().write(KnockDown { zombie: felled, push: Vec3::X });
+        world.run_system_once(stun).unwrap();
+        world.run_system_once(knock_down).unwrap();
+        assert!(world.get::<Stunned>(stunned).is_some());
+        assert!(world.get::<KnockedDown>(felled).is_some());
     }
 }
