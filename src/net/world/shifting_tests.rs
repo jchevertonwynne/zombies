@@ -300,7 +300,7 @@ fn a_client_stepping_into_a_closing_sweep_mid_roll_lands_at_the_mouth_on_the_hos
     use crate::players::player::Stance;
     let mut run = archive_teleporting(1);
     run.step(10);
-    let mid = PiecePhase::Swinging { from: 2, to: 0, elapsed: 0.5 };
+    let mid = PiecePhase::Swinging { from: 2, to: 0, elapsed: 4.5 };
     for on in 0..2 {
         show(&mut run, on, 0, mid);
     }
