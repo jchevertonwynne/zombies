@@ -626,54 +626,6 @@ const KNOWN: &[Known] = &[
         what: "running jumps over the canal rails, off the Humpback Bridge and the bridge approaches, land in Deep Water",
         at: Where::IntoDeepWater,
     },
-    Known {
-        map: "Refinery",
-        issue: 659,
-        what: "jumps off the S6 stair to the Tower Deck clear the Column Yard's north wall",
-        at: Where::From(Vec3::new(12.0, 0.0, 70.0), Vec3::new(16.0, 9.0, 82.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 659,
-        what: "jumps off the S4 stair in the Control House pass x 60",
-        at: Where::From(Vec3::new(56.0, 0.0, 64.0), Vec3::new(60.0, 5.0, 76.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Tank Walk's south-west corner pass x -60",
-        at: Where::From(Vec3::new(-60.0, 3.0, 29.5), Vec3::new(-50.0, 5.0, 34.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Column Platform's west end pass z 90",
-        at: Where::From(Vec3::new(-9.0, 3.0, 87.0), Vec3::new(-7.0, 5.0, 88.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Column Platform's east end pass z 90",
-        at: Where::From(Vec3::new(7.0, 3.0, 87.0), Vec3::new(9.0, 5.0, 88.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Tower Deck's west end pass z 90",
-        at: Where::From(Vec3::new(-8.0, 7.0, 80.0), Vec3::new(-7.0, 9.0, 84.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Tower Deck's east end pass z 90",
-        at: Where::From(Vec3::new(6.0, 7.0, 80.0), Vec3::new(8.0, 9.0, 84.0)),
-    },
-    Known {
-        map: "Refinery",
-        issue: 673,
-        what: "running jumps off the Control House catwalk pass x 60",
-        at: Where::From(Vec3::new(55.0, 3.0, 74.0), Vec3::new(56.0, 5.0, 76.0)),
-    },
 ];
 
 /// Probes `map`, passing (with its summary) only if every exit found is a `known` one and every
