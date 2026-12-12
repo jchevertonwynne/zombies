@@ -36,12 +36,12 @@ const RING_RADIUS: f32 = 1.8;
 /// The flare light: a point at y 41 over the stack.
 pub const FLARE_LIGHT_AT: Vec3 = Vec3::new(STACK_AT.x, 41.0, STACK_AT.y);
 pub const FLARE_COLOUR: Color = Color::srgb(1.0, 0.58, 0.25);
-pub const FLARE_LUMENS: f32 = 30_000_000.0;
+pub const FLARE_LUMENS: f32 = 45_000_000.0;
 pub const FLARE_RANGE: f32 = 140.0;
 
 /// How many billboard flames the stack has, and how tall they stand (m).
-pub const FLAMES: u32 = 4;
-pub const FLAME_HEIGHT: (f32, f32) = (6.0, 9.0);
+pub const FLAMES: u32 = 6;
+pub const FLAME_HEIGHT: (f32, f32) = (11.0, 16.0);
 /// The flame's swell, in Hz.
 const SWELL_HZ: f32 = 0.7;
 
@@ -138,7 +138,7 @@ pub fn flame_swell(seed: u32, now: f32) -> f32 {
     (0.5 + 0.32 * swell + 0.2 * gust).clamp(0.0, 1.0)
 }
 
-/// A flame card's height (6 to 9 m) at `now`: a base of its own plus the swell.
+/// A flame card's height (11 to 16 m) at `now`: a base of its own plus the swell.
 pub fn flame_height(seed: u32, now: f32) -> f32 {
     let s = 0.3 * unit(seed, 2) + 0.7 * flame_swell(seed, now);
     FLAME_HEIGHT.0 + (FLAME_HEIGHT.1 - FLAME_HEIGHT.0) * s
@@ -365,7 +365,7 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
             FlameCard { seed, base },
             Mesh3d(quad.clone()),
             MeshMaterial3d(fire[seed as usize % fire.len()].clone()),
-            Transform::from_translation(flame_centre(base, seed, 0.0)).with_scale(Vec3::new(height * 0.55, height, 1.0)),
+            Transform::from_translation(flame_centre(base, seed, 0.0)).with_scale(Vec3::new(height * 0.7, height, 1.0)),
             NotShadowCaster,
         )
     };
@@ -407,7 +407,7 @@ pub fn sway_flames(time: Res<Time>, cameras: Query<&GlobalTransform, With<Camera
     for (card, mut at) in &mut cards {
         let height = flame_height(card.seed, now);
         at.translation = flame_centre(card.base, card.seed, now);
-        at.scale = Vec3::new(height * 0.55, height, 1.0);
+        at.scale = Vec3::new(height * 0.7, height, 1.0);
         if let Some(rotation) = eye.and_then(|eye| facing(at.translation, eye, true)) {
             at.rotation = rotation;
         }
@@ -614,9 +614,9 @@ mod tests {
         assert_eq!(world.query::<&FlareLight>().iter(&world).count(), 1);
         assert_eq!(world.query::<&Aviation>().iter(&world).count(), 1);
         assert!(load_sprites(None).is_none());
-        // With them: 4 flame cards on the stack, 2 on the far flare and 6 of plume.
+        // With them: 6 flame cards on the stack, 2 on the far flare and 6 of plume.
         let mut world = world_with_sky(Some(Sprites::default()));
-        assert_eq!(world.query::<&FlameCard>().iter(&world).count(), 6);
+        assert_eq!(world.query::<&FlameCard>().iter(&world).count(), 8);
         assert_eq!(world.query::<&PlumeCard>().iter(&world).count(), 6);
     }
 }
