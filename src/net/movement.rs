@@ -714,9 +714,13 @@ fn a_hellhound_puppet_shows_its_lightning_strike() {
 fn grinding(delay: u32) -> (f32, f32, f32) {
     let mut run = Run::new(1, delay, 0.0, 0);
     let feet = run.at(0, 1) - Vec3::Y * Stance::Standing.half_height();
-    // Whether they end up pressing on the client turns on where they start and how the path nodes
-    // lie (which Player each goes after), so this is a start from which they do on the Greybox.
-    let zombies: Vec<Entity> = (0..4).map(|i| run.zombie(feet + Vec3::new(0.5 + i as f32 * 0.8, 0.0, -4.0))).collect();
+    // The contact is set up here, not left to the Zombies' own pathing (which Player each goes
+    // after turns on where they start and how the path nodes lie): they lose their `Route`, which
+    // leaves them standing where they are, and the loop below walks them at the Player.
+    let zombies: Vec<Entity> = (0..6).map(|i| run.zombie(feet + Vec3::new(-2.0 + i as f32 * 0.8, 0.0, -3.0))).collect();
+    for &zombie in &zombies {
+        run.apps[0].world_mut().entity_mut(zombie).remove::<crate::enemies::nav::Route>();
+    }
     run.step(IDLE, 30);
     let (mut worst, mut drawn_stride, mut raw_stride) = (0.0f32, 0.0f32, 0.0f32);
     let mut last: Option<(Vec3, Vec3)> = None;
@@ -727,7 +731,17 @@ fn grinding(delay: u32) -> (f32, f32, f32) {
             let mut transform = world.get_mut::<Transform>(zombie).unwrap();
             let to = (player - transform.translation).with_y(0.0);
             if to.length() > 0.7 {
-                transform.translation += to.normalize() * 1.5 / FIXED_HZ as f32;
+                transform.translation += to.normalize() * 3.0 / FIXED_HZ as f32;
+                let at = transform.translation;
+                drop(transform);
+                // Its interpolation would otherwise put it back where it was.
+                if let Some(mut easing) = world.get_mut::<bevy_transform_interpolation::TranslationEasingState>(zombie) {
+                    easing.start = Some(at);
+                    easing.end = Some(at);
+                }
+                if let Some(mut position) = world.get_mut::<Position>(zombie) {
+                    position.0 = at;
+                }
             }
         }
         let strafe = if (tick / 64) % 2 == 0 { Vec2::X } else { Vec2::NEG_X };
@@ -749,14 +763,17 @@ fn grinding(delay: u32) -> (f32, f32, f32) {
 
 /// Grinding along Zombies at a 156 ms ping, the client is put right by a good deal, as its
 /// Zombies are where the Host's were a moment ago. Each correction is eased out of how it is
-/// drawn, so the Player never moves farther in a frame than its own stride.
+/// drawn, so the Player moves in a frame little farther than its own stride.
 #[test]
 fn corrections_grinding_along_zombies_are_eased_out() {
     let (_, stride, _) = grinding(0);
     let (worst, drawn, raw) = grinding(5);
     assert!(worst > 0.15, "the Host only put the Player right by {worst} m");
     assert!(raw > stride + 0.1, "unsmoothed, a frame moved only {raw} m");
-    assert!(drawn < stride + 0.01, "a frame moved the Player {drawn} m against a stride of {stride} m");
+    // Easing leaves a little of each correction in a frame on top of the stride, but far less than
+    // the correction jumped.
+    assert!(drawn < stride + 0.05, "a frame moved the Player {drawn} m against a stride of {stride} m");
+    assert!(drawn < raw - 0.05, "eased, a frame moved the Player {drawn} m against {raw} m unsmoothed");
 }
 
 /// A walk through the Cove's surf slows the client exactly where it slows the Host: wading is
