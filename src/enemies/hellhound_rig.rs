@@ -254,13 +254,13 @@ pub(super) fn request_model(
     // `AssetServer` but no scenes, and loading one there panics.
     let Some(asset_server) = asset_server.filter(|_| scenes.is_some() && on_disk(MODEL_PATH)) else {
         for hound in &hounds {
-            commands.entity(hound).insert(Settled);
+            commands.entity(hound).try_insert(Settled);
         }
         return;
     };
     let scene = asset_server.load(GltfAssetLabel::Scene(0).from_asset(MODEL_PATH));
     for hound in &hounds {
-        commands.entity(hound).insert(HoundModel { scene: scene.clone(), child: None });
+        commands.entity(hound).try_insert(HoundModel { scene: scene.clone(), child: None });
     }
 }
 
@@ -283,10 +283,20 @@ pub(super) fn put_on_model(
         let Some(child) = model.child else {
             match asset_server.load_state(&model.scene) {
                 bevy::asset::LoadState::Failed(_) => {
-                    commands.entity(hound).insert(Settled);
+                    commands.entity(hound).try_insert(Settled);
                 }
                 bevy::asset::LoadState::Loaded if asset_server.is_loaded_with_dependencies(&model.scene) => {
-                    let child = commands.spawn((WorldAssetRoot(model.scene.clone()), Transform::default(), ChildOf(hound))).id();
+                    // The hound may be despawned before this lands: it then gets no scene, rather than a panic
+                    // or one left at the origin.
+                    let child = commands.spawn_empty().id();
+                    let scene = model.scene.clone();
+                    commands.queue(move |world: &mut World| {
+                        if world.get_entity(hound).is_ok() {
+                            world.entity_mut(child).insert((WorldAssetRoot(scene), Transform::default(), ChildOf(hound)));
+                        } else {
+                            world.despawn(child);
+                        }
+                    });
                     model.child = Some(child);
                 }
                 _ => {}
@@ -309,8 +319,8 @@ pub(super) fn put_on_model(
         let legs: Option<Vec<Part>> = LEGS.iter().map(|leg| part(leg)).collect();
         let (Some(legs), Some(head)) = (legs, part(HEAD)) else {
             warn!("{MODEL_PATH}: missing a required node ({HEAD} and {LEGS:?}), staying a box");
-            commands.entity(child).despawn();
-            commands.entity(hound).insert(Settled);
+            commands.entity(child).try_despawn();
+            commands.entity(hound).try_insert(Settled);
             continue;
         };
         let bound = HoundRig {
@@ -325,15 +335,17 @@ pub(super) fn put_on_model(
             if name.starts_with(EYE_PREFIX) {
                 for piece in std::iter::once(*node).chain(children.iter_descendants(*node)) {
                     if materials.contains(piece) {
-                        commands.entity(piece).insert(MeshMaterial3d(assets.eyes.clone()));
+                        commands.entity(piece).try_insert(MeshMaterial3d(assets.eyes.clone()));
                     }
                 }
             }
         }
         // The box pieces go: the root's body, and every piece under the hound's own pivots.
-        commands.entity(hound).remove::<Mesh3d>().insert((bound, Settled));
+        commands.entity(hound).queue_silenced(move |mut hound: EntityWorldMut| {
+            hound.remove::<Mesh3d>().insert((bound, Settled));
+        });
         for piece in children.iter_descendants(hound).filter(|piece| boxes.contains(*piece)) {
-            commands.entity(piece).insert(Visibility::Hidden);
+            commands.entity(piece).try_insert(Visibility::Hidden);
         }
     }
 }
@@ -416,5 +428,26 @@ mod tests {
             let all = [p.legs.to_vec(), vec![p.nod, p.lunge, p.jaw, p.tail_raise, p.tail_wag, p.bob, p.pitch]].concat();
             assert!(all.iter().all(|v| v.is_finite()), "{activity:?}");
         }
+    }
+
+    fn bare_rig() -> HoundRig {
+        let part = Part { entity: Entity::PLACEHOLDER, rest: Transform::default() };
+        HoundRig { legs: [part; 4], head: part, jaw: None, tail: None, torso: None }
+    }
+
+    #[test]
+    fn a_hound_despawned_before_its_model_is_requested_does_not_panic() {
+        let mut world = World::new();
+        let hound = world.spawn(bare_rig()).id();
+        crate::enemies::race::race_a_despawn(&mut world, hound, request_model);
+    }
+
+    #[test]
+    fn a_living_boxy_hound_settles() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let hound = world.spawn(bare_rig()).id();
+        world.run_system_once(request_model).unwrap();
+        assert!(world.get::<Settled>(hound).is_some());
     }
 }

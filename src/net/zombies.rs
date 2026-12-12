@@ -139,7 +139,7 @@ pub fn name_zombies(
 ) {
     for entity in &new {
         let id = ids.allocate(entity);
-        commands.entity(entity).insert(ZombieId(id));
+        commands.entity(entity).try_insert(ZombieId(id));
     }
 }
 
@@ -157,7 +157,7 @@ pub fn dress_elites(
     for (entity, id, transform) in &puppets {
         let Some(Tag::Elite(code)) = crowd.tag_of(id.0) else { continue };
         let Some(elite) = EliteTrait::from_code(code) else { continue };
-        commands.entity(entity).insert(Elite(elite));
+        commands.entity(entity).try_insert(Elite(elite));
         cues.write(PlayCue::new(Cue::EliteSpawn, Some(transform.translation)));
     }
 }
@@ -184,11 +184,11 @@ pub fn dress_allies(
 ) {
     for (entity, children) in &fresh {
         if let Some(assets) = &assets {
-            commands.entity(entity).insert(MeshMaterial3d(assets.ally.clone()));
+            commands.entity(entity).try_insert(MeshMaterial3d(assets.ally.clone()));
         }
         for child in children.iter() {
             if hit_areas.contains(child) {
-                commands.entity(child).remove::<(Collider, CollisionLayers)>();
+                commands.entity(child).try_remove::<(Collider, CollisionLayers)>();
             }
         }
     }
@@ -198,7 +198,7 @@ pub fn dress_allies(
     for (entity, id) in &guards {
         if crowd.tag_of(id.0) == Some(Tag::Bodyguard) {
             let material = materials.add(glow(Family::Grit.colour()));
-            commands.entity(entity).insert((MeshMaterial3d(material), PuppetBodyguard));
+            commands.entity(entity).try_insert((MeshMaterial3d(material), PuppetBodyguard));
         }
     }
 }
@@ -490,14 +490,14 @@ pub fn show_zombies(
                 scale_puppet(&mut commands, entity, boss_scale(body));
             }
             if glimpses.ally {
-                commands.entity(entity).insert(PuppetAlly);
+                commands.entity(entity).try_insert(PuppetAlly);
             }
             ids.insert(id, entity);
             continue;
         };
         let Ok((mut transform, zombie, mut was, falling, sapper, burst, striking, is_ally)) = puppets.get_mut(entity) else { continue };
         if glimpses.ally && !is_ally {
-            commands.entity(entity).insert(PuppetAlly);
+            commands.entity(entity).try_insert(PuppetAlly);
         }
         if transform.translation != at.position {
             transform.translation = at.position;
@@ -510,7 +510,7 @@ pub fn show_zombies(
             scale_puppet(&mut commands, entity, boss_scale(body));
         }
         if dying && !falling {
-            commands.entity(entity).insert(Dying::default());
+            commands.entity(entity).try_insert(Dying::default());
         }
         // A body falling over is turned by that, not by where it was facing.
         if !dying && !falling {
@@ -537,7 +537,7 @@ pub fn show_zombies(
                 }
             }
             Some((SpecialBody::NovaCrawler, true)) if !burst => {
-                commands.entity(entity).insert(Burst);
+                commands.entity(entity).try_insert(Burst);
                 show_gas(&mut commands, &assets.nova, at.position);
             }
             _ => {}
@@ -558,7 +558,7 @@ pub fn show_zombies(
         crowd.glimpses.remove(&id);
         crowd.tags.remove(&id);
         if let Some(entity) = ids.entity(id) {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }
@@ -673,5 +673,33 @@ mod tests {
         crowd.hear(&at(false), Vec3::ZERO);
         assert!(crowd.glimpses[&4].ally);
     }
-}
 
+    #[test]
+    fn a_zombie_despawned_before_it_is_named_does_not_panic() {
+        let mut world = World::new();
+        world.init_resource::<ZombieIds>();
+        let zombie = world.spawn(Zombie::new_for_test(100.0)).id();
+        crate::enemies::race::race_a_despawn(&mut world, zombie, name_zombies);
+    }
+
+    #[test]
+    fn a_puppet_despawned_before_it_is_dressed_as_an_elite_does_not_panic() {
+        let mut world = World::new();
+        world.init_resource::<Messages<PlayCue>>();
+        world.init_resource::<Crowd>();
+        world.resource_mut::<Crowd>().tag(7, Tag::Elite(EliteTrait::Rallying.code()));
+        let puppet = world.spawn((Puppet, ZombieId(7), Transform::default())).id();
+        crate::enemies::race::race_a_despawn(&mut world, puppet, dress_elites);
+    }
+
+    #[test]
+    fn a_puppet_despawned_before_it_is_dressed_as_an_ally_does_not_panic() {
+        let mut world = World::new();
+        world.init_resource::<Crowd>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.resource_mut::<Crowd>().tag(9, Tag::Bodyguard);
+        let puppet = world.spawn((PuppetAlly, ZombieId(9))).id();
+        world.spawn((ChildOf(puppet),));
+        crate::enemies::race::race_a_despawn(&mut world, puppet, dress_allies);
+    }
+}

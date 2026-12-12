@@ -1018,17 +1018,19 @@ fn fire_pools(
             let zombie_feet = zombie_at.translation - Vec3::Y * 0.5;
             if body.special_kind().is_none() && in_fire(at, zombie_feet) {
                 alight += 1;
-                commands
-                    .entity(zombie)
-                    .insert(PoolBurning {
-                        killer: pool.killer,
-                        left: NAPALM_POOL_BURN_SECS,
-                    })
-                    .with_child((
-                        Mesh3d(assets.flame.clone()),
-                        MeshMaterial3d(assets.fire.clone()),
-                        Transform::from_xyz(0.0, 0.2, 0.0),
-                    ));
+                let burning = PoolBurning {
+                    killer: pool.killer,
+                    left: NAPALM_POOL_BURN_SECS,
+                };
+                let flame = (
+                    Mesh3d(assets.flame.clone()),
+                    MeshMaterial3d(assets.fire.clone()),
+                    Transform::from_xyz(0.0, 0.2, 0.0),
+                );
+                // The Zombie may be despawned before this lands: then it burns no flame, rather than a panic.
+                commands.entity(zombie).queue_silenced(move |mut zombie: EntityWorldMut| {
+                    zombie.insert(burning).with_child(flame);
+                });
             }
         }
         if pool.ticks.done() {
