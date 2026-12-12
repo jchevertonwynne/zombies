@@ -3,7 +3,7 @@ use uuid::Uuid;
 use super::*;
 use crate::enemies::nav::{NavGraph, NavState};
 use crate::maps::map::MapId;
-use crate::storage::map_file::model::{self, DoorKind, NavEdits, OnWall, Opening, Prop, Wall, Window, Zone};
+use crate::storage::map_file::model::{self, AssetKind, AssetRef, DoorKind, NavEdits, OnWall, Opening, Prop, Wall, Window, Zone};
 
 const A: ZoneId = ZoneId(0);
 const B: ZoneId = ZoneId(1);
@@ -366,4 +366,26 @@ fn a_huge_footprint_is_bounded() {
     let graph = generated(&map);
     assert!(graph.nodes.len() <= MOST_NODES);
     assert_eq!(graph.problems, [PathProblem::TooBig]);
+}
+
+/// A custom model of a 6 x 0.5 m plank turned 45 degrees about Y, solid as `collider`, in a room.
+fn plank(collider: &str) -> MapFile {
+    let mut map = map_of(vec![room(v(0.0, 0.0), v(16.0, 16.0), 0.0)]);
+    let hash = "a".repeat(64);
+    map.assets = vec![AssetRef { hash: hash.clone(), kind: AssetKind::Model, ext: "glb".into() }];
+    map.props = vec![Prop { model: hash, at: model::Placement { at: [8.0, 0.0, 8.0], yaw: std::f32::consts::FRAC_PI_4 }, scale: 1.0, collider: Some(collider.into()), size: Some([6.0, 1.0, 0.5]) }];
+    map
+}
+
+#[test]
+fn a_custom_hull_at_a_slant_steers_by_the_turned_box_not_a_world_axes_one() {
+    // The plank runs from (8 - 2.1, 8 + 2.1) to (8 + 2.1, 8 - 2.1); the corner of its world-axes box
+    // at (9.4, 9.4) is empty ground a Zombie can walk.
+    let (corner_min, corner_max) = (v(9.2, 9.2), v(9.6, 9.6));
+    let graph = nav(generated(&plank("hull")));
+    none_pass(&graph, v(7.8, 7.8), v(8.2, 8.2));
+    assert!(graph.edges.iter().any(|edge| passes(graph.nodes[edge.from].at, graph.nodes[edge.to].at, corner_min, corner_max, 0.0)), "the corner is walked");
+    // A box collider is the world-axes box round the turned model, as the physics has it.
+    let graph = nav(generated(&plank("box")));
+    none_pass(&graph, corner_min, corner_max);
 }
