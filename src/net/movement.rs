@@ -506,6 +506,25 @@ fn a_puppet_is_posed_as_the_host_has_its_zombie() {
     assert_eq!(puppet.shown, Activity::Moving);
 }
 
+/// A Zombie winding up a swipe through a Barrier's Planks on the Host is seen doing it on every
+/// client, as it would be in the open: no new field on the wire.
+#[test]
+fn a_swipe_through_the_planks_is_seen_winding_up_on_the_client() {
+    use crate::maps::barrier::Entering;
+    use crate::maps::map::BarrierId;
+    let mut run = Run::new(1, 2, 0.0, 0);
+    let zombie = run.zombie(crate::maps::map::PLAYER_START + Vec3::new(8.0, 0.0, 4.0));
+    run.step(IDLE, 30);
+    let wind_up = crate::tuning::BARRIER_SWIPE_WIND_UP_SECS;
+    run.apps[0].world_mut().entity_mut(zombie).insert(Entering::winding_up(BarrierId(0), wind_up * 0.9));
+    run.step(IDLE, 12);
+    // The Host poses its own Zombie from its state; the client's puppet from the snapshot.
+    let Activity::Swinging { progress, .. } = run.puppets(1)[0].1.shown else {
+        panic!("the client shows {:?}", run.puppets(1)[0].1.shown);
+    };
+    assert!(progress < 1.0, "{progress}");
+}
+
 impl Run {
     /// A Special Zombie of `kind` on the Host's floor at `feet`, dressed as the game does.
     fn special(&mut self, feet: Vec3, kind: SpecialKind) -> Entity {

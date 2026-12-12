@@ -1297,6 +1297,10 @@ pub const BARRIER_ATTACK_SPOTS: usize = 3;
 pub const ZOMBIE_PLANK_TEAR_SECS: f32 = 1.5;
 /// A reach-through swipe hits for `ZOMBIE_SWIPE_DAMAGE` with this chance per swing, planked or not.
 pub const BARRIER_SWIPE_CHANCE: f64 = 0.5;
+/// A swipe that rolled a hit winds up for this long, the arm raised through the gap in the Planks,
+/// before it lands: the same as an open-field swipe, so a Player at a window can step back. The
+/// swipe whiffs if they are out of reach when it ends.
+pub const BARRIER_SWIPE_WIND_UP_SECS: f32 = ZOMBIE_WIND_UP_SECS;
 /// A Zombie at a window can swipe the Player only within this distance of the Zombie (90 in)…
 pub const BARRIER_SWIPE_PLAYER_DIST: f32 = 2.3;
 /// …and this distance of the Barrier (51 in).

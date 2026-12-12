@@ -404,6 +404,9 @@ enum Stage {
     /// The window is clear: holding its spot, still in its window pose, for `left` more seconds
     /// (its own roll of `vault_pause`) before the vault starts.
     Poised { spot: usize, left: f32 },
+    /// Winding up a swipe through the window that rolled a hit, `left` seconds from landing it.
+    /// It lands only if a Player is still in reach by then.
+    Swinging { spot: usize, left: f32 },
     /// Climbing in, in pose `variant`. A vault that has started always completes.
     Vaulting { elapsed: f32, from: Vec3, to: Vec3, variant: u8 },
 }
@@ -419,6 +422,12 @@ impl Entering {
             barrier,
             stage: Stage::Waiting(place),
         }
+    }
+
+    /// A Zombie at `barrier`'s attack spot 1, `left` seconds from landing a swipe through it.
+    #[cfg(test)]
+    pub(crate) fn winding_up(barrier: BarrierId, left: f32) -> Self {
+        Self { barrier, stage: Stage::Swinging { spot: 1, left } }
     }
 
     /// Whether it's at a window (not yet climbing in): a Monkey Bomb doesn't pull it away.
@@ -437,6 +446,9 @@ impl Entering {
             },
             // Still in the reaching pose of a tear, until its pause is up.
             Stage::Poised { .. } => AtWindow::Working { cycle: 0.5 },
+            Stage::Swinging { left, .. } => AtWindow::Swinging {
+                progress: (1.0 - left / BARRIER_SWIPE_WIND_UP_SECS).clamp(0.0, 1.0),
+            },
             Stage::Vaulting { variant, .. } => AtWindow::Vaulting { variant },
         }
     }
@@ -449,6 +461,8 @@ pub enum AtWindow {
     Approaching,
     /// At its spot, `cycle` of the way (0 to 1) to its next tear or swipe.
     Working { cycle: f32 },
+    /// Winding up a swipe through the window, `progress` of the way (0 to 1) to the blow.
+    Swinging { progress: f32 },
     /// Climbing in, in pose `variant` (below `ZOMBIE_VAULT_VARIATIONS`), which the Host picked.
     Vaulting { variant: u8 },
 }
@@ -686,7 +700,7 @@ pub(crate) fn enter_through_windows(
     let mut taken: Vec<(BarrierId, usize)> = zombies
         .iter()
         .filter_map(|(_, _, entering, _)| match entering.stage {
-            Stage::AtSpot { spot, .. } => Some((entering.barrier, spot)),
+            Stage::AtSpot { spot, .. } | Stage::Swinging { spot, .. } => Some((entering.barrier, spot)),
             _ => None,
         })
         .collect();
@@ -739,11 +753,12 @@ pub(crate) fn enter_through_windows(
                 }
                 match action {
                     SpotAction::Swipe => {
-                        if let Some(victim) = victim
-                            && rand::random_bool(BARRIER_SWIPE_CHANCE)
-                        {
-                            melee.strike(victim.entity, ZOMBIE_SWIPE_DAMAGE, transform.translation);
+                        // Roll first, so every wind-up is a real threat; the blow lands only if
+                        // a Player is still in reach when it ends.
+                        if victim.is_some() && rand::random_bool(BARRIER_SWIPE_CHANCE) {
+                            entering.stage = Stage::Swinging { spot, left: BARRIER_SWIPE_WIND_UP_SECS };
                             cues.write(PlayCue::new(Cue::ZombieAttack, Some(transform.translation)));
+                            continue;
                         }
                     }
                     SpotAction::Tear => {
@@ -775,6 +790,21 @@ pub(crate) fn enter_through_windows(
                     spot,
                     next: ZOMBIE_PLANK_TEAR_SECS,
                 };
+            }
+            Stage::Swinging { spot, left } => {
+                face(&mut transform, -out);
+                let left = left - dt;
+                if left > 0.0 {
+                    entering.stage = Stage::Swinging { spot, left };
+                    continue;
+                }
+                if let Some(victim) = players
+                    .iter()
+                    .find(|player| player.up && reach_through(player.centre, transform.translation, centre))
+                {
+                    melee.strike(victim.entity, ZOMBIE_SWIPE_DAMAGE, transform.translation);
+                }
+                entering.stage = Stage::AtSpot { spot, next: ZOMBIE_PLANK_TEAR_SECS };
             }
             Stage::Poised { spot, left } => {
                 let left = left - dt;
@@ -1395,5 +1425,68 @@ mod tests {
                 assert!(at.distance(window_centre(map, barrier)) < 1.0);
             }
         }
+    }
+
+    /// A Zombie at a Start Room window, winding up a swipe with `left` to go, and the Player
+    /// (feet at `feet`) it is reaching at.
+    fn winding_up_at_the_window(feet: Vec3, left: f32) -> (crate::enemies::zombie::headless::Sim, Entity) {
+        use crate::enemies::zombie::headless::Sim;
+        use crate::players::player::{Health, Player, take_hits};
+        let mut sim = Sim::new(60.0, |app| {
+            app.add_message::<PlankTorn>()
+                .add_message::<PlayCue>()
+                .insert_resource(crate::run::round::Round::shown(1, None))
+                .add_systems(FixedUpdate, enter_through_windows)
+                .add_systems(Update, take_hits.after(enter_through_windows));
+        });
+        let world = sim.world_mut();
+        let player = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+        world.entity_mut(player).insert(Health { current: PLAYER_MAX_HEALTH, max: PLAYER_MAX_HEALTH, since_hit: 0.0 });
+        world.get_mut::<Transform>(player).unwrap().translation = feet + Vec3::Y * (PLAYER_RADIUS + PLAYER_CAPSULE_LENGTH / 2.0);
+        let barrier = BarrierId(0);
+        let zombie = sim.spawn(spot_at(MapId::Greybox, barrier, 1), None);
+        sim.run(1);
+        sim.world_mut().entity_mut(zombie).insert(Entering::winding_up(barrier, left));
+        (sim, player)
+    }
+
+    fn health_of(sim: &mut crate::enemies::zombie::headless::Sim, player: Entity) -> f32 {
+        sim.world_mut().get::<crate::players::player::Health>(player).unwrap().current
+    }
+
+    /// Just inside the Start Room window, within reach of a Zombie at its spot.
+    const AT_THE_WINDOW: Vec3 = Vec3::new(-7.0, 0.0, 25.3);
+
+    #[test]
+    fn a_swipe_through_the_planks_lands_only_after_its_wind_up() {
+        let (mut sim, player) = winding_up_at_the_window(AT_THE_WINDOW, BARRIER_SWIPE_WIND_UP_SECS);
+        sim.run(sim.frames(BARRIER_SWIPE_WIND_UP_SECS - 0.1));
+        assert_eq!(health_of(&mut sim, player), PLAYER_MAX_HEALTH, "hit before the wind-up was over");
+        sim.run(sim.frames(0.3));
+        assert_eq!(health_of(&mut sim, player), PLAYER_MAX_HEALTH - ZOMBIE_SWIPE_DAMAGE);
+    }
+
+    #[test]
+    fn a_player_who_steps_back_during_the_wind_up_takes_no_damage() {
+        let (mut sim, player) = winding_up_at_the_window(AT_THE_WINDOW, BARRIER_SWIPE_WIND_UP_SECS);
+        sim.run(sim.frames(0.2));
+        sim.world_mut().get_mut::<Transform>(player).unwrap().translation.z -= 1.5;
+        sim.run(sim.frames(1.0));
+        assert_eq!(health_of(&mut sim, player), PLAYER_MAX_HEALTH, "the swipe landed on a Player out of reach");
+        // It went back to its cycle rather than staying wound up.
+        let zombie = sim.world_mut().query::<&Entering>().single(sim.world_mut()).unwrap().at_window();
+        assert!(!matches!(zombie, AtWindow::Swinging { .. }), "{zombie:?}");
+    }
+
+    #[test]
+    fn a_wind_up_shows_its_progress_to_the_animation() {
+        let progress = |left| match Entering::winding_up(BarrierId(0), left).at_window() {
+            AtWindow::Swinging { progress } => progress,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(progress(BARRIER_SWIPE_WIND_UP_SECS), 0.0);
+        assert!((progress(BARRIER_SWIPE_WIND_UP_SECS / 2.0) - 0.5).abs() < 1e-5);
+        assert_eq!(progress(0.0), 1.0);
+        assert_eq!(BARRIER_SWIPE_WIND_UP_SECS, ZOMBIE_WIND_UP_SECS, "as long as an open-field swipe");
     }
 }
