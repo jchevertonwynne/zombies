@@ -134,6 +134,7 @@ fn main() -> AppExit {
         .add_plugins(run::gauntlet::GauntletPlugin)
         .add_plugins(players::teammate::TeammatePlugin)
         .add_plugins(maps::generator::GeneratorPlugin)
+        .add_plugins(maps::script::MapScriptPlugin)
         .add_plugins(maps::shifting::ShiftingPlugin)
         .add_plugins(maps::surge::SurgePlugin)
         .add_plugins(maps::darkness::DarknessPlugin)

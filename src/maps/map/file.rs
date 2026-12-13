@@ -820,6 +820,11 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         (min - Vec2::splat(PLAN_MARGIN), max + Vec2::splat(PLAN_MARGIN))
     });
 
+    let scripts = crate::maps::script::read_scripts(&dir, &map).unwrap_or_else(|why| {
+        resolve.refuse(why);
+        Vec::new()
+    });
+
     let wrong = std::mem::take(&mut resolve.wrong);
     if !wrong.is_empty() {
         return Err(Unplayable(wrong));
@@ -910,6 +915,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         bulb_zones: leak(zones.bulb),
         plan,
         file,
+        scripts: leak(scripts),
     };
     Ok(Box::leak(Box::new(layout)))
 }
