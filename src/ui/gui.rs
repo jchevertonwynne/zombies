@@ -102,6 +102,27 @@ pub fn button(ui: &mut egui::Ui, label: &str, width: f32, colour: egui::Color32,
     ui.add_enabled(enabled, egui::Button::new(words).min_size(egui::vec2(width, BUTTON_HEIGHT)))
 }
 
+/// A full-window screen: `fill` over the whole window, which also stops clicks reaching what is
+/// under it, with the widgets `add` puts in it centred, across and down. `order` says which layer
+/// it is on: a screen opened over another takes a higher one.
+pub fn screen(ctx: &egui::Context, id: &str, order: egui::Order, fill: egui::Color32, add: impl FnOnce(&mut egui::Ui)) {
+    let window = ctx.content_rect();
+    // How tall the widgets were last frame, to centre them down the window.
+    let remembered = egui::Id::new((id, "height"));
+    let height = ctx.data(|data| data.get_temp::<f32>(remembered)).unwrap_or(0.0);
+    egui::Area::new(egui::Id::new(id)).order(order).fixed_pos(window.min).show(ctx, |ui| {
+        let (backdrop, _) = ui.allocate_exact_size(window.size(), egui::Sense::click());
+        ui.painter().rect_filled(backdrop, 0.0, fill);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(window).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
+            ui.add_space(((window.height() - height) / 2.0).max(0.0));
+            let top = ui.cursor().min.y;
+            add(ui);
+            let used = ui.cursor().min.y - top;
+            ctx.data_mut(|data| data.insert_temp(remembered, used));
+        });
+    });
+}
+
 /// A line of words in the HUD's look.
 pub fn label(ui: &mut egui::Ui, words: &str, size: f32, colour: egui::Color32) -> egui::Response {
     ui.label(egui::RichText::new(words).size(size).color(colour))

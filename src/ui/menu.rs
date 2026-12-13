@@ -2,11 +2,12 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy_egui::EguiSchedule;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
-use crate::players::controls::{Action, Binding, Bindings};
 use crate::ui::hud::{ROUND_RED, full_screen, text, with_commas};
+use crate::ui::gui::{GameUiCamera, GameUiPass};
 use crate::maps::library::Library;
 use crate::maps::map::{MapId, loaded_maps};
 use crate::ui::maps::{self, MapsButton};
@@ -21,11 +22,9 @@ use crate::storage::records::{
     format_time, lineage_line, map_heading, off_types, rank_line, record_run,
 };
 use crate::storage::map_file::MapHash;
-use crate::storage::settings::{SaveDir, Setting, Settings};
-use crate::authority::Authority;
+use crate::storage::settings::{SaveDir, Settings};
 use crate::run::party::Party;
-use crate::run::leave_run::{LEAVE_HOST_TEXT, LEAVE_JOINER_TEXT, LeaveRun};
-use crate::state::{Freeze, GameState, MainMenuScreen, Pause, PauseScreen, RunType, resume_to};
+use crate::state::{GameState, MainMenuScreen, RunType};
 
 const BUTTON_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
 const BUTTON_HOVER: Color = Color::srgba(0.3, 0.08, 0.06, 0.95);
@@ -42,8 +41,6 @@ pub enum MenuButton {
     Play,
     /// Opens the Co-op screen, or asks for a Name first.
     Coop,
-    /// Opens the Name screen from Settings.
-    EditName,
     /// Highlights a Mode on the Mode screen, remembering it as the last Mode.
     PickMode(Mode),
     /// Starts a Run in the highlighted Mode on the Map picked.
@@ -54,61 +51,16 @@ pub enum MenuButton {
     Quit,
     /// Back to the menu the current screen was opened from.
     Back,
-    Resume,
-    QuitToMainMenu,
-    /// Co-op's replacement for it: asks first.
-    LeaveRun,
-    /// Yes, leave (or end) the Run.
-    ConfirmLeave,
-    /// Step a Setting up (`true`) or down.
-    Adjust(Setting, bool),
     /// Show this Mode's Records.
     RecordsTab(Mode),
     /// Show the Records of Runs that started with this many Players.
     RecordsPlayers(u8),
-    /// Ask to confirm a reset.
-    AskReset(Reset),
-    ConfirmReset(Reset),
-    CancelReset,
     /// From Game Over: a new Run in the same Mode.
     PlayAgain,
     /// From Game Over.
     MainMenu,
     /// From a Co-op Game Over: the party returns to the Room it started from.
     BackToRoom,
-    /// Opens the Controls page over the Settings screen.
-    Controls,
-    /// Waits for the key or mouse button to bind an Action to.
-    Rebind(Action),
-    /// Puts every binding back to its default.
-    ResetControls,
-    /// Closes the Controls page.
-    CloseControls,
-}
-
-/// What a Settings reset wipes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reset {
-    /// Records & Lifetime Stats.
-    Records,
-    /// Gauntlet progress, leaving Records intact.
-    Gauntlet,
-}
-
-impl Reset {
-    fn button(self) -> &'static str {
-        match self {
-            Reset::Records => "Reset Records & Lifetime Stats",
-            Reset::Gauntlet => "Reset Gauntlet Progress",
-        }
-    }
-
-    fn warning(self) -> &'static str {
-        match self {
-            Reset::Records => "Every Run Record and Lifetime total will be lost.",
-            Reset::Gauntlet => "All Scrip, Unlocks, Ranks and Commendations will be lost. Records are kept.",
-        }
-    }
 }
 
 /// Sent when the Player confirms "Reset Gauntlet Progress". Gauntlet owns that progress and wipes
@@ -172,35 +124,6 @@ struct RecordsBoard;
 #[derive(Component)]
 struct ModeBoard;
 
-/// The root of a Settings screen, which the reset confirmation opens over.
-#[derive(Component)]
-struct SettingsScreen;
-
-/// A reset's "Are you sure?" confirmation.
-#[derive(Component)]
-struct ResetConfirmation;
-
-/// The text showing a Setting's current value.
-#[derive(Component)]
-struct SettingValue(Setting);
-
-/// The Controls page, opened over the Settings screen.
-#[derive(Component)]
-struct ControlsPage;
-
-/// The text on an Action's binding button.
-#[derive(Component)]
-struct BindingValue(Action);
-
-/// The prompt over the Controls page while it waits for a key, which also keeps clicks off the
-/// buttons under it.
-#[derive(Component)]
-struct ListeningPrompt;
-
-/// The Action the Controls page is waiting to bind, if any.
-#[derive(Resource, Default)]
-struct Rebinding(Option<Action>);
-
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -209,7 +132,6 @@ impl Plugin for MenuPlugin {
             .init_resource::<RecordsTab>()
             .init_resource::<RecordsPlayers>()
             .init_resource::<GameOverLines>()
-            .init_resource::<Rebinding>()
             .init_resource::<BackTo>()
             .init_resource::<Library>()
             .add_message::<ResetGauntletProgress>()
@@ -222,10 +144,6 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(MainMenuScreen::Root), spawn_main_menu)
             .add_systems(OnEnter(MainMenuScreen::Mode), (maps::read_chosen, spawn_mode_screen).chain())
             .add_systems(OnEnter(MainMenuScreen::Records), spawn_records)
-            .add_systems(OnEnter(MainMenuScreen::Settings), spawn_main_menu_settings)
-            .add_systems(OnEnter(PauseScreen::Root), spawn_pause_menu)
-            .add_systems(OnEnter(PauseScreen::Settings), spawn_pause_settings)
-            .add_systems(OnEnter(PauseScreen::LeaveRun), spawn_leave_confirm)
             .add_systems(
                 OnEnter(GameState::GameOver),
                 spawn_game_over.after(record_run),
@@ -250,17 +168,19 @@ impl Plugin for MenuPlugin {
                 Update,
                 play_again_key.run_if(in_state(GameState::GameOver)).run_if(crate::state::solo),
             )
-            .add_systems(Update, setting_values.run_if(resource_changed::<Settings>))
-            // Before anything else reads the keys, so Esc closes the page instead of backing out.
-            .add_systems(PreUpdate, capture_binding.after(bevy::input::InputSystems))
-            .add_systems(Update, binding_values)
             .add_systems(Update, main_menu_back.run_if(in_state(GameState::MainMenu)));
     }
 }
 
 /// There's no Player camera outside a Run, and UI needs a camera to draw on.
 fn spawn_menu_camera(mut commands: Commands) {
-    commands.spawn((Camera2d, DespawnOnExit(GameState::MainMenu)));
+    // The menu camera carries the game's egui screens until a Run's Player camera takes over.
+    commands.spawn((
+        Camera2d,
+        GameUiCamera,
+        EguiSchedule::new(GameUiPass),
+        DespawnOnExit(GameState::MainMenu),
+    ));
 }
 
 /// A full-screen column of centred widgets. The Main Menu is opaque; Pause dims the frozen world.
@@ -821,437 +741,20 @@ fn play_again_key(input: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<G
     }
 }
 
-fn spawn_pause_menu(
-    mut commands: Commands,
-    run_type: Res<RunType>,
-    authority: Res<State<Authority>>,
-    access: Res<crate::run::dev::DevAccess>,
-) {
-    let menu = screen(&mut commands, DIM_BACKGROUND, |menu| {
-        menu.spawn((
-            text("PAUSED", 64.0, Color::WHITE),
-            Node {
-                margin: UiRect::bottom(px(24.0)),
-                ..default()
-            },
-        ));
-        button(menu, "Resume", MenuButton::Resume, 320.0);
-        button(menu, "Settings", MenuButton::Settings, 320.0);
-        // The Host's choice of who may use Cheats, for the rest of the Co-op Run.
-        if run_type.is_coop() && *authority.get() == Authority::Host {
-            crate::ui::cheat_panel::dev_mode_button(menu, access.0);
-        }
-        if run_type.is_coop() {
-            button(menu, "Leave Run", MenuButton::LeaveRun, 320.0);
-        } else {
-            button(menu, "Quit to Main Menu", MenuButton::QuitToMainMenu, 320.0);
-        }
-    });
-    commands
-        .entity(menu)
-        .insert(DespawnOnExit(PauseScreen::Root));
-}
-
-/// Co-op's "Leave Run?" confirm, asking the Host whether to end the Run for everyone.
-fn spawn_leave_confirm(mut commands: Commands, authority: Res<State<Authority>>) {
-    let question = match authority.get() {
-        Authority::Host => LEAVE_HOST_TEXT,
-        Authority::Client => LEAVE_JOINER_TEXT,
-    };
-    let menu = screen(&mut commands, DIM_BACKGROUND, |menu| {
-        menu.spawn((
-            text(question, 36.0, Color::WHITE),
-            Node {
-                margin: UiRect::bottom(px(24.0)),
-                ..default()
-            },
-        ));
-        button(menu, "Leave Run", MenuButton::ConfirmLeave, 320.0);
-        button(menu, "Stay", MenuButton::Back, 320.0);
-    });
-    commands
-        .entity(menu)
-        .insert(DespawnOnExit(PauseScreen::LeaveRun));
-}
-
-fn settings_screen(
-    commands: &mut Commands,
-    settings: &Settings,
-    background: Color,
-    with_name: bool,
-) -> Entity {
-    screen(commands, background, |screen| {
-        screen.spawn((
-            text("SETTINGS", 64.0, Color::WHITE),
-            Node {
-                margin: UiRect::bottom(px(24.0)),
-                ..default()
-            },
-        ));
-        // The general Settings on the left, the Special Zombies group on the right.
-        screen
-            .spawn((
-                Scrollable,
-                ScrollPosition::default(),
-                Node {
-                    column_gap: px(48.0),
-                    align_items: AlignItems::FlexStart,
-                    // Scrolls when the rows are taller than the window leaves room for.
-                    max_height: vh(55.0),
-                    max_width: percent(100.0),
-                    overflow: Overflow::scroll_y(),
-                    ..default()
-                },
-            ))
-            .with_children(|columns| {
-                settings_column(columns, settings, None, &Setting::ALL);
-                settings_column(
-                    columns,
-                    settings,
-                    Some("Special Zombies"),
-                    &Setting::SPECIAL_ZOMBIES,
-                );
-            });
-        screen.spawn(Node {
-            height: px(16.0),
-            ..default()
-        });
-        if with_name {
-            let name = if settings.name.is_empty() {
-                "Name: not set".to_string()
-            } else {
-                format!("Name: {}", settings.name)
-            };
-            button(screen, &name, MenuButton::EditName, 440.0);
-        }
-        button(screen, "Controls", MenuButton::Controls, 440.0);
-        for reset in [Reset::Records, Reset::Gauntlet] {
-            button(screen, reset.button(), MenuButton::AskReset(reset), 440.0);
-        }
-        button(screen, "Back", MenuButton::Back, 280.0);
-    })
-}
-
-/// A column of Settings rows, under an optional group heading.
-fn settings_column(
-    parent: &mut ChildSpawnerCommands,
-    settings: &Settings,
-    heading: Option<&str>,
-    rows: &[Setting],
-) {
-    parent
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(14.0),
-            ..default()
-        })
-        .with_children(|column| {
-            if let Some(heading) = heading {
-                column.spawn(text(heading, 26.0, HINT_GREY));
-            }
-            for &setting in rows {
-                setting_row(column, settings, setting);
-            }
-        });
-}
-
-/// One Setting: its label, "<", its value and ">".
-fn setting_row(parent: &mut ChildSpawnerCommands, settings: &Settings, setting: Setting) {
-    parent
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            column_gap: px(12.0),
-            ..default()
-        })
-        .with_children(|row| {
-            row.spawn((
-                text(setting.label(), 26.0, Color::WHITE),
-                Node {
-                    width: px(220.0),
-                    ..default()
-                },
-            ));
-            button(row, "<", MenuButton::Adjust(setting, false), 48.0);
-            row.spawn((Node {
-                width: px(110.0),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },))
-                .with_child((
-                    SettingValue(setting),
-                    text(settings.display(setting), 26.0, Color::WHITE),
-                ));
-            button(row, ">", MenuButton::Adjust(setting, true), 48.0);
-        });
-}
-
-/// Opens the reset confirmation over the Settings screen.
-fn spawn_reset_confirmation(commands: &mut Commands, settings_screen: Entity, reset: Reset) {
-    commands.entity(settings_screen).with_children(|parent| {
-        parent
-            .spawn((
-                ResetConfirmation,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    row_gap: px(14.0),
-                    ..full_screen()
-                },
-                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.85)),
-                GlobalZIndex(20),
-            ))
-            .with_children(|confirm| {
-                confirm.spawn(text(format!("{}?", reset.button()), 40.0, Color::WHITE));
-                confirm.spawn((
-                    text(reset.warning(), 24.0, HINT_GREY),
-                    Node {
-                        margin: UiRect::bottom(px(16.0)),
-                        ..default()
-                    },
-                ));
-                colored_button(
-                    confirm,
-                    "Reset",
-                    MenuButton::ConfirmReset(reset),
-                    280.0,
-                    ROUND_RED,
-                );
-                button(confirm, "Cancel", MenuButton::CancelReset, 280.0);
-            });
-    });
-}
-
-/// Opens the Controls page over the Settings screen: every Action and the key it's on.
-fn spawn_controls_page(commands: &mut Commands, settings_screen: Entity, bindings: &Bindings) {
-    commands.entity(settings_screen).with_children(|parent| {
-        parent
-            .spawn((
-                ControlsPage,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    row_gap: px(10.0),
-                    ..full_screen()
-                },
-                // Opaque: the Settings rows under it would read through any dimming.
-                BackgroundColor(MENU_BACKGROUND),
-                GlobalZIndex(20),
-            ))
-            .with_children(|page| {
-                page.spawn(text("CONTROLS", 52.0, Color::WHITE));
-                page.spawn((
-                    text("Click a binding, then press the key or mouse button to put it on.", 20.0, HINT_GREY),
-                    Node {
-                        margin: UiRect::bottom(px(8.0)),
-                        ..default()
-                    },
-                ));
-                page.spawn((
-                    Scrollable,
-                    ScrollPosition::default(),
-                    Node {
-                        column_gap: px(48.0),
-                        // Scrolls when the bindings are taller than the window leaves room for.
-                        max_height: vh(66.0),
-                        max_width: percent(100.0),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
-                ))
-                .with_children(|columns| {
-                    let (left, right) = Action::ALL.split_at(Action::ALL.len().div_ceil(2));
-                    for actions in [left, right] {
-                        columns
-                            .spawn(Node {
-                                flex_direction: FlexDirection::Column,
-                                row_gap: px(8.0),
-                                ..default()
-                            })
-                            .with_children(|column| {
-                                for &action in actions {
-                                    binding_row(column, action, bindings.get(action));
-                                }
-                            });
-                    }
-                });
-                page.spawn(Node {
-                    column_gap: px(16.0),
-                    margin: UiRect::top(px(12.0)),
-                    ..default()
-                })
-                .with_children(|row| {
-                    button(row, "Reset to Defaults", MenuButton::ResetControls, 280.0);
-                    button(row, "Back", MenuButton::CloseControls, 200.0);
-                });
-            });
-    });
-}
-
-/// One Action: its label and a button showing what it's bound to.
-fn binding_row(parent: &mut ChildSpawnerCommands, action: Action, binding: Binding) {
-    parent
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            column_gap: px(12.0),
-            ..default()
-        })
-        .with_children(|row| {
-            row.spawn((
-                text(action.label(), 22.0, Color::WHITE),
-                Node {
-                    width: px(200.0),
-                    ..default()
-                },
-            ));
-            row.spawn((
-                Button,
-                Hovered::default(),
-                MenuButtonLook,
-                MenuButton::Rebind(action),
-                Node {
-                    width: px(170.0),
-                    height: px(36.0),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                BackgroundColor(BUTTON_IDLE),
-            ))
-            .with_child((BindingValue(action), text(binding.name(), 22.0, Color::WHITE)));
-        });
-}
-
-/// Shows the waiting prompt over the Controls page.
-fn spawn_listening_prompt(commands: &mut Commands, page: Entity, action: Action) {
-    commands.entity(page).with_children(|parent| {
-        parent
-            .spawn((
-                ListeningPrompt,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    row_gap: px(12.0),
-                    ..full_screen()
-                },
-                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.8)),
-                GlobalZIndex(30),
-            ))
-            .with_children(|prompt| {
-                prompt.spawn(text(format!("Press a key or mouse button for {}", action.label()), 32.0, Color::WHITE));
-                prompt.spawn(text("Esc to cancel", 22.0, HINT_GREY));
-            });
-    });
-}
-
-/// While the Controls page is open, Esc closes it (or cancels a rebind) rather than backing out
-/// of Settings. While it waits, the next bindable key press, or mouse button release, is bound.
-/// A mouse button binds on release, so letting go of it doesn't click a button underneath.
-fn capture_binding(
-    mut commands: Commands,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    pages: Query<Entity, With<ControlsPage>>,
-    prompts: Query<Entity, With<ListeningPrompt>>,
-    mut rebinding: ResMut<Rebinding>,
-    mut settings: ResMut<Settings>,
-) {
-    let Ok(page) = pages.single() else {
-        if rebinding.0.is_some() {
-            rebinding.0 = None;
-        }
-        return;
-    };
-    let stop_listening = |commands: &mut Commands, rebinding: &mut Rebinding| {
-        rebinding.0 = None;
-        for prompt in &prompts {
-            commands.entity(prompt).despawn();
-        }
-    };
-    if keys.clear_just_pressed(KeyCode::Escape) {
-        if rebinding.0.is_some() {
-            stop_listening(&mut commands, &mut rebinding);
-        } else {
-            commands.entity(page).despawn();
-        }
-        return;
-    }
-    let Some(action) = rebinding.0 else { return };
-    let key = keys.get_just_pressed().copied().find(|&key| Binding::bindable_key(key));
-    let pressed = key.map(Binding::Key).or_else(|| {
-        mouse.get_just_released().copied().find(|&button| Binding::bindable_mouse(button)).map(Binding::Mouse)
-    });
-    if let Some(binding) = pressed {
-        if let Some(key) = key {
-            keys.clear_just_pressed(key);
-        }
-        settings.bindings.set(action, binding);
-        stop_listening(&mut commands, &mut rebinding);
-    }
-}
-
-/// Binding buttons show their key, or that they're waiting for one.
-fn binding_values(settings: Res<Settings>, rebinding: Res<Rebinding>, mut values: Query<(&BindingValue, &mut Text)>) {
-    for (BindingValue(action), mut text) in &mut values {
-        let shown = if rebinding.0 == Some(*action) {
-            "...".to_string()
-        } else {
-            settings.bindings.get(*action).name().to_string()
-        };
-        if text.0 != shown {
-            text.0 = shown;
-        }
-    }
-}
-
-fn spawn_main_menu_settings(mut commands: Commands, settings: Res<Settings>) {
-    let screen = settings_screen(&mut commands, &settings, MENU_BACKGROUND, true);
-    commands
-        .entity(screen)
-        .insert((SettingsScreen, DespawnOnExit(MainMenuScreen::Settings)));
-}
-
-fn spawn_pause_settings(mut commands: Commands, settings: Res<Settings>) {
-    let screen = settings_screen(&mut commands, &settings, DIM_BACKGROUND, false);
-    commands
-        .entity(screen)
-        .insert((SettingsScreen, DespawnOnExit(PauseScreen::Settings)));
-}
-
 /// A button was clicked (pressed and released over it).
 fn activate_button(
     activate: On<Activate>,
-    mut commands: Commands,
     buttons: Query<&MenuButton>,
-    settings_screen: Query<Entity, With<SettingsScreen>>,
-    confirmation: Query<Entity, With<ResetConfirmation>>,
     (mut mode, mut map): (ResMut<Mode>, ResMut<MapId>),
-    (mut tab, mut records_players, mut records): (
-        ResMut<RecordsTab>,
-        ResMut<RecordsPlayers>,
-        ResMut<RecordsFile>,
-    ),
-    (controls_page, mut rebinding): (Query<Entity, With<ControlsPage>>, ResMut<Rebinding>),
-    mut reset_gauntlet: MessageWriter<ResetGauntletProgress>,
+    (mut tab, mut records_players): (ResMut<RecordsTab>, ResMut<RecordsPlayers>),
     main_menu: Option<Res<State<MainMenuScreen>>>,
     mut settings: ResMut<Settings>,
     mut next_game: ResMut<NextState<GameState>>,
     mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
-    (mut next_pause, freeze, run_type, authority): (
-        ResMut<NextState<Pause>>,
-        Res<Freeze>,
-        Res<RunType>,
-        Res<State<Authority>>,
-    ),
-    (mut next_pause_screen, mut leaves): (ResMut<NextState<PauseScreen>>, MessageWriter<LeaveRun>),
     mut exit: MessageWriter<AppExit>,
     (mut back_to, mut party, library): (ResMut<BackTo>, Option<ResMut<Party>>, Res<Library>),
 ) {
     let main_menu = main_menu.map(|screen| *screen.get());
-    let in_main_menu = main_menu.is_some();
     let Ok(action) = buttons.get(activate.entity) else {
         return;
     };
@@ -1279,10 +782,6 @@ fn activate_button(
                 MainMenuScreen::Coop
             });
         }
-        MenuButton::EditName => {
-            back_to.name = MainMenuScreen::Settings;
-            next_main_menu.set(MainMenuScreen::Name);
-        }
         MenuButton::Armory => {
             back_to.armory = MainMenuScreen::Mode;
             next_main_menu.set(MainMenuScreen::Armory);
@@ -1302,70 +801,13 @@ fn activate_button(
             }
         }
         MenuButton::Records => next_main_menu.set(MainMenuScreen::Records),
-        MenuButton::Settings if in_main_menu => next_main_menu.set(MainMenuScreen::Settings),
-        MenuButton::Settings => next_pause_screen.set(PauseScreen::Settings),
-        MenuButton::Back if in_main_menu => next_main_menu.set(back_from(main_menu, &back_to)),
-        MenuButton::Back => next_pause_screen.set(PauseScreen::Root),
+        MenuButton::Settings => next_main_menu.set(MainMenuScreen::Settings),
+        MenuButton::Back => next_main_menu.set(back_from(main_menu, &back_to)),
         MenuButton::Quit => {
             exit.write(AppExit::Success);
         }
-        MenuButton::Resume => next_pause.set(resume_to(&freeze, *run_type)),
-        MenuButton::QuitToMainMenu => next_game.set(GameState::MainMenu),
-        MenuButton::LeaveRun => next_pause_screen.set(PauseScreen::LeaveRun),
-        // The Record is saved on the way out, as for any quit. The network layer reads `LeaveRun`.
-        MenuButton::ConfirmLeave => {
-            leaves.write(LeaveRun {
-                ends_run: *authority.get() == Authority::Host,
-            });
-            next_game.set(GameState::MainMenu);
-        }
-        MenuButton::Adjust(setting, up) => settings.adjust(setting, up),
         MenuButton::RecordsTab(mode) => tab.0 = mode,
         MenuButton::RecordsPlayers(count) => records_players.0 = count,
-        MenuButton::Controls => {
-            if controls_page.is_empty()
-                && let Ok(screen) = settings_screen.single()
-            {
-                spawn_controls_page(&mut commands, screen, &settings.bindings);
-            }
-        }
-        MenuButton::Rebind(action) => {
-            if rebinding.0.is_none()
-                && let Ok(page) = controls_page.single()
-            {
-                rebinding.0 = Some(action);
-                spawn_listening_prompt(&mut commands, page, action);
-            }
-        }
-        MenuButton::ResetControls => {
-            if settings.bindings != Bindings::default() {
-                settings.bindings = Bindings::default();
-            }
-        }
-        MenuButton::CloseControls => {
-            for page in &controls_page {
-                commands.entity(page).despawn();
-            }
-        }
-        MenuButton::AskReset(reset) => {
-            if confirmation.is_empty()
-                && let Ok(screen) = settings_screen.single()
-            {
-                spawn_reset_confirmation(&mut commands, screen, reset);
-            }
-        }
-        MenuButton::ConfirmReset(_) | MenuButton::CancelReset => {
-            match *action {
-                MenuButton::ConfirmReset(Reset::Records) => *records = RecordsFile::default(),
-                MenuButton::ConfirmReset(Reset::Gauntlet) => {
-                    reset_gauntlet.write(ResetGauntletProgress);
-                }
-                _ => {}
-            }
-            for entity in &confirmation {
-                commands.entity(entity).despawn();
-            }
-        }
     }
 }
 
@@ -1379,12 +821,6 @@ fn highlight_buttons(
             (false, false) => BUTTON_IDLE,
         };
         background.set_if_neq(BackgroundColor(color));
-    }
-}
-
-fn setting_values(settings: Res<Settings>, mut values: Query<(&SettingValue, &mut Text)>) {
-    for (SettingValue(setting), mut text) in &mut values {
-        text.0 = settings.display(*setting);
     }
 }
 
@@ -1471,5 +907,28 @@ mod records_page_tests {
         let lines = page(RecordsFile::default(), KnownMaps::default());
         assert_eq!(lines.iter().filter(|line| *line == "No Records yet.").count(), MapId::ALL.len());
         assert!(!lines.iter().any(|line| line.contains(" by ")), "{lines:?}");
+    }
+}
+
+#[cfg(test)]
+mod menu_camera_tests {
+    use bevy::ecs::schedule::ScheduleLabel;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy_egui::EguiContext;
+
+    use super::*;
+
+    #[test]
+    fn the_main_menu_camera_carries_the_games_egui_screens() {
+        let mut app = App::new();
+        app.add_observer(|add: On<Add<GameUiCamera>>, mut commands: Commands| {
+            let _ = (add.entity, &mut commands);
+        });
+        app.world_mut().run_system_once(spawn_menu_camera).unwrap();
+        let mut cameras = app.world_mut().query_filtered::<EntityRef, With<Camera2d>>();
+        let camera = cameras.single(app.world()).unwrap();
+        assert!(camera.contains::<GameUiCamera>());
+        assert_eq!(camera.get::<EguiSchedule>().map(|schedule| schedule.0), Some(GameUiPass.intern()));
+        assert!(camera.contains::<EguiContext>());
     }
 }

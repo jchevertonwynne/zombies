@@ -6,3 +6,5 @@ pub mod gui;
 pub mod hud;
 pub mod maps;
 pub mod menu;
+pub mod pause;
+pub mod settings;
