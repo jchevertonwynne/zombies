@@ -24,7 +24,7 @@ use super::play::{Prediction, Roster, Wire};
 use super::protocol::{HOST, Peer, Seat, ToHost, ToPlayer, encode};
 use super::remote::Remote;
 use super::zombies::{Crowd, Tag, ZombieId};
-use crate::run::dev::{Cheat, CheatRequest, DevAccess, DevMode};
+use crate::run::dev::{Cheat, CheatRequest, DevAccess, DevMode, DevTimeScale, TimeStep};
 use crate::run::gauntlet::Elite;
 use crate::run::gauntlet::win::WinChoice;
 use crate::storage::records::{RunElitesKilled, RunTainted};
@@ -331,6 +331,9 @@ pub enum WorldEvent {
     Tainted,
     /// Who may use Cheats now: told when the Host changes it, and to a Player who comes back.
     DevMode(DevMode),
+    /// The pace of the Run's clock (`TimeStep::index`): told when the Host's changes, and to a
+    /// Player who comes back. Every machine runs its clock at it.
+    TimeScale(u8),
     /// To one Player, the Cheat toggles they have on (`Cheats::toggles`): told when they change,
     /// and to a Player who comes back.
     Cheats(u8),
@@ -428,6 +431,8 @@ pub struct Mirror {
     tainted: bool,
     /// The Developer mode setting as last told.
     dev: DevMode,
+    /// The pace of the clock as last told.
+    time_scale: TimeStep,
     /// The Boss's health as last told (0 for none), and when.
     boss_health: u8,
     boss_told: Option<f32>,
@@ -524,6 +529,7 @@ pub fn add(app: &mut App) {
         .add_message::<PickOffer>()
         .add_message::<CheatRequest>()
         .init_resource::<DevAccess>()
+        .init_resource::<DevTimeScale>()
         .add_message::<RerollOffer>()
         .add_message::<BanishCard>()
         .add_message::<ToolUsed>()
@@ -568,7 +574,7 @@ pub fn add(app: &mut App) {
                 tell_perks,
                 tell_held,
                 tell_status,
-                (tell_health, tell_points, tell_tallies, tell_tags, tell_elites_killed, tell_taint, tell_dev),
+                (tell_health, tell_points, tell_tallies, tell_tags, tell_elites_killed, tell_taint, tell_dev, tell_time_scale),
                 tell_hurts,
                 tell_offers,
                 tell_gauntlet,
@@ -592,7 +598,7 @@ pub fn add(app: &mut App) {
                 tell_aftereffect,
                 catch_up_world,
                 catch_up_player,
-                catch_up_tags.after(tell_tags).after(tell_elites_killed).after(tell_taint).after(tell_dev),
+                catch_up_tags.after(tell_tags).after(tell_elites_killed).after(tell_taint).after(tell_dev).after(tell_time_scale),
                 (cosmetics::tell_frosts, cosmetics::tell_capstones, cosmetics::tell_cues, bosses::tell_boss_health, choice::tell_choice, choice::tell_challenge),
                 bosses::catch_up_boss.after(bosses::tell_boss_health),
                 choice::catch_up_choice.after(choice::tell_choice).after(catch_up_world),
@@ -642,7 +648,7 @@ pub fn add(app: &mut App) {
         )
         .add_systems(
             Update,
-            (hear_tags, hear_elites_killed, hear_taint, hear_dev, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, bosses::hear_boss_health, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
+            (hear_tags, hear_elites_killed, hear_taint, hear_dev, hear_time_scale, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, bosses::hear_boss_health, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
                 .after(release_events)
                 .run_if(resource_exists::<Prediction>)
                 .run_if(resource_exists::<NetIds>)
@@ -1262,6 +1268,14 @@ fn tell_dev(mut tell: Tell, mut mirror: ResMut<Mirror>, access: Res<DevAccess>) 
     }
 }
 
+/// Tells everyone the pace of the clock, whenever the Host's differs from what was told.
+fn tell_time_scale(mut tell: Tell, mut mirror: ResMut<Mirror>, scale: Res<DevTimeScale>) {
+    if mirror.time_scale != scale.0 {
+        mirror.time_scale = scale.0;
+        tell.all(&WorldEvent::TimeScale(scale.0.index()));
+    }
+}
+
 /// Brings a Player who has come back up to date on the live tags and the Elites killed.
 fn catch_up_tags(mut tell: Tell, mut returned: MessageReader<SeatReturned>, mirror: Res<Mirror>) {
     for &SeatReturned { seat } in returned.read() {
@@ -1278,6 +1292,9 @@ fn catch_up_tags(mut tell: Tell, mut returned: MessageReader<SeatReturned>, mirr
             tell.to(peer, &WorldEvent::Tainted);
         }
         tell.to(peer, &WorldEvent::DevMode(mirror.dev));
+        if mirror.time_scale != TimeStep::Normal {
+            tell.to(peer, &WorldEvent::TimeScale(mirror.time_scale.index()));
+        }
     }
 }
 
@@ -2358,6 +2375,18 @@ fn hear_dev(mut heard: MessageReader<Heard>, mut access: ResMut<DevAccess>) {
             && access.0 != *dev
         {
             access.0 = *dev;
+        }
+    }
+}
+
+/// The pace of the clock, by the Host's word.
+fn hear_time_scale(mut heard: MessageReader<Heard>, mut scale: ResMut<DevTimeScale>) {
+    for Heard(event) in heard.read() {
+        if let WorldEvent::TimeScale(index) = *event {
+            let step = TimeStep::from_index(index);
+            if scale.0 != step {
+                scale.0 = step;
+            }
         }
     }
 }
