@@ -410,11 +410,14 @@ impl Plugin for PartyPlugin {
                 (
                     launch.run_if(launching),
                     (hear_host, free_seat, remote_unlocks, end_alone),
-                    back_to_room.run_if(wants_back),
                 )
                     .chain(),
             )
-            .add_systems(Last, leave_on_exit.run_if(on_message::<AppExit>));
+            // The Run's resources are taken away only once every system of the frame that may use
+            // them is done: a run condition on a group of systems is asked once, before the first
+            // of them, so taking them in the middle of `Update` left later systems without them
+            // (#727).
+            .add_systems(Last, (leave_on_exit.run_if(on_message::<AppExit>), back_to_room.run_if(wants_back)).chain());
     }
 }
 
