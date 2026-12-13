@@ -35,3 +35,15 @@ cue is the airlock hiss with that chime on it).
 (equal-power cross-fade), layers and, for the Range's thud, convolves with a cathedral impulse response (`afir`), then hands each slot to
 `process.py`. Its docstring lists the sources and where it departs from the look decision (no recording of a shelf on rails exists, and
 Kenney's sounds have no direct download).
+
+`announcer.py` takes the dev's own recordings of the eight announcer lines (#345), one take per line in a folder
+(`max_ammo.wav` ... `sapper_warning.wav`; `--list` names them), cuts the silence, puts each through a radio and
+megaphone filter (telephone band, presence bump, compression, soft clip, a horn slap and a little hiss), lays the
+espeak line's bellow back under the Sapper's warning, and hands it to `process.py` over the line's plain file in
+`assets/audio/announcer/`, with the licence `CC0 (recorded for this project)`. A line with no take keeps its espeak
+line from `tools/gen-sounds`, which stays the fallback.
+
+```
+python3 tools/audio/announcer.py ~/takes --render-only --keep /tmp/radio   # just listen
+python3 tools/audio/announcer.py ~/takes                                    # write them into assets/audio
+```
