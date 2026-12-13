@@ -1107,7 +1107,7 @@ fn refresh_room(
     let (view, mine) = (now.0.clone(), now.0.as_ref().map(|(_, seat)| *seat));
     *shown = Some(now);
     // A Custom Map shows who it is by and what it came from, on every machine.
-    let custom = session.map().filter(|map| !map.is_shipped()).and_then(|map| map.layout().file);
+    let custom = session.map().filter(|map| !map.is_shipped()).map(|map| map.layout().file);
     for row in &credit_row {
         commands.entity(row).despawn_children().with_children(|row| {
             if let Some(file) = custom {

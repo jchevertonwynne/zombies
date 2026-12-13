@@ -34,7 +34,7 @@ mod tests {
     const BALCONY_WINDOW: BarrierId = BarrierId(20);
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        MapId::Greybox.layout().file.expect("the Greybox is a Map File")
+        MapId::Greybox.layout().file
     }
 
     #[test]

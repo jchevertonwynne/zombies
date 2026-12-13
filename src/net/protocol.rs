@@ -152,10 +152,7 @@ pub struct RoomMap {
 impl RoomMap {
     /// The Host's `map`.
     pub fn of(map: MapId) -> Self {
-        let key = match map.layout().file {
-            Some(file) => MapKey::of(&file.map),
-            None => MapKey::shipped(map),
-        };
+        let key = MapKey::of(&map.layout().file.map);
         Self { key, name: map.name().to_string(), hash: map_hash(map) }
     }
 }
@@ -163,7 +160,7 @@ impl RoomMap {
 /// The hash of the Map File `map` is played from on this machine; `None` for a Map built into the
 /// game, which the build says already.
 pub fn map_hash(map: MapId) -> Option<[u8; 32]> {
-    map.layout().file.map(|file| *file.hash.as_bytes())
+    Some(*map.layout().file.hash.as_bytes())
 }
 
 impl RoomView {

@@ -156,6 +156,7 @@ impl Layout {
     }
 
     /// Whether the body `min`..`max` is wholly inside the Zone: inside its box and clear of its notches.
+    #[cfg(test)]
     pub fn holds(&self, zone: ZoneId, min: Vec3, max: Vec3) -> bool {
         let (lo, hi) = self.volume(zone);
         min.cmpge(lo).all() && max.cmple(hi).all() && !self.zone(zone).notches.iter().any(|&(a, b)| min.x < b.x && a.x < max.x && min.z < b.y && a.y < max.z)
@@ -172,14 +173,7 @@ impl Layout {
 /// (`min`..`max`) is inside the new one; until then they stay in the old Zone.
 pub fn track_zone(map: MapId, current: ZoneId, min: Vec3, max: Vec3) -> ZoneId {
     let layout = map.layout();
-    if let Some(file) = layout.file {
-        return file.geometry.zones.track(current, min, max);
-    }
-    let fully_inside = |zone: ZoneId| layout.holds(zone, min, max);
-    if fully_inside(current) {
-        return current;
-    }
-    layout.zone_ids().find(|&zone| fully_inside(zone)).unwrap_or(current)
+    layout.file.geometry.zones.track(current, min, max)
 }
 
 /// The Active Zones: the Player's Zone, plus every Zone one open join away from it.

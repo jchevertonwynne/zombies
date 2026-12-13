@@ -5,67 +5,16 @@
 use avian3d::prelude::*;
 use bevy::ecs::system::RunSystemOnce;
 
-use super::super::convert::from_layout;
 use super::*;
 use crate::enemies::nav::{NavGraph, NavState};
 use crate::enemies::zombie::headless::Sim;
 use crate::layers::GameLayer;
 use crate::maps::door::Door;
-use crate::maps::map::{MapId, porting};
-use crate::storage::map_file::model::{Placement, Prop, Wall};
+use crate::maps::map::MapId;
 
-/// A solid box laid by hand, as a Map File can say it: a Wall as thick as the box, with ground
-/// on its top to walk.
-fn add_block(file: &mut MapFile, size: Vec3, at: Vec3) {
-    /// The thickest a Wall can be.
-    const THICK: f32 = 10.0;
-    let (foot, top) = (at.y - size.y / 2.0, at.y + size.y / 2.0);
-    let strips = (size.z / THICK).ceil().max(1.0) as usize;
-    let thickness = size.z / strips as f32;
-    for k in 0..strips {
-        let z = at.z - size.z / 2.0 + thickness * (k as f32 + 0.5);
-        if thickness >= 0.05 {
-            file.walls.push(Wall { from: [at.x - size.x / 2.0, z], to: [at.x + size.x / 2.0, z], base: [foot; 2], height: size.y, thickness, ..default() });
-        }
-    }
-    let half = Vec2::new(size.x, size.z) / 2.0;
-    file.ground.push(crate::storage::map_file::model::Ground { footprint: Footprint::rect(flat(at) - half, flat(at) + half, top), material: None });
-}
-
-/// `map` as a Map File, with what the converter leaves to the ports put in: the blocks its `build`
-/// lays by hand, its Props, and its Pieces standing where a Run starts them.
+/// `map` as the Map File it is.
 pub(crate) fn converted(map: MapId) -> MapFile {
-    let layout = map.layout();
-    // A Map that is a file already is itself.
-    if let Some(file) = layout.file {
-        return file.map.clone();
-    }
-    let mut file = from_layout(map);
-    for (size, at) in porting::hand_blocks(map) {
-        add_block(&mut file, size, at);
-    }
-    for prop in layout.props {
-        file.props.push(Prop { model: "prop".into(), at: Placement { at: prop.at.to_array(), yaw: 0.0 }, scale: 1.0, collider: Some("box".into()), size: Some(prop.size.to_array()) });
-    }
-    for &(zone, at) in layout.vents {
-        file.spawn_points.push(crate::storage::map_file::model::SpawnPoint { at: Placement { at: at.to_array(), yaw: 0.0 }, zone: zone.0, kind: crate::storage::map_file::model::SpawnKind::Vent });
-    }
-    for piece in layout.shifting {
-        for (leaf, &pose) in piece.leaves.iter().zip(piece.rests[usize::from(piece.start)].at) {
-            let size = (leaf.rotation(pose) * leaf.size).abs();
-            add_block(&mut file, size, leaf.centre(pose));
-            if !leaf.is_door() {
-                // The rails down each side of a deck.
-                let side = Vec3::X * (leaf.size.x - LEAF_RAIL_THICKNESS) / 2.0;
-                let up = Vec3::Y * (leaf.size.y + LEAF_RAIL_HEIGHT) / 2.0;
-                let rail = (leaf.rotation(pose) * Vec3::new(LEAF_RAIL_THICKNESS, LEAF_RAIL_HEIGHT, leaf.size.z)).abs();
-                for at in [up + side, up - side] {
-                    add_block(&mut file, rail, leaf.centre(pose) + leaf.rotation(pose) * at);
-                }
-            }
-        }
-    }
-    file
+    map.layout().file.map.clone()
 }
 
 fn generated(map: MapId) -> (MapFile, PathGraph) {

@@ -55,7 +55,7 @@ mod tests {
     }
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        dam().file.expect("the Dam is a Map File")
+        dam().file
     }
 
     #[test]

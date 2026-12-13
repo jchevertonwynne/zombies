@@ -92,7 +92,7 @@ impl MapKey {
 pub struct RunMap {
     pub key: MapKey,
     pub name: String,
-    /// The hash of the Map File being played. `None` for a Map built into the game.
+    /// The hash of the Map File being played.
     pub hash: Option<MapHash>,
     /// Whether it's one of the Shipped Maps as this machine has them. A layer may keep rewards to
     /// those.
@@ -100,13 +100,11 @@ pub struct RunMap {
 }
 
 impl RunMap {
-    /// A Run on `map`: against its file's key and hash if it is a Map File, or its built-in key.
+    /// A Run on `map`: against its file's key and hash.
     pub fn of(map: MapId) -> Self {
-        match map.layout().file {
-            // Only a file that came with the game is a version of a Shipped Map.
-            Some(file) => Self::from_file(&file.map, file.hash, if file.source == MapSource::Shipped { std::slice::from_ref(&file.hash) } else { &[] }),
-            None => Self { key: MapKey::shipped(map), name: map.name().to_string(), hash: None, shipped: true },
-        }
+        let file = map.layout().file;
+        // Only a file that came with the game is a version of a Shipped Map.
+        Self::from_file(&file.map, file.hash, if file.source == MapSource::Shipped { std::slice::from_ref(&file.hash) } else { &[] })
     }
 
     /// A Run on a Map File with this `hash`. It's shipped only if that is the hash of one of the
@@ -1463,7 +1461,7 @@ mod tests {
         let today = RunMap::of(MapId::Cove);
         assert!(today.shipped);
         // Every Shipped Map is a Map File now, so a Run on one is against its file's hash.
-        let file = MapId::Cove.layout().file.expect("the Cove is a Map File");
+        let file = MapId::Cove.layout().file;
         assert_eq!((today.key, today.name.as_str(), today.hash), (MapKey::shipped(MapId::Cove), "Cove", Some(file.hash)));
     }
 

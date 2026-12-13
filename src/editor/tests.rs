@@ -245,7 +245,7 @@ fn a_two_zone_map_with_a_door_a_window_and_a_perk_machine_is_drawn_validated_and
     assert_eq!(reopened.map(), doc.map());
     let playing = trial::build(reopened.map(), reopened.dir()).unwrap_or_else(|why| panic!("{why:?}"));
     let layout = playing.layout();
-    assert_eq!(layout.file.map(|file| (file.geometry.windows.len(), file.geometry.doors.len())), Some((1, 1)));
+    assert_eq!((layout.file.geometry.windows.len(), layout.file.geometry.doors.len()), (1, 1));
     use crate::maps::barrier::{Barriers, Entering, PlankTorn, enter_through_windows};
     use crate::maps::map::{BarrierId, window_spawn};
     use crate::maps::zone::ZoneId;

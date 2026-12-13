@@ -1332,21 +1332,6 @@ pub(crate) mod porting {
         })
     }
 
-    /// Every solid box `map` lays by hand (decks, parapets, rock, posts): what its `build`, its
-    /// Ziplines and its Generators make besides walls.
-    pub(crate) fn hand_blocks(map: MapId) -> Vec<(Vec3, Vec3)> {
-        let mut world = World::new();
-        world.init_resource::<Assets<Mesh>>();
-        world.init_resource::<Assets<StandardMaterial>>();
-        with_builder(&mut world, map, |b| {
-            let layout = map.layout();
-            layout.lay(b);
-            layout.ziplines.iter().for_each(|line| b.zipline(line));
-            layout.generators.iter().enumerate().for_each(|(i, generator)| b.generator(i, generator));
-            std::mem::take(&mut b.blocks)
-        })
-    }
-
     /// Builds `calls`, and nothing else, as the box Builder does.
     pub(crate) fn spawn_walls(world: &mut World, map: MapId, calls: &[WallCall]) {
         with_builder(world, map, |b| {

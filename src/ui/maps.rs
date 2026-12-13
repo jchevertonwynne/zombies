@@ -278,7 +278,8 @@ fn picked_now(library: &Library, settings: &Settings, session: &CoopSession, for
 
 /// The pick that names a Custom `MapId`'s version.
 fn custom_pick(map: MapId) -> Option<CustomPick> {
-    map.layout().file.map(|file| CustomPick { key: MapKey::of(&file.map), hash: file.hash })
+    let file = map.layout().file;
+    Some(CustomPick { key: MapKey::of(&file.map), hash: file.hash })
 }
 
 fn spawn_picker(

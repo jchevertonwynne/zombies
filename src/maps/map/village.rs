@@ -30,7 +30,7 @@ mod tests {
     use crate::weapons::equipment::EquipmentWall;
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        MapId::Village.layout().file.expect("the Village is a Map File")
+        MapId::Village.layout().file
     }
 
     #[test]

@@ -813,7 +813,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         bulb_zones: leak(zones.bulb),
         plan,
         build,
-        file: Some(file),
+        file,
     };
     cosmetics::dress(&mut layout);
     Ok(Box::leak(Box::new(layout)))

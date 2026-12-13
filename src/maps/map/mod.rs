@@ -420,18 +420,15 @@ pub struct Layout {
     pub plan: (Vec2, Vec2),
     /// Builds the walls, the Doors and everything else the data above doesn't cover.
     build: fn(&mut Builder),
-    /// The Map File it was loaded from, which says its walls, ground and blocks; `None` for a
-    /// Map still written in Rust.
-    pub file: Option<&'static file::FileMap>,
+    /// The Map File it was loaded from, which says its walls, ground and blocks.
+    pub file: &'static file::FileMap,
 }
 
 impl Layout {
     /// Lays everything of the Map's that its lists don't say: its walls, and what is cut in them.
     fn lay(&self, b: &mut Builder) {
         (self.build)(b);
-        if let Some(file) = self.file {
-            file.build(b);
-        }
+        self.file.build(b);
     }
 }
 
@@ -2360,7 +2357,7 @@ pub(crate) mod tests {
                 // (A Map File's Zone is its floors pushed up, so a spot of its volume below the floor a stairwell leaves at that spot is no one's.)
                 let resolves = |map: MapId, zone: ZoneId| {
                     let found = zone_at(map, at);
-                    if map.layout().file.is_some() { found.is_none() || found == Some(zone) } else { found == Some(zone) }
+                    found.is_none() || found == Some(zone)
                 };
                 if map.layout().has(a, at) {
                     assert!(resolves(map, a), "{map:?} at {at}");

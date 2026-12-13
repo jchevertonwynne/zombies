@@ -57,7 +57,7 @@ mod tests {
     }
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        cove().file.expect("the Cove is a Map File")
+        cove().file
     }
 
     #[test]
