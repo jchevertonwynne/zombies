@@ -26,7 +26,6 @@ use std::time::Duration;
 use bevy::animation::graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex};
 use bevy::animation::{AnimationClip, AnimationPlayer, transition::AnimationTransitions};
 use bevy::app::AnimationSystems;
-use bevy::asset::io::file::FileAssetReader;
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
@@ -206,7 +205,7 @@ struct Ready {
 
 /// Whether `path` (under `assets/`) is on disk.
 fn on_disk(path: &str) -> bool {
-    FileAssetReader::get_base_path().join("assets").join(path).is_file()
+    crate::storage::assets::has(path)
 }
 
 /// Whether every file is on disk.

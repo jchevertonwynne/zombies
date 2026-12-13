@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zombies</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 16px sans-serif; overflow: hidden; }
+    #zombies { display: block; width: 100%; height: 100%; outline: none; }
+    #start {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 1em; background: #000; cursor: pointer; text-align: center;
+    }
+    #start h1 { margin: 0; color: #eee; letter-spacing: 0.1em; }
+    #start small { max-width: 32em; color: #888; }
+  </style>
+</head>
+<body>
+  <canvas id="zombies" tabindex="0"></canvas>
+  <div id="start">
+    <h1>ZOMBIES</h1>
+    <p id="status">Click to play</p>
+    <small>The web build is solo only for now: Co-op needs the downloaded game. Esc frees the mouse.</small>
+  </div>
+  <script type="module">
+    // A browser only lets a page make sound after the Player has clicked or pressed a key, so the
+    // game starts on the first click, and any audio context it opens is resumed on the next one.
+    const contexts = [];
+    for (const name of ["AudioContext", "webkitAudioContext"]) {
+      const Original = window[name];
+      if (!Original) continue;
+      window[name] = new Proxy(Original, {
+        construct(target, args) {
+          const context = new target(...args);
+          contexts.push(context);
+          return context;
+        },
+      });
+    }
+    const resume = () => contexts.forEach((context) => context.state === "suspended" && context.resume());
+    for (const event of ["pointerdown", "keydown", "touchstart"]) {
+      document.addEventListener(event, resume, { capture: true });
+    }
+
+    const start = document.getElementById("start");
+    const status = document.getElementById("status");
+    start.addEventListener("click", async () => {
+      status.textContent = "Loading...";
+      start.style.cursor = "progress";
+      try {
+        const game = await import("./zombies.js");
+        start.remove();
+        document.getElementById("zombies").focus();
+        // Bevy runs its own loop and only returns by throwing to the browser, which isn't an error.
+        await game.default();
+      } catch (error) {
+        if (!String(error).includes("Using exceptions for control flow")) {
+          status.textContent = `The game couldn't start: ${error}`;
+          document.body.append(start);
+          console.error(error);
+        }
+      }
+    }, { once: true });
+  </script>
+</body>
+</html>

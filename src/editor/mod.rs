@@ -13,7 +13,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 use bevy::window::{ClosingWindow, CursorGrabMode, CursorOptions, WindowCloseRequested};
 use bevy_egui::input::EguiWantsInput;
@@ -409,7 +408,7 @@ fn configure_handles(mut gizmos: ResMut<GizmoConfigStore>) {
 /// `ZOMBIES_EDITOR` asks for a Map at launch.
 fn dev_switch(mut request: ResMut<EditorRequest>, save_dir: Res<SaveDir>) {
     if let Ok(value) = std::env::var("ZOMBIES_EDITOR") {
-        request.0 = Some(wanted(&value, &FileAssetReader::get_base_path().join("assets"), save_dir.0.as_deref()));
+        request.0 = Some(wanted(&value, &crate::storage::assets::root(), save_dir.0.as_deref()));
     }
 }
 

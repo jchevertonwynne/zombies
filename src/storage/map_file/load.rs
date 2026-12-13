@@ -382,8 +382,73 @@ pub fn cache_map_dir(save_dir: &Path, hash: MapHash) -> PathBuf {
 }
 
 /// The Shipped Maps in `assets_root/maps/` (the game's `assets/` folder).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load_shipped(assets_root: &Path) -> Vec<(PathBuf, Result<LoadedMap, MapFileError>)> {
     load_all(&assets_root.join("maps"), MapSource::Shipped)
+}
+
+/// The Shipped Maps, from the `map.ron`s built into the game: a browser has no `assets/` folder to
+/// list or read (ADR 0012). Each is given the folder it has natively, under `assets_root/maps/`.
+#[cfg(target_arch = "wasm32")]
+pub fn load_shipped(assets_root: &Path) -> Vec<(PathBuf, Result<LoadedMap, MapFileError>)> {
+    load_built_in(assets_root)
+}
+
+/// The Shipped Map in `dir` (`assets/maps/<folder>/`): read from the folder natively, and from the
+/// `map.ron` built into the web build.
+pub fn load_shipped_dir(dir: &Path) -> Result<LoadedMap, MapFileError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return load_dir(dir, MapSource::Shipped);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let folder = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let &(_, ron_bytes) = SHIPPED.iter().find(|(shipped, _)| *shipped == folder).ok_or_else(|| MapFileError::Io {
+            path: dir.join(MAP_RON),
+            source: io::Error::new(io::ErrorKind::NotFound, "no Shipped Map is built in for this folder"),
+        })?;
+        load_bytes(ron_bytes, dir, MapSource::Shipped)
+    }
+}
+
+/// Every Shipped Map's folder under `assets/maps/` and its `map.ron`, for the web build. A test
+/// keeps it the same as the folder.
+#[cfg(any(target_arch = "wasm32", test))]
+const SHIPPED: &[(&str, &[u8])] = &[
+    ("archive", include_bytes!("../../../assets/maps/archive/map.ron")),
+    ("cove", include_bytes!("../../../assets/maps/cove/map.ron")),
+    ("dam", include_bytes!("../../../assets/maps/dam/map.ron")),
+    ("greybox", include_bytes!("../../../assets/maps/greybox/map.ron")),
+    ("polder", include_bytes!("../../../assets/maps/polder/map.ron")),
+    ("quarry", include_bytes!("../../../assets/maps/quarry/map.ron")),
+    ("refinery", include_bytes!("../../../assets/maps/refinery/map.ron")),
+    ("sanatorium", include_bytes!("../../../assets/maps/sanatorium/map.ron")),
+    ("village", include_bytes!("../../../assets/maps/village/map.ron")),
+];
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn load_built_in(assets_root: &Path) -> Vec<(PathBuf, Result<LoadedMap, MapFileError>)> {
+    SHIPPED
+        .iter()
+        .map(|&(folder, ron_bytes)| {
+            let dir = assets_root.join("maps").join(folder);
+            let loaded = load_bytes(ron_bytes, &dir, MapSource::Shipped);
+            (dir, loaded)
+        })
+        .collect()
+}
+
+/// A `map.ron` that names no assets, from its bytes: hashed as `load_dir` would hash its folder.
+#[cfg(any(target_arch = "wasm32", test))]
+fn load_bytes(ron_bytes: &[u8], dir: &Path, source: MapSource) -> Result<LoadedMap, MapFileError> {
+    if ron_bytes.len() as u64 > MAX_MAP_RON_BYTES {
+        return Err(MapFileError::TooLarge { what: MAP_RON.to_string(), size: ron_bytes.len() as u64, limit: MAX_MAP_RON_BYTES });
+    }
+    let text = std::str::from_utf8(ron_bytes).map_err(|_| MapFileError::Parse("not UTF-8 text".into()))?;
+    let map = parse(text)?;
+    if let Some(asset) = map.assets.first() {
+        return Err(MapFileError::MissingAsset(asset.file_name()));
+    }
+    Ok(LoadedMap { hash: MapHash::of(ron_bytes, Vec::new()), map, dir: dir.to_path_buf(), source })
 }
 
 /// The Player's own Maps. Each must sit in the folder named for its id, so a Map can't hide as
@@ -488,6 +553,22 @@ mod tests {
             ..Default::default()
         });
         map
+    }
+
+    /// The web build's built-in Shipped Maps are every folder under `assets/maps/`, and each loads
+    /// to the same Map and hash as from its folder, so a browser and a native game agree on them.
+    #[test]
+    fn the_built_in_shipped_maps_match_the_assets_folder() {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let from_folders = load_all(&assets.join("maps"), MapSource::Shipped);
+        let built_in = load_built_in(&assets);
+        let folders: Vec<&PathBuf> = from_folders.iter().map(|(dir, _)| dir).collect();
+        let embedded: Vec<&PathBuf> = built_in.iter().map(|(dir, _)| dir).collect();
+        assert_eq!(folders, embedded, "SHIPPED in load.rs names every Shipped Map's folder, in order");
+        for ((dir, folder), (_, embedded)) in from_folders.iter().zip(&built_in) {
+            let (folder, embedded) = (folder.as_ref().unwrap(), embedded.as_ref().unwrap());
+            assert_eq!(folder, embedded, "{}", dir.display());
+        }
     }
 
     #[test]

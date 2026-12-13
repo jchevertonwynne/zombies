@@ -14,15 +14,11 @@ bevy = { version = "0.20", features = ["serialize"] }
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts", "manage_clipboard", "bevy_ui", "picking"] }
 # avian's own interpolation, named directly only to cut a teleport cleanly (see `Teleport`).
 bevy_transform_interpolation = "0.6"
-iroh = "1"
 # Deterministic sines and cosines, so every machine generates the same path nodes from a Map File.
 libm = "0.2"
 pathfinding = "4"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rand = "0.10.3"
-# The lobby is asked over HTTPS; iroh brings the TLS, `rustls` is named to pick its provider.
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 # A custom model's glTF, to count its triangles (see `maps::validate`).
@@ -32,7 +28,23 @@ sha2 = "0.11"
 # A Map's id.
 uuid = { version = "1", features = ["serde", "v4"] }
 thiserror = "2"
+
+# Co-op's network (iroh, the lobby's HTTPS and the tokio threads they run on) is native-only for
+# now: the web build has no Co-op yet (see ADR 0012).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+iroh = "1"
+# The lobby is asked over HTTPS; iroh brings the TLS, `rustls` is named to pick its provider.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+# The web build (see ADR 0012 and `web/`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Randomness from the browser's `crypto.getRandomValues`, for `rand` and `uuid`.
+getrandom = { version = "0.4", features = ["wasm_js"] }
+uuid = { version = "1", features = ["js"] }
+# `SystemTime::now` panics in a browser; this asks the browser's clock (already in the tree).
+web-time = "1"
 
 [features]
 # Faster incremental builds while iterating: `cargo run --features dev`

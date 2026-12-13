@@ -35,6 +35,7 @@ impl fmt::Display for SlotError {
 }
 
 /// Every file under `dir`, as paths relative to it with `/` separators. A missing folder has none.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "a browser can't list a folder: see `storage::assets`"))]
 pub fn list_files(dir: &Path) -> Vec<String> {
     let mut files = Vec::new();
     let mut pending = vec![(dir.to_path_buf(), String::new())];

@@ -6,7 +6,6 @@
 //! sound, for one, is only read, not decoded, until it plays.
 
 use bevy::asset::{LoadState, LoadedUntypedAsset};
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 
 /// How long the samples may take to load before the check gives up.
@@ -129,7 +128,7 @@ fn finish(exit: &mut MessageWriter<AppExit>, verdict: Result<String, String>) {
 }
 
 fn start(mut samples: ResMut<Samples>, asset_server: Res<AssetServer>) {
-    let root = FileAssetReader::get_base_path().join("assets");
+    let root = crate::storage::assets::root();
     println!("smoke: build {}, looking for assets in {}", crate::net::protocol::BUILD, root.display());
     if let Err(why) = crate::maps::map::file::check_shipped() {
         samples.0 = Err(format!("a Shipped Map can't be played: {why}"));

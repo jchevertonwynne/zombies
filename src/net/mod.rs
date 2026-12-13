@@ -16,6 +16,11 @@ pub mod remote;
 pub mod room;
 pub mod state;
 pub mod transfer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod transport;
+// The web build has no iroh yet: its Co-op ends fail at once (see ADR 0012).
+#[cfg(target_arch = "wasm32")]
+#[path = "transport_web.rs"]
 pub mod transport;
 pub mod world;
 pub mod zombies;
