@@ -406,9 +406,6 @@ fn sounds(ui: &mut egui::Ui, map: &mut MapFile) {
         }
     });
     ui.data_mut(|data| data.insert_temp(id, sting));
-    if map.ambient.bed.is_some() || !map.ambient.stings.is_empty() {
-        ui.colored_label(ERROR, "The bed and stings slots are kept in the file, but the game can't play them from a file yet: validation refuses the Map until they are empty.");
-    }
 }
 
 fn bench(ui: &mut egui::Ui, editor: &mut Editor, name: &str) {

@@ -211,6 +211,46 @@ mod tests {
     }
 
     #[test]
+    fn the_looks_sky_fog_and_ambient_light_play_over_its_preset() {
+        let mut map = greybox_mine();
+        set_preset(&mut map, Some("dusk"));
+        let usual = built(&map).layout().look;
+        map.look.sky = Some("qwantani_night_puresky".into());
+        map.look.ambient_light = [0.1, 0.2, 0.3];
+        map.look.fog_color = [0.4, 0.5, 0.6];
+        map.look.fog_density = 0.02;
+        let look = built(&map).layout().look;
+        assert_eq!(look.sky_map.map(|(file, _)| file), Some("skies/qwantani_night_puresky/sky.ktx2"));
+        assert_eq!(look.sky_map.map(|(_, brightness)| brightness), usual.sky_map.map(|(_, brightness)| brightness));
+        assert_eq!(look.ambient_colour, bevy::prelude::Color::srgb(0.1, 0.2, 0.3));
+        assert_eq!(look.ambient_brightness, usual.ambient_brightness);
+        assert_eq!(look.fog, bevy::prelude::Color::srgb(0.4, 0.5, 0.6));
+        assert!((look.fog_range.1 - 50.0).abs() < 1e-3 && look.fog_range.0 < look.fog_range.1);
+        // Zero numbers and no sky keep the preset's.
+        map.look.sky = None;
+        map.look.ambient_light = [0.0; 3];
+        map.look.fog_color = [0.0; 3];
+        map.look.fog_density = 0.0;
+        assert_eq!(built(&map).layout().look, usual);
+    }
+
+    #[test]
+    fn a_sky_fog_or_ambient_light_the_game_cannot_play_is_refused() {
+        for (what, edit) in [
+            ("no-such-sky", (|map: &mut MapFile| map.look.sky = Some("no-such-sky".into())) as fn(&mut MapFile)),
+            ("ambient light", |map| map.look.ambient_light = [2.0, 0.0, 0.0]),
+            ("fog is a colour", |map| map.look.fog_color = [f32::NAN, 0.0, 0.0]),
+            ("fog density", |map| map.look.fog_density = -1.0),
+            ("fog density", |map| map.look.fog_density = f32::INFINITY),
+        ] {
+            let mut map = greybox_mine();
+            edit(&mut map);
+            let why = trial::build(&map, &greybox_dir()).unwrap_err();
+            assert!(why.iter().any(|said| said.contains(what)), "{what}: {why:?}");
+        }
+    }
+
+    #[test]
     fn a_zone_is_tinted_and_the_tint_plays() {
         let mut map = greybox_mine();
         let was = tint(&map, 1, Coat::Wall).unwrap();
@@ -244,7 +284,7 @@ mod tests {
         assert!(layout.sound.hums);
         remove_scape_line(&mut map, 0);
         assert_eq!(map.ambient.scape, ["bed RoomTone Outdoors"]);
-        // Slots are kept as typed, and `bed` and `stings` are not played from a file yet.
+        // Slots are kept as typed.
         set_bed(&mut map, " Wind ");
         add_sting(&mut map, "Crow");
         assert_eq!((map.ambient.bed.as_deref(), map.ambient.stings.len()), (Some("Wind"), 1));
