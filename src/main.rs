@@ -64,6 +64,10 @@ fn main() -> AppExit {
             ui::cheat_panel::CheatPanelPlugin,
             storage::settings::SettingsPlugin,
             ui::menu::MenuPlugin,
+            ui::main_menu::MainMenuPlugin,
+            ui::game_over::GameOverPlugin,
+            ui::pause::PausePlugin,
+            ui::settings::SettingsPlugin,
             ui::coop::CoopPlugin,
         ))
         // The Map and everything played on it.

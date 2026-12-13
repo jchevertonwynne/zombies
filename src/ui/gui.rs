@@ -30,6 +30,12 @@ pub const PANEL_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_cons
 const BUTTON_IDLE: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(38, 38, 38, 230);
 const BUTTON_HOVER: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(77, 20, 15, 242);
 const BUTTON_PRESSED: egui::Color32 = egui::Color32::from_rgb(128, 26, 15);
+/// `menu::NEW_BEST_GOLD`.
+pub const NEW_BEST_GOLD: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
+/// The Main Menu's opaque backdrop (`menu::MENU_BACKGROUND`).
+pub const MENU_BACKGROUND: egui::Color32 = egui::Color32::from_rgb(5, 5, 10);
+/// What Game Over dims the world with.
+pub const DIM_BACKGROUND: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
 pub const BUTTON_HEIGHT: f32 = 48.0;
 
 pub struct GuiPlugin;
@@ -100,6 +106,33 @@ pub fn apply_style(ctx: &egui::Context) {
 pub fn button(ui: &mut egui::Ui, label: &str, width: f32, colour: egui::Color32, enabled: bool) -> egui::Response {
     let words = egui::RichText::new(label).color(if enabled { colour } else { egui::Color32::from_gray(102) });
     ui.add_enabled(enabled, egui::Button::new(words).min_size(egui::vec2(width, BUTTON_HEIGHT)))
+}
+
+/// A full-window screen: `fill` over the whole window, which also stops clicks reaching what is
+/// under it, with the widgets `add` puts in it centred, across and down. `order` says which layer
+/// it is on: a screen opened over another takes a higher one.
+pub fn screen(ctx: &egui::Context, id: &str, order: egui::Order, fill: egui::Color32, add: impl FnOnce(&mut egui::Ui)) {
+    let window = ctx.content_rect();
+    // How tall the widgets were last frame, to centre them down the window.
+    let remembered = egui::Id::new((id, "height"));
+    let height = ctx.data(|data| data.get_temp::<f32>(remembered)).unwrap_or(0.0);
+    egui::Area::new(egui::Id::new(id)).order(order).fixed_pos(window.min).show(ctx, |ui| {
+        let (backdrop, _) = ui.allocate_exact_size(window.size(), egui::Sense::click());
+        ui.painter().rect_filled(backdrop, 0.0, fill);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(window).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
+            ui.add_space(((window.height() - height) / 2.0).max(0.0));
+            let top = ui.cursor().min.y;
+            add(ui);
+            let used = ui.cursor().min.y - top;
+            ctx.data_mut(|data| data.insert_temp(remembered, used));
+        });
+    });
+}
+
+/// A Bevy colour as egui's.
+pub fn colour(colour: Color) -> egui::Color32 {
+    let [red, green, blue, alpha] = colour.to_srgba().to_u8_array();
+    egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
 /// A line of words in the HUD's look.

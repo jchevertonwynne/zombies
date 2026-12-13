@@ -2,7 +2,11 @@
 
 pub mod cheat_panel;
 pub mod coop;
+pub mod game_over;
 pub mod gui;
 pub mod hud;
+pub mod main_menu;
 pub mod maps;
 pub mod menu;
+pub mod pause;
+pub mod settings;
