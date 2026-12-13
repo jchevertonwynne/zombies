@@ -36,36 +36,64 @@ fn screen_now(app: &App) -> MainMenuScreen {
     *app.world().resource::<State<MainMenuScreen>>().get()
 }
 
-/// Clicks the button that does `wanted`.
-fn click(app: &mut App, wanted: MapsButton) {
-    let world = app.world_mut();
-    let found = world.query::<(Entity, &MapsButton)>().iter(world).find(|(_, button)| **button == wanted).map(|(entity, _)| entity);
-    let entity = found.unwrap_or_else(|| panic!("there is no button for {wanted:?}"));
-    world.trigger(Activate { entity });
+/// Clicks the button that does `wanted`, which must be on screen.
+fn click(app: &mut App, wanted: MapsChoice) {
+    assert!(buttons(app).contains(&wanted), "there is no button for {wanted:?}");
+    app.world_mut().write_message(wanted);
     app.update();
     app.update();
 }
 
-fn buttons(app: &mut App) -> Vec<MapsButton> {
-    let world = app.world_mut();
-    world.query::<&MapsButton>().iter(world).copied().collect()
-}
-
-/// Every text on screen, each line's spans joined.
-fn lines(app: &mut App) -> Vec<String> {
-    let world = app.world_mut();
-    let texts: Vec<(Entity, String)> = world.query::<(Entity, &Text)>().iter(world).map(|(entity, text)| (entity, text.0.clone())).collect();
-    texts
-        .into_iter()
-        .map(|(entity, mut line)| {
-            for child in world.get::<Children>(entity).into_iter().flat_map(|children| children.iter()) {
-                if let Some(span) = world.get::<TextSpan>(child) {
-                    line.push_str(&span.0);
+/// The choices of every button on screen.
+fn buttons(app: &mut App) -> Vec<MapsChoice> {
+    let world = app.world();
+    let library = world.resource::<Library>();
+    let settings = world.resource::<Settings>();
+    let mut found = Vec::new();
+    match world.resource::<State<MainMenuScreen>>().get() {
+        MainMenuScreen::Maps => {
+            let (list, detail) = picker_view(library, world.resource(), settings, world.resource(), world.resource::<BackTo>().maps == MainMenuScreen::Room, world.resource());
+            found.extend(list.iter().filter_map(|item| if let ListItem::Row { at, .. } = item { Some(MapsChoice::Show(*at)) } else { None }));
+            found.extend(detail.buttons.iter().map(|(_, choice, _)| *choice));
+        }
+        MainMenuScreen::MapEditor => {
+            for item in editor_items(library, settings) {
+                if let EditorItem::Row { buttons, .. } = item {
+                    found.extend(buttons.iter().map(|(_, _, choice)| *choice));
                 }
             }
-            line
-        })
-        .collect()
+            found.push(MapsChoice::New);
+            if let Some(question) = &world.resource::<Asking>().0 {
+                found.extend(question.answers.iter().map(|(_, choice)| *choice));
+                found.push(MapsChoice::Cancel);
+            }
+        }
+        _ => {}
+    }
+    found
+}
+
+/// Every line of words on screen, each line's spans joined.
+fn lines(app: &mut App) -> Vec<String> {
+    let world = app.world();
+    let library = world.resource::<Library>();
+    let settings = world.resource::<Settings>();
+    let mut found = Vec::new();
+    match world.resource::<State<MainMenuScreen>>().get() {
+        MainMenuScreen::Maps => {
+            let (list, detail) = picker_view(library, world.resource(), settings, world.resource(), world.resource::<BackTo>().maps == MainMenuScreen::Room, world.resource());
+            found.extend(list.iter().flat_map(ListItem::strings));
+            found.extend(detail.lines.iter().map(Words::string));
+        }
+        MainMenuScreen::MapEditor => {
+            found.extend(editor_items(library, settings).iter().flat_map(EditorItem::strings));
+            if let Some(question) = &world.resource::<Asking>().0 {
+                found.extend([question.what.clone(), question.note.clone()]);
+            }
+        }
+        _ => {}
+    }
+    found
 }
 
 /// Runs frames until no Map is being checked.
@@ -99,7 +127,7 @@ fn a_custom_map_is_picked_for_a_solo_run_and_shows_its_lineage_and_records() {
     go(&mut app, MainMenuScreen::Maps);
     checked(&mut app);
     let row = at(&app, "Fort");
-    click(&mut app, MapsButton::Show(row));
+    click(&mut app, MapsChoice::Show(row));
     let shown = lines(&mut app);
     for section in Section::ALL {
         assert!(shown.contains(&section.heading().to_string()), "{shown:?}");
@@ -108,7 +136,7 @@ fn a_custom_map_is_picked_for_a_solo_run_and_shows_its_lineage_and_records() {
     assert!(shown.contains(&credit.to_string()), "{shown:?}");
     assert!(shown.contains(&"Records: Classic, 1 Player".to_string()) && shown.contains(&"No Records yet.".to_string()), "{shown:?}");
 
-    click(&mut app, MapsButton::Use);
+    click(&mut app, MapsChoice::Use);
     assert_eq!(screen_now(&app), MainMenuScreen::Mode);
     let mut settings = app.world().resource::<Settings>().clone();
     assert_eq!(settings.last_custom.as_ref().map(|pick| pick.key.creator.as_str()), Some("Ana"));
@@ -132,10 +160,10 @@ fn a_map_with_errors_is_listed_with_the_reason_and_cant_be_picked() {
     go(&mut app, MainMenuScreen::Maps);
     checked(&mut app);
     let row = at(&app, "New Map");
-    click(&mut app, MapsButton::Show(row));
+    click(&mut app, MapsChoice::Show(row));
     let shown = lines(&mut app);
     assert!(shown.iter().any(|line| line.starts_with("Can't be picked: ")), "{shown:?}");
-    assert!(!buttons(&mut app).contains(&MapsButton::Use));
+    assert!(!buttons(&mut app).contains(&MapsChoice::Use));
 }
 
 #[test]
@@ -150,9 +178,9 @@ fn the_host_picks_a_custom_map_for_the_room() {
     go(&mut app, MainMenuScreen::Maps);
     checked(&mut app);
     let row = at(&app, "Fort");
-    click(&mut app, MapsButton::Show(row));
+    click(&mut app, MapsChoice::Show(row));
     assert!(lines(&mut app).contains(&"Records: Gauntlet, 1 Player".to_string()));
-    click(&mut app, MapsButton::Use);
+    click(&mut app, MapsChoice::Use);
     assert_eq!(screen_now(&app), MainMenuScreen::Room);
     let CoopSession::Host(hosting) = app.world().resource::<CoopSession>() else { panic!("not hosting") };
     assert_eq!(hosting.room.view().map.name, "Fort");
@@ -169,13 +197,13 @@ fn a_received_map_is_saved_to_my_maps_from_the_picker() {
     go(&mut app, MainMenuScreen::Maps);
     checked(&mut app);
     let row = at(&app, "Hut");
-    click(&mut app, MapsButton::Show(row));
-    click(&mut app, MapsButton::Keep(row));
+    click(&mut app, MapsChoice::Show(row));
+    click(&mut app, MapsChoice::Keep(row));
     checked(&mut app);
     assert_eq!(load::load_dir(&load::player_map_dir(&save.0, theirs.id), MapSource::Player).unwrap().hash, hash);
     let library = app.world().resource::<Library>();
     assert!(library.entries[at(&app, "Hut")].in_my_maps());
-    assert!(!buttons(&mut app).iter().any(|button| matches!(button, MapsButton::Keep(_))));
+    assert!(!buttons(&mut app).iter().any(|button| matches!(button, MapsChoice::Keep(_))));
 }
 
 #[test]
@@ -184,7 +212,7 @@ fn the_map_editor_menu_forks_makes_opens_and_deletes_maps() {
     let mut app = app(&save, "Bo");
     go(&mut app, MainMenuScreen::MapEditor);
     let greybox = at(&app, "Greybox");
-    click(&mut app, MapsButton::Fork(greybox));
+    click(&mut app, MapsChoice::Fork(greybox));
     let (forked, source) = app.world_mut().resource_mut::<EditorRequest>().0.take().expect("the Fork is opened");
     let map = load::load_dir(&forked, source).unwrap().map;
     assert_eq!((map.name.as_str(), map.creator.as_str(), map.lineage.len()), ("Greybox", "Bo", 1));
@@ -194,29 +222,29 @@ fn the_map_editor_menu_forks_makes_opens_and_deletes_maps() {
     go(&mut app, MainMenuScreen::MapEditor);
     assert!(lines(&mut app).iter().any(|line| line == "Greybox by Bo, from Greybox by The Zombies team"));
     let greybox = at(&app, "Greybox");
-    click(&mut app, MapsButton::Fork(greybox));
+    click(&mut app, MapsChoice::Fork(greybox));
     assert!(app.world().resource::<EditorRequest>().0.is_none());
-    click(&mut app, MapsButton::OpenThere(greybox));
+    click(&mut app, MapsChoice::OpenThere(greybox));
     assert_eq!(app.world_mut().resource_mut::<EditorRequest>().0.take(), Some((forked.clone(), MapSource::Player)));
-    click(&mut app, MapsButton::Fork(greybox));
-    click(&mut app, MapsButton::ForkOver(greybox));
+    click(&mut app, MapsChoice::Fork(greybox));
+    click(&mut app, MapsChoice::ForkOver(greybox));
     assert!(app.world_mut().resource_mut::<EditorRequest>().0.take().is_some());
     assert!(forked.join(format!("{MAP_RON}.bak1")).is_file(), "the one there is kept");
 
-    click(&mut app, MapsButton::New);
+    click(&mut app, MapsChoice::New);
     let (new, source) = app.world_mut().resource_mut::<EditorRequest>().0.take().expect("the new Map is opened");
     assert_eq!(load::load_dir(&new, source).unwrap().map.creator, "Bo");
 
     go(&mut app, MainMenuScreen::Root);
     go(&mut app, MainMenuScreen::MapEditor);
     let row = at(&app, "New Map");
-    click(&mut app, MapsButton::Open(row));
+    click(&mut app, MapsChoice::Open(row));
     assert_eq!(app.world_mut().resource_mut::<EditorRequest>().0.take(), Some((new.clone(), MapSource::Player)));
-    click(&mut app, MapsButton::Delete(row));
-    click(&mut app, MapsButton::Cancel);
+    click(&mut app, MapsChoice::Delete(row));
+    click(&mut app, MapsChoice::Cancel);
     assert!(new.exists());
-    click(&mut app, MapsButton::Delete(row));
-    click(&mut app, MapsButton::ConfirmDelete(row));
+    click(&mut app, MapsChoice::Delete(row));
+    click(&mut app, MapsChoice::ConfirmDelete(row));
     assert!(!new.exists() && forked.exists());
 }
 
@@ -225,7 +253,7 @@ fn the_map_editor_asks_for_a_name_before_it_makes_anything() {
     let save = TempDir::new("ui-maps-nameless");
     let mut app = app(&save, "");
     go(&mut app, MainMenuScreen::MapEditor);
-    click(&mut app, MapsButton::New);
+    click(&mut app, MapsChoice::New);
     assert_eq!(screen_now(&app), MainMenuScreen::Name);
     assert_eq!(app.world().resource::<BackTo>().name, MainMenuScreen::MapEditor);
     assert!(load::load_player_maps(&save.0).is_empty());

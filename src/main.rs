@@ -65,6 +65,7 @@ fn main() -> AppExit {
             storage::settings::SettingsPlugin,
             ui::menu::MenuPlugin,
             ui::main_menu::MainMenuPlugin,
+            ui::mode_screen::ModeScreenPlugin,
             ui::game_over::GameOverPlugin,
             ui::pause::PausePlugin,
             ui::settings::SettingsPlugin,

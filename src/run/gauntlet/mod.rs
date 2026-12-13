@@ -387,7 +387,6 @@ impl Plugin for GauntletPlugin {
                     .run_if(armory::armory_changed),
             )
             .add_observer(armory::armory_click)
-            .add_observer(kits::pick_kit)
             .add_systems(
                 OnEnter(GameState::Playing),
                 (
