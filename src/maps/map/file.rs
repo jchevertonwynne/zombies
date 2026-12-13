@@ -56,6 +56,7 @@ mod notches;
 mod quarantine;
 pub(crate) mod refinery;
 mod scenery;
+mod sky;
 mod sources;
 pub(crate) mod variants;
 mod wells;
@@ -797,6 +798,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
             crate::maps::look::NIGHT
         }),
     };
+    let look = resolve.look_numbers(look);
     let outside = map.look.outside.as_ref().and_then(|outside| Some(Outside { floor: resolve.material(&outside.floor)?, wall: resolve.material(&outside.wall)? }));
     let sun = map.look.sun.map_or(Vec3::new(-1.0, -3.0, -2.0), Vec3::from);
     let gate_doors = match map.look.gate_doors.as_deref() {
