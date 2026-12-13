@@ -157,7 +157,29 @@ fn look(ui: &mut egui::Ui, map: &mut MapFile) {
             });
         }
     }
-    ui.weak("The Look sets the sky, fog and ambient light as a whole; the file's own sky, fog and light numbers are not played yet.");
+    let mut sky = map.look.sky.clone();
+    let skies = crate::maps::map::file::sky::SKIES.map(|name| (name.to_string(), name.replace('_', " "))).to_vec();
+    if pick(ui, "Sky", &mut sky, "the Look's own", skies) {
+        mapwide::set_sky(map, sky.as_deref());
+    }
+    ui.horizontal(|ui| {
+        ui.label("Ambient light");
+        let mut rgb = map.look.ambient_light;
+        if ui.color_edit_button_rgb(&mut rgb).changed() {
+            mapwide::set_ambient_light(map, rgb);
+        }
+        ui.label("Fog");
+        let mut rgb = map.look.fog_color;
+        if ui.color_edit_button_rgb(&mut rgb).changed() {
+            mapwide::set_fog_color(map, rgb);
+        }
+        ui.label("Fog density");
+        let mut density = map.look.fog_density;
+        if ui.add(egui::DragValue::new(&mut density).speed(0.001).range(0.0..=1.0).max_decimals(4)).changed() {
+            mapwide::set_fog_density(map, density);
+        }
+    });
+    ui.weak("Black ambient light and fog colour, and a fog density of 0, keep the Look's own. The sky, fog and light play in the game and in Co-op, which loads the same Map File.");
 }
 
 fn tints(ui: &mut egui::Ui, map: &mut MapFile) {
