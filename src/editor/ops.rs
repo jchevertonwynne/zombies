@@ -587,6 +587,11 @@ fn dezone(map: &mut MapFile, gone: usize) {
         door.joins = door.joins.filter(|&(a, b)| a != gone && b != gone).map(|(a, b)| (lower(a), lower(b)));
     }
     let names = |value: &str| value.parse::<u8>().ok();
+    // A Section keeps its other Zones; a Generator left with none stays, and the checks say so.
+    for i in 0..map.machines.generators.len() {
+        let zones: Vec<u8> = super::mechanics::section_zones(&map.machines.generators[i]).into_iter().filter(|&zone| zone != gone).map(lower).collect();
+        super::mechanics::set_section_zones(map, i, &zones);
+    }
     map.machines.traps.retain(|trap| !trap.settings.iter().any(|(key, value)| (key == "from" || key == "to") && names(value) == Some(gone)));
     for trap in &mut map.machines.traps {
         for (key, value) in &mut trap.settings {
@@ -683,6 +688,9 @@ pub fn delete(map: &mut MapFile, item: Item) {
         Item::Machine(list, i) => match item::machines_mut(map, list) {
             Some(machines) => {
                 remove(machines, i);
+                if list == MachineList::Generator {
+                    super::mechanics::generators_removed(map);
+                }
             }
             None => map.machines.power_switch = None,
         },

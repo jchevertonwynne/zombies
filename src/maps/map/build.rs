@@ -150,6 +150,37 @@ pub(super) struct Builder<'a, 'w, 's> {
     blocks: Vec<(Vec3, Vec3)>,
 }
 
+/// How thick a solid ceiling is: a Map with Darkness lays them, so the dark has a roof.
+pub const DARK_CEILING: f32 = 0.3;
+
+/// Whether the Map File lays a solid slab over `zone` itself, as a hand-made roof: a block as thick
+/// as a dark ceiling, resting on the top of the Zone's walls with its middle over the Zone's volume
+/// (a Zone with notches is not a box, so the slab is not taken to cover all of it). Such a Zone
+/// gets no automatic ceiling.
+pub fn ceiling_laid(map: MapId, zone: ZoneId) -> bool {
+    let layout = map.layout();
+    let (lo, hi) = layout.volume(zone);
+    let top = layout.wall_top(layout.floor(zone), hi.y);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    layout.file.map.blocks.iter().any(|block| {
+        near(block.size[1], DARK_CEILING)
+            && near(block.at[1], top + DARK_CEILING / 2.0)
+            && (lo.x..=hi.x).contains(&block.at[0])
+            && (lo.z..=hi.z).contains(&block.at[2])
+    })
+}
+
+/// The ceilings a Map is given, each with whether it is solid: every indoor Zone of a roofed Map.
+/// Solid ones are for a Map with Darkness, and only where its file hasn't laid its own.
+pub fn ceilings_wanted(map: MapId) -> Vec<(ZoneId, bool)> {
+    let layout = map.layout();
+    if !layout.roofed {
+        return Vec::new();
+    }
+    let dark = layout.dark();
+    layout.zone_ids().filter(|&zone| layout.indoor(zone) && !(dark && ceiling_laid(map, zone))).map(|zone| (zone, dark)).collect()
+}
+
 impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     pub fn new(
         commands: &'a mut Commands<'w, 's>,
@@ -331,20 +362,25 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         }
     }
 
-    /// An indoor Zone's ceiling: a slab at the top of its walls, in its wall material. Only drawn,
-    /// so nothing in the Zone (a Jump Pad's arc, a Vent's drop) can bump it. It spans the Zone's
+    /// An indoor Zone's ceiling: a slab at the top of its walls, in its wall material. Drawn only
+    /// (`solid` false), so nothing in the Zone (a Jump Pad's arc, a Vent's drop) can bump it, or
+    /// solid and thicker, as a Map with Darkness lays them (see `ceiling_laid`). It spans the Zone's
     /// volume, so neighbours' slabs meet over the middle of the wall between them, never overlap.
-    pub fn ceiling(&mut self, zone: ZoneId, holes: &[Sunken]) {
-        const THICKNESS: f32 = 0.2;
+    pub fn ceiling(&mut self, zone: ZoneId, holes: &[Sunken], solid: bool) {
         let (lo, hi) = self.map.layout().volume(zone);
         let top = self.map.layout().wall_top(self.map.layout().floor(zone), hi.y);
+        let thickness = if solid { DARK_CEILING } else { 0.2 };
         let material = materials(self.map, Some(zone)).map(|set| set.wall);
         // Open over water and stairwells a storey deep or more, which the roof leaves to the sky.
         let cut: Vec<_> = holes.iter().filter(|hole| hole.zone == zone && hole.depth >= 1.5 && reaches_down(self.map, zone, hole)).map(|hole| (hole.min, hole.max)).collect();
         for (min, max) in rects_around((Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z)), &cut) {
-            let size = Vec3::new(max.x - min.x, THICKNESS, max.y - min.y);
-            let centre = Vec3::new((min.x + max.x) / 2.0, top + THICKNESS / 2.0, (min.y + max.y) / 2.0);
-            self.shape_in(size, centre, Quat::IDENTITY, palette(self.map, Some(zone)).wall, material);
+            let size = Vec3::new(max.x - min.x, thickness, max.y - min.y);
+            let centre = Vec3::new((min.x + max.x) / 2.0, top + thickness / 2.0, (min.y + max.y) / 2.0);
+            if solid {
+                self.block_in(size, centre, palette(self.map, Some(zone)).trim, material);
+            } else {
+                self.shape_in(size, centre, Quat::IDENTITY, palette(self.map, Some(zone)).wall, material);
+            }
         }
     }
 

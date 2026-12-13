@@ -48,6 +48,8 @@ pub enum Entry {
     BoxLocation,
     Trap,
     TeleporterPad,
+    /// Powers a Section of the Map: its first Zone is the one it stands in.
+    Generator,
     /// A Map has at most one, so this moves it if there is one.
     Mainframe,
     WallWeapon(WeaponId),
@@ -66,7 +68,7 @@ pub fn spawn_entries() -> [Entry; 5] {
 /// The catalogue, section by section.
 pub fn sections() -> Vec<(&'static str, Vec<Entry>)> {
     let mut machines: Vec<Entry> = Perk::ALL.into_iter().map(Entry::Perk).collect();
-    machines.extend([Entry::PackAPunch, Entry::PowerSwitch, Entry::BoxLocation, Entry::Trap, Entry::TeleporterPad, Entry::Mainframe]);
+    machines.extend([Entry::PackAPunch, Entry::PowerSwitch, Entry::BoxLocation, Entry::Trap, Entry::TeleporterPad, Entry::Generator, Entry::Mainframe]);
     let mut buyables: Vec<Entry> = WeaponId::ALL.into_iter().filter(|&weapon| wall_price(weapon).is_some()).map(Entry::WallWeapon).collect();
     buyables.extend(EQUIPMENT.map(Entry::EquipmentWall));
     let mut spawns = spawn_entries().to_vec();
@@ -105,6 +107,7 @@ pub fn label(entry: Entry) -> String {
         Entry::BoxLocation => "Box Location".into(),
         Entry::Trap => "Trap (at a Door or Opening)".into(),
         Entry::TeleporterPad => "Teleporter Pad".into(),
+        Entry::Generator => "Generator (a Section)".into(),
         Entry::Mainframe => "Mainframe".into(),
         Entry::WallWeapon(weapon) => format!("Wall Weapon: {weapon:?}"),
         Entry::EquipmentWall(wall) => format!("Equipment wall: {wall:?}"),
@@ -294,6 +297,10 @@ pub fn place(map: &mut MapFile, geometry: &Geometry, entry: Entry, point: Vec3, 
             }
             map.machines.teleporters.push(machine(point, 0.0, ""));
             Item::Machine(MachineList::Teleporter, map.machines.teleporters.len() - 1)
+        }
+        Entry::Generator => {
+            let n = super::mechanics::add_generator(map, z, point, yaw)?;
+            Item::Machine(MachineList::Generator, n)
         }
         Entry::Mainframe => {
             let front = Vec3::new(way.x, 0.0, way.y);

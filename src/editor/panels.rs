@@ -17,6 +17,7 @@ use crate::weapons::arsenal::WeaponId;
 use crate::weapons::wall_weapon::wall_price;
 
 use super::catalogue;
+use super::mechanics;
 use super::draw;
 use super::paths;
 use super::settings_panel;
@@ -418,6 +419,7 @@ fn own(ui: &mut egui::Ui, map: &mut MapFile, item: Item) {
                 zone_choice(ui, "Tint of", &zones, &mut lamp.zone, Some("the Zone it hangs in"));
             }
         }
+        Item::Machine(MachineList::Generator, i) => section(ui, map, i, &zones),
         Item::Machine(list, i) => {
             let Some(machine) = item::machine_mut(map, list, i) else { return };
             match list {
@@ -471,6 +473,43 @@ fn own(ui: &mut egui::Ui, map: &mut MapFile, item: Item) {
             }
         }
         Item::Part(..) | Item::Seat(_) | Item::Node(..) => {}
+    }
+}
+
+/// A Generator: the Section it Powers, what a Claim costs, and which Zones are in the Section. A
+/// Zone another Section has can't be ticked until it is taken out of there.
+fn section(ui: &mut egui::Ui, map: &mut MapFile, n: usize, zones: &[String]) {
+    let Some(generator) = map.machines.generators.get(n) else { return };
+    let mut name = generator.kind.clone();
+    let mut cost = generator.cost;
+    ui.horizontal(|ui| {
+        ui.label("Section");
+        ui.text_edit_singleline(&mut name);
+    });
+    if name != map.machines.generators[n].kind {
+        // A name another Section has is kept off: the Map would not play.
+        let _ = mechanics::rename_section(map, n, &name);
+    }
+    ui.horizontal(|ui| {
+        ui.label("A Claim costs");
+        ui.add(egui::DragValue::new(&mut cost).speed(10.0).range(0..=100_000));
+    });
+    if let Some(generator) = map.machines.generators.get_mut(n) {
+        generator.cost = cost;
+    }
+    ui.label("Zones it Powers");
+    let has = mechanics::section_zones(&map.machines.generators[n]);
+    for (zone, title) in (0..=u8::MAX).zip(zones) {
+        let mut on = has.contains(&zone);
+        let other = mechanics::zone_taken_by(map, n, zone).map(str::to_string);
+        let was = on;
+        ui.add_enabled_ui(other.is_none(), |ui| {
+            let shown = other.as_ref().map_or_else(|| title.clone(), |other| format!("{title} (in {other})"));
+            ui.checkbox(&mut on, shown);
+        });
+        if on != was {
+            let _ = mechanics::toggle_section_zone(map, n, zone, on);
+        }
     }
 }
 
