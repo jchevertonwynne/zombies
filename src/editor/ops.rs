@@ -273,12 +273,14 @@ pub enum Turning {
 
 pub fn turning(map: &MapFile, item: Item) -> Turning {
     match item {
-        Item::Prop(_) | Item::Wall(_) | Item::Block(_) | Item::Zone(_) | Item::Part(..) | Item::Ground(_) | Item::Window(_) => Turning::Quarter,
+        // A Prop turns freely (the game turns its box, nav and model with it); the quarters keep its box square, swapping its sides.
+        Item::Prop(_) => Turning::Free,
+        Item::Wall(_) | Item::Block(_) | Item::Zone(_) | Item::Part(..) | Item::Ground(_) | Item::Window(_) => Turning::Quarter,
         Item::SpawnPoint(_) | Item::Seat(_) | Item::Mainframe => Turning::Free,
         Item::Machine(list, i) => match list {
             _ if item::machine(map, list, i).is_some_and(|machine| machine.mount.is_some()) => Turning::Quarter,
-            // The game stands Pack-a-Punch facing south, and a Pad and a Trap have no front.
-            MachineList::PackAPunch | MachineList::Teleporter | MachineList::Trap => Turning::None,
+            // A Pad and a Trap have no front.
+            MachineList::Teleporter | MachineList::Trap => Turning::None,
             _ => Turning::Free,
         },
         Item::Door(_) | Item::Opening(_) | Item::Lamp(_) | Item::Node(..) => Turning::None,
@@ -304,12 +306,6 @@ fn turn_prop(prop: &mut Prop) {
         }
         prop.size = Some([size[2], size[1], size[0]]);
     }
-}
-
-/// Turns one of the Player's own models a quarter. Its box is the model's own, before the turn, so
-/// only the yaw changes.
-fn turn_custom_prop(prop: &mut Prop) {
-    prop.at.yaw = wrap(prop.at.yaw + FRAC_PI_2);
 }
 
 /// Which way a Prop's front looks.
@@ -364,10 +360,20 @@ pub fn rotate(map: &mut MapFile, item: Item, angle: f32) {
             let custom = map.props.get(i).is_some_and(|prop| crate::maps::custom_assets::is_custom_model(&map.assets, &prop.model));
             if let Some(prop) = map.props.get_mut(i) {
                 // One of the Player's own models turns as it is: its yaw, and the box round it with it.
+                let whole = (angle / FRAC_PI_2 - (angle / FRAC_PI_2).round()).abs() < 1e-3;
                 if custom {
-                    (0..quarter).for_each(|_| turn_custom_prop(prop));
-                } else {
+                    prop.at.yaw = wrap(prop.at.yaw + angle);
+                } else if whole {
                     (0..quarter).for_each(|_| turn_prop(prop));
+                } else {
+                    // Off the quarters the game turns its box by what is left of the yaw past the nearest quarter, so the box's
+                    // sides swap where that quarter changes: the box then turns on with the yaw, not jumping a quarter.
+                    let before = crate::maps::map::file::prop_turn(prop.at.yaw).0;
+                    prop.at.yaw = wrap(prop.at.yaw + angle);
+                    let after = crate::maps::map::file::prop_turn(prop.at.yaw).0;
+                    if before.abs_diff(after) % 2 == 1 && let Some([x, y, z]) = prop.size {
+                        prop.size = Some([z, y, x]);
+                    }
                 }
             }
         }

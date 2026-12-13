@@ -900,7 +900,7 @@ fn candidates(
         }
     }
     for (entity, machine, transform) in machines {
-        let use_point = pack_a_punch::use_point(transform.translation);
+        let use_point = pack_a_punch::use_point(transform.translation, transform.rotation);
         let in_use = machine.stage().is_some();
         all.push(candidate(
             Target::Entity(entity),

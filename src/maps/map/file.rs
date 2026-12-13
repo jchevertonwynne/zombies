@@ -169,6 +169,20 @@ fn snap(value: f32) -> f32 {
     [-1.0_f32, 0.0, 1.0].into_iter().find(|near| (value - near).abs() < 1e-6).unwrap_or(value)
 }
 
+/// A built-in Prop's `yaw` as the quarter turns the fitting lays its model past (`Prop::turn`, 0 to 3) and the few degrees
+/// more it is turned by (`Prop::skew`, within an eighth of a turn either way, and exactly 0 on a quarter turn, so a Map
+/// File that turns Props in quarters loads just as it always did). A non-finite `yaw` is no turn at all.
+/// Plain arithmetic, so every machine splits it alike.
+pub fn prop_turn(yaw: f32) -> (u8, f32) {
+    if !yaw.is_finite() {
+        return (0, 0.0);
+    }
+    let quarters = yaw / std::f32::consts::FRAC_PI_2;
+    let nearest = quarters.round();
+    let skew = if (quarters - nearest).abs() <= SAME { 0.0 } else { yaw - nearest * std::f32::consts::FRAC_PI_2 };
+    ((nearest as i64).rem_euclid(4) as u8, skew)
+}
+
 /// The way a placed thing faces: `yaw` radians about the vertical from +z.
 pub fn facing(yaw: f32) -> Vec3 {
     let (sin, cos) = libm::sincosf(yaw);
@@ -674,12 +688,12 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
                 return None;
             };
             let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
-            let quarters = prop.at.yaw / std::f32::consts::FRAC_PI_2;
-            if (quarters - quarters.round()).abs() > SAME {
-                resolve.refuse(format!("the {} at {:?} is turned by other than quarter turns", prop.model, prop.at.at));
+            if !prop.at.yaw.is_finite() {
+                resolve.refuse(format!("the {} at {:?} has no sensible turn", prop.model, prop.at.at));
             }
+            let (turn, skew) = prop_turn(prop.at.yaw);
             let zone = resolve.zone_of(&geometry, prop.at.at, "a Prop");
-            Some(Prop { kind, zone, at: Vec3::from(prop.at.at), size: Vec3::from(size) * scale, turn: (quarters.round() as i32).rem_euclid(4) as u8 })
+            Some(Prop { kind, zone, at: Vec3::from(prop.at.at), size: Vec3::from(size) * scale, turn, skew })
         })
         .collect();
     let lamps: Vec<(ZoneId, Vec3)> = map
@@ -703,11 +717,11 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
             Some((perk?, Vec3::from(machine.at.at), facing(machine.at.yaw)))
         })
         .collect();
-    let pack_a_punch = match machines.pack_a_punch.as_slice() {
-        [one] => Vec3::from(one.at.at),
+    let (pack_a_punch, pack_a_punch_yaw) = match machines.pack_a_punch.as_slice() {
+        [one] => (Vec3::from(one.at.at), if one.at.yaw.is_finite() { one.at.yaw } else { 0.0 }),
         _ => {
             resolve.refuse("it needs exactly one Pack-a-Punch");
-            Vec3::ZERO
+            (Vec3::ZERO, 0.0)
         }
     };
     let power_switch = machines.power_switch.as_ref().map(|switch| (Vec3::from(switch.at.at), facing(switch.at.yaw)));
@@ -800,6 +814,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         machines: Machines {
             perk_machines: leak(perk_machines),
             pack_a_punch,
+            pack_a_punch_yaw,
             power_switch,
             traps: leak(traps),
             equipment_walls: leak(equipment),
@@ -894,4 +909,29 @@ pub fn check_shipped() -> Result<usize, String> {
 pub(super) fn shipped(folder: &str) -> &'static Layout {
     let dir = shipped_dir(folder);
     load(&dir, MapSource::Shipped).unwrap_or_else(|why| panic!("the Shipped Map in {} can't be played (is assets/ beside the game, or BEVY_ASSET_ROOT set?): {why}", dir.display()))
+}
+
+#[cfg(test)]
+mod prop_turn_tests {
+    use super::prop_turn;
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn a_quarter_turn_has_no_skew_whichever_way_round_it_is_written() {
+        for (yaw, turn) in [(0.0, 0), (FRAC_PI_2, 1), (PI, 2), (-FRAC_PI_2, 3), (3.0 * FRAC_PI_2, 3), (-PI, 2), (2.0 * PI, 0)] {
+            assert_eq!(prop_turn(yaw), (turn, 0.0), "{yaw}");
+        }
+    }
+
+    #[test]
+    fn any_other_turn_is_the_nearest_quarter_and_what_is_left() {
+        let (turn, skew) = prop_turn(FRAC_PI_2 + 0.3);
+        assert_eq!(turn, 1);
+        assert!((skew - 0.3).abs() < 1e-5);
+        let (turn, skew) = prop_turn(-0.4);
+        assert_eq!(turn, 0);
+        assert!((skew + 0.4).abs() < 1e-5);
+        assert!(prop_turn(0.7).1.abs() <= std::f32::consts::FRAC_PI_4);
+        assert_eq!(prop_turn(f32::NAN), (0, 0.0));
+    }
 }

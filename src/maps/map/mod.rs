@@ -202,6 +202,8 @@ pub struct Machines {
     pub perk_machines: &'static [(Perk, Vec3, Vec3)],
     /// Where Pack-a-Punch stands, on the floor, facing +Z.
     pub pack_a_punch: Vec3,
+    /// The way it faces, radians about the vertical from +Z (0, the way every shipped Map has it, faces +Z).
+    pub pack_a_punch_yaw: f32,
     /// Where the Power Switch is and the way it faces. `None` on a Map without one (its Power comes
     /// from Generators).
     pub power_switch: Option<(Vec3, Vec3)>,
@@ -1004,6 +1006,9 @@ pub struct Prop {
     /// so a model faces the room from a wall: a Prop long along x has its model's front (+z) to the south unturned and to the
     /// north at 2, one long along z has it to the east unturned and to the west at 2.
     pub turn: u8,
+    /// Radians more it is turned about Y, within an eighth of a turn either way and 0 for a Prop turned in quarters. `size` is its box
+    /// as turned by `turn` (square to the world); the collider, its drawn pieces and its model turn by this about `at`.
+    pub skew: f32,
 }
 
 const fn prop(kind: PropKind, zone: ZoneId, at: (f32, f32, f32), size: (f32, f32, f32)) -> Prop {
@@ -1013,6 +1018,7 @@ const fn prop(kind: PropKind, zone: ZoneId, at: (f32, f32, f32), size: (f32, f32
         at: Vec3::new(at.0, at.1, at.2),
         size: Vec3::new(size.0, size.1, size.2),
         turn: 0,
+        skew: 0.0,
     }
 }
 
@@ -1792,15 +1798,15 @@ pub(crate) mod tests {
     #[test]
     fn a_turned_prop_faces_its_models_front_the_other_way() {
         let size = Vec3::new(1.0, 2.0, 0.5);
-        let unturned = fitting::fit(size, size).unwrap().placements(Vec3::ZERO, size, 0)[0];
-        let turned = fitting::fit(size, size).unwrap().placements(Vec3::ZERO, size, 2)[0];
+        let unturned = fitting::fit(size, size).unwrap().placements(Vec3::ZERO, size, 0, 0.0)[0];
+        let turned = fitting::fit(size, size).unwrap().placements(Vec3::ZERO, size, 2, 0.0)[0];
         // The unit's front is +z: unturned, a Prop long along x faces north; at 2 it faces south.
         assert!((unturned.rotation * Vec3::Z).abs_diff_eq(Vec3::Z, 1e-5));
         assert!((turned.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_Z, 1e-5));
         // Along z the model faces east unturned and west at 2.
         let tall = Vec3::new(0.5, 2.0, 1.0);
-        let east = fitting::fit(Vec3::new(1.0, 2.0, 0.5), tall).unwrap().placements(Vec3::ZERO, tall, 0)[0];
-        let west = fitting::fit(Vec3::new(1.0, 2.0, 0.5), tall).unwrap().placements(Vec3::ZERO, tall, 2)[0];
+        let east = fitting::fit(Vec3::new(1.0, 2.0, 0.5), tall).unwrap().placements(Vec3::ZERO, tall, 0, 0.0)[0];
+        let west = fitting::fit(Vec3::new(1.0, 2.0, 0.5), tall).unwrap().placements(Vec3::ZERO, tall, 2, 0.0)[0];
         assert!((east.rotation * Vec3::Z).abs_diff_eq(Vec3::X, 1e-5));
         assert!((west.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_X, 1e-5));
     }

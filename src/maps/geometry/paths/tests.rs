@@ -389,3 +389,25 @@ fn a_custom_hull_at_a_slant_steers_by_the_turned_box_not_a_world_axes_one() {
     let graph = nav(generated(&plank("box")));
     none_pass(&graph, corner_min, corner_max);
 }
+
+#[test]
+fn a_built_in_prop_off_the_quarters_steers_by_its_turned_box() {
+    let plank = |yaw: f32| {
+        let mut map = map_of(vec![room(v(0.0, 0.0), v(16.0, 16.0), 0.0)]);
+        map.props = vec![Prop { model: "Crate".into(), at: model::Placement { at: [8.0, 0.0, 8.0], yaw }, scale: 1.0, collider: Some("box".into()), size: Some([6.0, 1.0, 0.5]) }];
+        nav(generated(&map))
+    };
+    // A 6 x 0.5 m plank turned 0.6 radians: its far end is up the way it points, off to one side of where the
+    // unturned one reaches, and the ground it would cover unturned is empty.
+    let (sin, cos) = (0.6_f32.sin(), 0.6_f32.cos());
+    let end = v(8.0 + 2.5 * cos, 8.0 - 2.5 * sin);
+    let (end_min, end_max) = (end - v(0.05, 0.05), end + v(0.05, 0.05));
+    let (flat_min, flat_max) = (v(10.4, 7.9), v(10.6, 8.1));
+    let walked = |graph: &NavGraph, min: Vec2, max: Vec2| graph.edges.iter().any(|edge| passes(graph.nodes[edge.from].at, graph.nodes[edge.to].at, min, max, 0.0));
+    let (slant, flat) = (plank(0.6), plank(0.0));
+    none_pass(&slant, end_min, end_max);
+    assert!(walked(&flat, end_min, end_max), "the unturned plank leaves its turned end empty");
+    none_pass(&flat, flat_min, flat_max);
+    // A quarter turn is the box as the file gives it, square to the world.
+    none_pass(&plank(std::f32::consts::FRAC_PI_2), flat_min, flat_max);
+}
