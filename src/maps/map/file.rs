@@ -56,7 +56,7 @@ mod notches;
 mod quarantine;
 pub(crate) mod refinery;
 mod scenery;
-mod sky;
+pub mod sky;
 mod sources;
 pub(crate) mod variants;
 mod wells;

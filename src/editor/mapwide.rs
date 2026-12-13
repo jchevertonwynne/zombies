@@ -50,6 +50,31 @@ pub fn set_sun(map: &mut MapFile, to: Option<[f32; 3]>) {
     map.look.sun = to.filter(|sun| sun.iter().all(|v| v.is_finite()) && sun.iter().any(|v| *v != 0.0));
 }
 
+/// The sky cubemap the Look shows, or the preset's with `None` (or a name the game hasn't).
+pub fn set_sky(map: &mut MapFile, name: Option<&str>) {
+    map.look.sky = name.filter(|name| crate::maps::map::file::sky::SKIES.contains(name)).map(str::to_string);
+}
+
+/// The ambient light's colour, each channel kept from 0 to 1; all zero keeps the preset's.
+pub fn set_ambient_light(map: &mut MapFile, rgb: [f32; 3]) {
+    map.look.ambient_light = clamp_rgb(rgb);
+}
+
+/// The distance fog's colour, each channel kept from 0 to 1; all zero keeps the preset's.
+pub fn set_fog_color(map: &mut MapFile, rgb: [f32; 3]) {
+    map.look.fog_color = clamp_rgb(rgb);
+}
+
+/// The fog's density (1 over the distance at which it is thick), kept from 0 to 1; 0 keeps the
+/// preset's range.
+pub fn set_fog_density(map: &mut MapFile, density: f32) {
+    map.look.fog_density = if density.is_finite() { density.clamp(0.0, 1.0) } else { 0.0 };
+}
+
+fn clamp_rgb(rgb: [f32; 3]) -> [f32; 3] {
+    rgb.map(|c| if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 })
+}
+
 /// What the ground and the outer walls wear, or nothing of their own with `None`.
 pub fn set_outside(map: &mut MapFile, to: Option<(String, String)>) {
     map.look.outside = to.map(|(floor, wall)| Outside { floor, wall });
@@ -208,6 +233,25 @@ mod tests {
         set_preset(&mut map, Some("no-such-look"));
         let why = trial::build(&map, &greybox_dir()).unwrap_err();
         assert!(why.iter().any(|said| said.contains("no-such-look")), "{why:?}");
+    }
+
+    #[test]
+    fn the_look_setters_keep_the_numbers_playable() {
+        let mut map = greybox_mine();
+        set_sky(&mut map, Some("no-such-sky"));
+        assert_eq!(map.look.sky, None);
+        set_sky(&mut map, Some("qwantani_night_puresky"));
+        assert!(map.look.sky.is_some());
+        set_ambient_light(&mut map, [2.0, -1.0, f32::NAN]);
+        assert_eq!(map.look.ambient_light, [1.0, 0.0, 0.0]);
+        set_fog_color(&mut map, [0.2, 0.3, 0.4]);
+        set_fog_density(&mut map, 5.0);
+        assert_eq!(map.look.fog_density, 1.0);
+        set_fog_density(&mut map, f32::NAN);
+        assert_eq!(map.look.fog_density, 0.0);
+        set_ambient_light(&mut map, [0.1, 0.2, 0.3]);
+        set_fog_density(&mut map, 0.02);
+        built(&map);
     }
 
     #[test]
