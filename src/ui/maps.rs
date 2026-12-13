@@ -48,8 +48,6 @@ pub enum MapsButton {
     Use,
     /// "Save to my Maps".
     Keep(usize),
-    /// From the Main Menu: opens the Map Editor's menu, or asks for a Name first.
-    MapEditor,
     New,
     Open(usize),
     Fork(usize),
@@ -630,7 +628,6 @@ fn act(
                 Err(why) => picker.notice = why,
             }
         }
-        MapsButton::MapEditor => next.set(MainMenuScreen::MapEditor),
         MapsButton::New => match library::create(&settings.name, save_dir.0.as_deref()) {
             Ok(dir) => request.0 = Some((dir, MapSource::Player)),
             Err(why) => picker.notice = why,
