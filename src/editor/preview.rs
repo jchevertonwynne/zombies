@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 
+use crate::maps::custom_assets;
 use crate::maps::geometry::{Geometry, spawn};
 use crate::maps::map::textures::{Material, Shape, Textured};
 use crate::maps::validate::MachineList;
@@ -66,6 +67,8 @@ struct Painter<'a, 'w, 's> {
     paints: HashMap<([u8; 4], bool), Handle<StandardMaterial>>,
     cube: Handle<Mesh>,
     ball: Handle<Mesh>,
+    /// Where the Player's own models can be loaded from, if they can be.
+    models: Option<&'a AssetServer>,
 }
 
 impl Painter<'_, '_, '_> {
@@ -126,6 +129,13 @@ impl Painter<'_, '_, '_> {
         }
         for (i, prop) in map.props.iter().enumerate() {
             let Some(bounds) = shape(Item::Prop(i)) else { continue };
+            // The real model, where it can be loaded; without a loader it stays a box.
+            if let (Some(server), Some(asset)) = (self.models, custom_assets::model_asset(map, &prop.model)) {
+                let scene = server.load(GltfAssetLabel::Scene(0).from_asset(custom_assets::path_of(asset)));
+                let turn = Quat::from_rotation_y(prop.at.yaw);
+                self.commands.spawn((Previewed, WorldAssetRoot(scene), Transform::from_translation(Vec3::from(prop.at.at)).with_rotation(turn).with_scale(Vec3::splat(prop.scale))));
+                continue;
+            }
             self.textured(bounds, Color::srgb(0.55, 0.42, 0.28), prop_material(&prop.model));
             self.front(bounds, ops::prop_facing(prop));
         }
@@ -180,6 +190,7 @@ pub fn rebuild(
     mut shown: ResMut<Shown>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    server: Option<Res<AssetServer>>,
     old: Query<Entity, (Or<(With<InRun>, With<Previewed>)>, Without<ChildOf>)>,
 ) {
     let wanted = (editor.doc.revision(), editor.ceilings);
@@ -190,11 +201,12 @@ pub fn rebuild(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    build(&mut commands, &mut meshes, &mut materials, editor.doc.map(), editor.ceilings);
+    custom_assets::register(editor.doc.dir(), &editor.doc.map().assets);
+    build(&mut commands, &mut meshes, &mut materials, editor.doc.map(), editor.ceilings, server.as_deref());
 }
 
 /// Builds the preview of `map`.
-pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, map: &MapFile, ceilings: bool) {
+pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, map: &MapFile, ceilings: bool, models: Option<&AssetServer>) {
     let geometry = Geometry::new(map);
     if ceilings {
         spawn::spawn(commands, meshes, materials, map, &geometry);
@@ -206,7 +218,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
     }
     let cube = meshes.add(Cuboid::from_length(1.0));
     let ball = meshes.add(Sphere::new(1.0));
-    Painter { commands, materials,paints: HashMap::new(), cube, ball }.map(map, &geometry);
+    Painter { commands, materials, paints: HashMap::new(), cube, ball, models }.map(map, &geometry);
 }
 
 /// Takes the preview down as the editor closes, and forgets it.

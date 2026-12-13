@@ -221,7 +221,12 @@ impl Editor {
     fn place(&mut self, entry: Entry, point: Vec3, wall: Option<usize>) {
         let geometry = self.geometry();
         let grid = self.grid;
-        match self.doc.edit(|map| catalogue::place(map, &geometry, entry, point, wall, grid)) {
+        let dir = self.doc.dir().to_path_buf();
+        let placed = match entry {
+            Entry::Model(n) => self.doc.edit(|map| assets::place_at(map, &geometry, &dir, n, point, grid)),
+            _ => self.doc.edit(|map| catalogue::place(map, &geometry, entry, point, wall, grid)),
+        };
+        match placed {
             Ok(item) => {
                 self.selected = Some(item);
                 self.reveal = true;

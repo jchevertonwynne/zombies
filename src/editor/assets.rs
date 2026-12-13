@@ -23,7 +23,10 @@ use crate::storage::map_file::load::MAX_ASSET_BYTES;
 use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile, MaterialSetDef, Placement, Prop};
 
 use super::Editor;
+use super::catalogue::Entry;
 use super::item::Item;
+use super::ops::{snap, tidy};
+use crate::maps::geometry::Geometry;
 
 /// How far ahead of the camera, along the ground, a model is put when the camera looks at no ground.
 const AHEAD: f32 = 5.0;
@@ -68,6 +71,16 @@ pub fn place_model(map: &mut MapFile, dir: &Path, asset: &AssetRef, at: Vec3) ->
     let (_, size) = custom_assets::bounds(&shape, 1.0, 0.0);
     map.props.push(Prop { model: asset.hash.clone(), at: Placement { at: at.to_array(), yaw: 0.0 }, scale: 1.0, collider: Some("box".into()), size: Some(size.to_array()) });
     Ok(Item::Prop(map.props.len() - 1))
+}
+
+/// Drops the `n`th asset of `map`, a model, at `point` (snapped to `grid`) on a floor, as
+/// dragging it from the catalogue does. `Err` if that isn't a model, can't be read, or the spot
+/// is in no Zone.
+pub fn place_at(map: &mut MapFile, geometry: &Geometry, dir: &Path, n: usize, point: Vec3, grid: f32) -> Result<Item, String> {
+    let asset = map.assets.get(n).filter(|asset| asset.kind == AssetKind::Model).cloned().ok_or("that isn't one of the Map's models")?;
+    let point = Vec3::new(snap(point.x, grid), tidy(point.y), snap(point.z, grid));
+    geometry.zone_at(point + Vec3::Y * 0.1).ok_or("that spot is in no Zone")?;
+    place_model(map, dir, &asset, point)
 }
 
 /// Gives the custom model Prop `i` the collider `choice` says. The box round it (which path nodes
@@ -149,6 +162,12 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
             ui.label(name(asset));
             match asset.kind {
                 AssetKind::Model => {
+                    if ui.small_button("Drag in").on_hover_text("Then click on a floor to put it down; shift keeps placing").clicked() {
+                        editor.placing = Some(Entry::Model(n));
+                        editor.sketch = None;
+                        editor.path_tool = None;
+                        editor.edge_from = None;
+                    }
                     if ui.small_button("Place").clicked() {
                         let fly = editor.camera;
                         let at = spot(fly.at, fly.rotation(), editor.level);
@@ -192,6 +211,10 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
     }
     if let Some(n) = remove {
         let gone = assets[n].clone();
+        // Entries name assets by place, which shifts.
+        if matches!(editor.placing, Some(Entry::Model(_))) {
+            editor.placing = None;
+        }
         editor.doc.edit(|map| map.assets.retain(|asset| *asset != gone));
         editor.say(format!("Removed the {}: whatever used it is flagged below.", name(&gone)));
     }
@@ -369,6 +392,29 @@ mod tests {
         assert_eq!((map.props[i].collider.clone(), map.props[i].size), (None, None));
         // A Prop that isn't a custom model has no such choice.
         assert!(set_collider(&mut map, &dir, 0, Choice::Hull).is_err());
+    }
+
+    #[test]
+    fn a_model_dragged_from_the_catalogue_lands_on_the_floor_it_is_dropped_on() {
+        let temp = TempDir::new("editor-drag");
+        let saves = temp.0.join("saves");
+        let mut editor = editor_of();
+        let typed = file(&temp.0, "pyramid.glb", &pyramid(2.0, 3.0));
+        import(&mut editor, "Ana", Some(&saves), &typed).unwrap();
+        let typed = file(&temp.0, "b.png", &png(64, 64));
+        import(&mut editor, "Ana", Some(&saves), &typed).unwrap();
+        let dir = editor.doc.dir().to_path_buf();
+        let mut map = editor.doc.map().clone();
+        let geometry = Geometry::new(&map);
+        let before = map.props.len();
+        let Ok(Item::Prop(i)) = place_at(&mut map, &geometry, &dir, 0, Vec3::new(1.03, 0.0, 2.0), 0.25) else { panic!("placed") };
+        assert_eq!((i, map.props.len()), (before, before + 1));
+        assert_eq!(map.props[i].at.at, [1.0, 0.0, 2.0]);
+        // A texture isn't a model, an index past the end is nothing, and a spot outside is refused.
+        assert!(place_at(&mut map, &geometry, &dir, 1, Vec3::ZERO, 0.25).is_err());
+        assert!(place_at(&mut map, &geometry, &dir, 9, Vec3::ZERO, 0.25).is_err());
+        assert!(place_at(&mut map, &geometry, &dir, 0, Vec3::new(5000.0, 0.0, 5000.0), 0.25).is_err());
+        assert_eq!(map.props.len(), before + 1);
     }
 
     #[test]
