@@ -236,15 +236,25 @@ impl Scene {
     }
 
     /// A Prop's box, if it is solid. `false` if it should be but doesn't say how big it is.
-    fn prop(&mut self, prop: &Prop) -> bool {
+    fn prop(&mut self, prop: &Prop, custom: bool) -> bool {
         if !matches!(prop.collider.as_deref(), Some("box" | "hull")) {
             return true;
         }
         let Some(size) = prop.size else { return false };
         let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
-        // Its box is square to the world whatever way the model faces: a Prop is turned in quarters,
-        // and the box already says which way it is long.
-        self.standing(Vec3::from(prop.at.at), Vec3::from(size) * scale, 0.0);
+        let (at, size) = (Vec3::from(prop.at.at), Vec3::from(size) * scale);
+        if !custom {
+            // Its box is square to the world whatever way the model faces: a Prop is turned in quarters,
+            // and the box already says which way it is long.
+            self.standing(at, size, 0.0);
+        } else if prop.collider.as_deref() == Some("hull") {
+            // A Player's own model has the box round it before it is turned, and a hull turns
+            // with it: stand the box at the Prop's yaw, not square to the world.
+            self.standing(at, size, prop.at.yaw);
+        } else {
+            // A box collider is the world-axes box round the turned model.
+            self.standing(at, turned_square(size, prop.at.yaw), 0.0);
+        }
         true
     }
 
@@ -325,7 +335,7 @@ impl Scene {
             let slab = Piece { start: cut.start, end: cut.end, bottom: [cut.bottom; 2], top: [cut.head; 2] };
             scene.solid(Solid { door: Some(i), ..piece_solid(&door.run, &slab) });
         }
-        let unsized_props = map.props.iter().enumerate().filter(|(_, prop)| !scene.prop(prop)).map(|(i, _)| i).collect();
+        let unsized_props = map.props.iter().enumerate().filter(|(_, prop)| !scene.prop(prop, crate::maps::custom_assets::is_custom_model(&map.assets, &prop.model))).map(|(i, _)| i).collect();
         (scene, unsized_props)
     }
 
@@ -471,6 +481,17 @@ impl Scene {
 }
 
 /// A solid piece of a Wall.
+/// The size of the world-axes box round a box of `size` turned `yaw` about Y.
+fn turned_square(size: Vec3, yaw: f32) -> Vec3 {
+    if !sensible(yaw) {
+        return size;
+    }
+    // `libm`, so every machine turns it alike.
+    let (sin, cos) = libm::sincosf(yaw);
+    let (sin, cos) = (sin.abs(), cos.abs());
+    Vec3::new(cos * size.x + sin * size.z, size.y, sin * size.x + cos * size.z)
+}
+
 fn piece_solid(run: &Run, piece: &Piece) -> Solid {
     let corners = piece.corners(run)[..4].iter().map(|&corner| flat(corner)).collect();
     let level = |y: [f32; 2]| Level::along(run, y[0], y[1], piece.start, piece.end);

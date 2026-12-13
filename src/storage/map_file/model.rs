@@ -489,7 +489,8 @@ pub struct Prop {
     #[serde(default)]
     pub collider: Option<String>,
     /// How big the box round its collider is before `scale`, standing on `at`, for what has to
-    /// know without loading the model: path-node generation steers round it.
+    /// know without loading the model: path-node generation steers round it. For a catalogue Prop
+    /// it is square to the world; for a custom model it is the model's own box, before `at.yaw`.
     #[serde(default)]
     pub size: Option<Xyz>,
 }

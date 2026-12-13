@@ -77,8 +77,8 @@ pub fn set_collider(map: &mut MapFile, dir: &Path, i: usize, choice: Choice) -> 
     let shape = custom_assets::read(dir, &asset).and_then(|bytes| custom_assets::model_shape(&bytes))?;
     let prop = &mut map.props[i];
     prop.collider = choice.name().map(str::to_string);
-    // Its box as the game sees it, before its scale: it has the Prop's turn in it.
-    prop.size = (choice != Choice::None).then(|| custom_assets::bounds(&shape, 1.0, prop.at.yaw).1.to_array());
+    // Its box before its scale and before the Prop's turn: path nodes turn it with the model.
+    prop.size = (choice != Choice::None).then(|| custom_assets::bounds(&shape, 1.0, 0.0).1.to_array());
     Ok(())
 }
 

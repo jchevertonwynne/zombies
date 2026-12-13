@@ -306,13 +306,10 @@ fn turn_prop(prop: &mut Prop) {
     }
 }
 
-/// Turns one of the Player's own models a quarter: the model itself turns, and the box round it
-/// (which stays square to the world) swaps its sides.
+/// Turns one of the Player's own models a quarter. Its box is the model's own, before the turn, so
+/// only the yaw changes.
 fn turn_custom_prop(prop: &mut Prop) {
     prop.at.yaw = wrap(prop.at.yaw + FRAC_PI_2);
-    if let Some([x, y, z]) = prop.size {
-        prop.size = Some([z, y, x]);
-    }
 }
 
 /// Which way a Prop's front looks.
