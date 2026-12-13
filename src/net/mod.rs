@@ -142,7 +142,7 @@ mod tests {
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 27);
+        assert_eq!(PROTOCOL, 28);
         let ToPlayer::Refused(why) = join_with(25) else {
             panic!("expected a refusal");
         };

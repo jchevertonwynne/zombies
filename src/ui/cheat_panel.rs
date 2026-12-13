@@ -247,7 +247,7 @@ fn spawn_panel(
                 });
             match tab {
                 None => {
-                for cheat in Cheat::ALL.into_iter().chain(Cheat::WORLD) {
+                for cheat in Cheat::ALL.into_iter().chain(Cheat::TIME).chain(Cheat::WORLD) {
                     cheat_button(panel, &cheat_label(cheat, cheats), cheat, allowed, 260.0);
                 }
                 panel.spawn(text("Spawn ahead", 22.0, Color::WHITE));

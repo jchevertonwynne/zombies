@@ -319,6 +319,19 @@ pub struct MoveInput {
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct Noclip;
 
+/// The `LocalPlayer`'s camera has left the body (Developer mode's free camera): mouse look no longer
+/// turns the body and the move keys no longer move it, and the camera's own pose is kept here. The
+/// body stands where it was. A view on this machine only, so it is never sent anywhere.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct FreeCam {
+    /// Where the camera is, in the world.
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// The pitch the camera had in the body's view, put back when the camera comes home.
+    pub body_pitch: f32,
+}
+
 #[derive(Component, Clone)]
 pub struct Locomotion {
     pub(crate) velocity: Vec3,
@@ -702,7 +715,7 @@ impl Plugin for PlayerPlugin {
                 FixedUpdate,
                 (teleport_player, fill_move_input, move_player, stance_feedback).chain().run_if(world_runs),
             )
-            .add_systems(RunFixedMainLoop, look.run_if(input_runs).in_set(LookSystems))
+            .add_systems(RunFixedMainLoop, look.run_if(input_runs).run_if(not(resource_exists::<FreeCam>)).in_set(LookSystems))
             .add_systems(
                 Update,
                 (take_hits, heal_players, regenerate).chain().in_set(HostSimulation).run_if(world_runs),
@@ -922,8 +935,15 @@ pub(crate) fn fill_move_input(
     player: Single<(&Transform, &mut MoveInput, &mut StanceKeys, &Locomotion, Has<LastStand>, Has<Noclip>), With<LocalPlayer>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<LocalPlayer>)>,
     zipline: Option<Res<ZiplineFocus>>,
+    free_cam: Option<Res<FreeCam>>,
 ) {
     let (transform, mut input, mut keys, locomotion, last_stand, noclip) = player.into_inner();
+    // The camera has left: the body keeps still, facing as it did.
+    if free_cam.is_some() {
+        let (yaw, _, _) = transform.rotation.to_euler(EulerRot::YXZ);
+        *input = MoveInput { noclip, yaw, pitch: camera.rotation.to_euler(EulerRot::YXZ).1, ..default() };
+        return;
+    }
     let forward = controls.pressed(Action::Forward) as i8 - controls.pressed(Action::Back) as i8;
     let right = controls.pressed(Action::Right) as i8 - controls.pressed(Action::Left) as i8;
     let jump = keys.resolve(

@@ -10,7 +10,7 @@ use crate::players::player::Noclip;
 use crate::enemies::request::{RequestedKind, SpawnAt, SpawnZombie};
 use crate::maps::power::Power;
 use crate::run::dev::oneshots::{RoundJump, Spawn, Spawnable};
-use crate::run::dev::{CHEAT_POINTS, Cheat, Cheats, DevPlugin, SetDevMode};
+use crate::run::dev::{CHEAT_POINTS, Cheat, Cheats, DevPlugin, DevTimeScale, SetDevMode, TimeStep};
 use crate::run::gauntlet::arc::SummonBoss;
 use crate::run::mode::Mode;
 use crate::run::round::{BeginRound, ReservedRounds, begin_requested_round};
@@ -684,4 +684,36 @@ fn unlock_all_is_gauntlets_and_the_setting_applies_to_the_debug_ones_too() {
         ask_for(&mut run, 1, cheat);
         assert!(!tainted(&mut run, 0), "{cheat:?}");
     }
+}
+
+#[test]
+fn a_clients_time_scale_reaches_every_machine_taints_and_is_dropped_when_forbidden() {
+    let mut run = run(2, DevMode::On);
+    ask_for(&mut run, 1, Cheat::TimeScale(TimeStep::Half));
+    for on in 0..3 {
+        assert_eq!(run.world(on).resource::<DevTimeScale>().0, TimeStep::Half, "game {on}");
+        assert!(tainted(&mut run, on), "game {on}");
+    }
+    ask_for(&mut run, 0, Cheat::TimeScale(TimeStep::Normal));
+    for on in 0..3 {
+        assert_eq!(run.world(on).resource::<DevTimeScale>().0, TimeStep::Normal, "game {on}");
+    }
+
+    let mut run = self::run(2, DevMode::HostOnly);
+    ask_for(&mut run, 1, Cheat::TimeScale(TimeStep::Double));
+    for on in 0..3 {
+        assert_eq!(run.world(on).resource::<DevTimeScale>().0, TimeStep::Normal, "game {on}");
+        assert!(!tainted(&mut run, on), "game {on}");
+    }
+}
+
+#[test]
+fn the_free_camera_toggle_is_the_hosts_to_judge_and_tells_the_player_back() {
+    let mut run = run(1, DevMode::On);
+    toggle(&mut run, 1, Cheat::FreeCam);
+    let guest = run.player(1, 1);
+    assert!(run.world(1).get::<Cheats>(guest).is_some_and(|cheats| cheats.free_cam), "the client hears its own toggle");
+    assert!(tainted(&mut run, 0) && tainted(&mut run, 1));
+    toggle(&mut run, 1, Cheat::FreeCam);
+    assert!(run.world(1).get::<Cheats>(guest).is_none());
 }

@@ -14,6 +14,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod freecam;
 pub mod oneshots;
 
 use crate::authority::HostSimulation;
@@ -94,6 +95,12 @@ pub enum Cheat {
     /// Toggle: free flight, no gravity and no map collision. Predicted on the Player's own machine
     /// (a `Step` bit the Host replays), so the Host's word is only that it taints the Run.
     Noclip,
+    /// Toggle: the camera leaves the body and flies free (mouse look, move keys, Jump up, Crouch
+    /// down, Sprint faster) while the body stands still. A view on this machine only: the Host's
+    /// word is that it taints the Run, and it tells the Player the toggle back.
+    FreeCam,
+    /// One-shot: the Run's clock runs at this pace for everyone (the Host tells every machine).
+    TimeScale(TimeStep),
     /// One-shot: begin another Round now, forwards or back, the Horde in play removed.
     RoundJump(RoundJump),
     /// One-shot: every Zombie, Hellhound and Boss in play dies, Unpaid.
@@ -183,7 +190,16 @@ impl GrantKind {
 }
 
 impl Cheat {
-    pub const ALL: [Cheat; 5] = [Cheat::Points, Cheat::Invincible, Cheat::FreePurchases, Cheat::InfiniteAmmo, Cheat::Noclip];
+    pub const ALL: [Cheat; 6] = [Cheat::Points, Cheat::Invincible, Cheat::FreePurchases, Cheat::InfiniteAmmo, Cheat::Noclip, Cheat::FreeCam];
+
+    /// The paces of time on the panel, slowest first.
+    pub const TIME: [Cheat; 5] = [
+        Cheat::TimeScale(TimeStep::Quarter),
+        Cheat::TimeScale(TimeStep::Half),
+        Cheat::TimeScale(TimeStep::Normal),
+        Cheat::TimeScale(TimeStep::Double),
+        Cheat::TimeScale(TimeStep::Quadruple),
+    ];
 
     /// The one-shots on the Round, Doors and Power that the panel lists after the rest.
     pub const WORLD: [Cheat; 8] = [
@@ -212,6 +228,8 @@ impl Cheat {
             Cheat::FreePurchases => "Free purchases",
             Cheat::InfiniteAmmo => "Infinite ammo",
             Cheat::Noclip => "Noclip",
+            Cheat::FreeCam => "Free camera",
+            Cheat::TimeScale(step) => step.label(),
             Cheat::RoundJump(jump) => jump.label(),
             Cheat::KillAll => "Kill all",
             Cheat::Spawn(spawn) => spawn.label(),
@@ -246,9 +264,60 @@ impl Cheat {
 
     /// Whether it stays on for the Player until they switch it off, as against acting at once.
     pub fn is_toggle(self) -> bool {
-        matches!(self, Cheat::Invincible | Cheat::FreePurchases | Cheat::InfiniteAmmo | Cheat::Noclip)
+        matches!(self, Cheat::Invincible | Cheat::FreePurchases | Cheat::InfiniteAmmo | Cheat::Noclip | Cheat::FreeCam)
     }
 }
+
+/// How fast the Run's clock goes, in the steps the panel offers.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeStep {
+    Quarter,
+    Half,
+    #[default]
+    Normal,
+    Double,
+    Quadruple,
+}
+
+impl TimeStep {
+    pub fn factor(self) -> f32 {
+        match self {
+            TimeStep::Quarter => 0.25,
+            TimeStep::Half => 0.5,
+            TimeStep::Normal => 1.0,
+            TimeStep::Double => 2.0,
+            TimeStep::Quadruple => 4.0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeStep::Quarter => "Time x0.25",
+            TimeStep::Half => "Time x0.5",
+            TimeStep::Normal => "Time x1",
+            TimeStep::Double => "Time x2",
+            TimeStep::Quadruple => "Time x4",
+        }
+    }
+
+    /// The step on the wire, which is its place in `ALL`.
+    pub fn index(self) -> u8 {
+        Self::ALL.iter().position(|step| *step == self).unwrap_or(2) as u8
+    }
+
+    pub fn from_index(index: u8) -> Self {
+        Self::ALL.get(usize::from(index)).copied().unwrap_or_default()
+    }
+
+    pub const ALL: [TimeStep; 5] = [TimeStep::Quarter, TimeStep::Half, TimeStep::Normal, TimeStep::Double, TimeStep::Quadruple];
+}
+
+/// The pace of the Run's clock the Host has set (`Normal` unless a Cheat changed it). Every machine
+/// runs `Time<Virtual>` at its factor, so the 64 Hz tick, the Host's simulation and each client's
+/// prediction all slow or quicken together; the Host tells it to everyone and to a Rejoiner. A
+/// changed pace taints the Run.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DevTimeScale(pub TimeStep);
 
 /// The writers for the grants, so `apply_cheats` stays short.
 #[derive(SystemParam)]
@@ -309,6 +378,7 @@ pub struct Cheats {
     pub free_purchases: bool,
     pub infinite_ammo: bool,
     pub noclip: bool,
+    pub free_cam: bool,
 }
 
 impl Cheats {
@@ -316,6 +386,7 @@ impl Cheats {
     const FREE_PURCHASES: u8 = 2;
     const INFINITE_AMMO: u8 = 4;
     const NOCLIP: u8 = 8;
+    const FREE_CAM: u8 = 16;
 
     /// Whether this toggle is on. A one-shot never is.
     pub fn on(&self, cheat: Cheat) -> bool {
@@ -324,6 +395,7 @@ impl Cheats {
             Cheat::FreePurchases => self.free_purchases,
             Cheat::InfiniteAmmo => self.infinite_ammo,
             Cheat::Noclip => self.noclip,
+            Cheat::FreeCam => self.free_cam,
             _ => false,
         }
     }
@@ -334,6 +406,7 @@ impl Cheats {
             Cheat::FreePurchases => self.free_purchases = !self.free_purchases,
             Cheat::InfiniteAmmo => self.infinite_ammo = !self.infinite_ammo,
             Cheat::Noclip => self.noclip = !self.noclip,
+            Cheat::FreeCam => self.free_cam = !self.free_cam,
             _ => {}
         }
     }
@@ -345,6 +418,7 @@ impl Cheats {
                 | (u8::from(cheats.free_purchases) * Self::FREE_PURCHASES)
                 | (u8::from(cheats.infinite_ammo) * Self::INFINITE_AMMO)
                 | (u8::from(cheats.noclip) * Self::NOCLIP)
+                | (u8::from(cheats.free_cam) * Self::FREE_CAM)
         })
     }
 
@@ -356,6 +430,7 @@ impl Cheats {
             free_purchases: toggles & Self::FREE_PURCHASES != 0,
             infinite_ammo: toggles & Self::INFINITE_AMMO != 0,
             noclip: toggles & Self::NOCLIP != 0,
+            free_cam: toggles & Self::FREE_CAM != 0,
         })
     }
 
@@ -390,10 +465,14 @@ impl Plugin for DevPlugin {
     fn build(&self, app: &mut App) {
         oneshots::add_messages(app);
         app.init_resource::<DevAccess>()
+            .init_resource::<DevTimeScale>()
+            .add_plugins(freecam::FreeCamPlugin)
             .add_message::<CheatRequest>()
             .add_message::<SetDevMode>()
             .add_systems(OnEnter(GameState::Playing), start_access.after(crate::players::player::SpawnPlayers))
             .add_systems(Update, follow_noclip.run_if(in_state(GameState::Playing)))
+            .add_systems(Update, apply_time_scale)
+            .add_systems(OnExit(GameState::Playing), end_time_scale)
             .add_systems(
                 Update,
                 (set_dev_mode, apply_cheats)
@@ -407,8 +486,23 @@ impl Plugin for DevPlugin {
 }
 
 /// A Run starts with the Room's setting, or `On` solo.
-fn start_access(mut access: ResMut<DevAccess>, party: Option<Res<Party>>) {
+fn start_access(mut access: ResMut<DevAccess>, party: Option<Res<Party>>, mut scale: ResMut<DevTimeScale>) {
+    scale.0 = TimeStep::Normal;
     access.0 = party.map_or(DevMode::On, |party| party.dev());
+}
+
+/// Runs this machine's clock at the pace the Host set.
+fn apply_time_scale(scale: Res<DevTimeScale>, mut time: ResMut<Time<Virtual>>) {
+    let factor = scale.0.factor();
+    if time.relative_speed() != factor {
+        time.set_relative_speed(factor);
+    }
+}
+
+/// A Run's end puts the clock back to its own pace.
+fn end_time_scale(mut scale: ResMut<DevTimeScale>, mut time: ResMut<Time<Virtual>>) {
+    scale.0 = TimeStep::Normal;
+    time.set_relative_speed(1.0);
 }
 
 /// The Host changes the setting mid-Run. Off takes every Player's Cheats away; the Run stays
@@ -420,6 +514,7 @@ fn set_dev_mode(
     mut access: ResMut<DevAccess>,
     party: Option<ResMut<Party>>,
     cheats: Query<Entity, With<Cheats>>,
+    mut scale: ResMut<DevTimeScale>,
 ) {
     let Some(&SetDevMode(dev)) = sets.read().last() else { return };
     if !run_type.is_coop() || access.0 == dev {
@@ -430,6 +525,7 @@ fn set_dev_mode(
         party.set_dev(dev);
     }
     if dev == DevMode::Off {
+        scale.0 = TimeStep::Normal;
         for player in &cheats {
             commands.entity(player).remove::<Cheats>();
         }
@@ -449,6 +545,7 @@ fn apply_cheats(
     mut grants: Grants,
     mut taint: MessageWriter<TaintRun>,
     mut world: WorldCheats,
+    mut scale: ResMut<DevTimeScale>,
 ) {
     let mode = mode.map_or(Mode::Classic, |mode| *mode);
     // Cheats a Player has just got their first of, which the world doesn't have yet.
@@ -460,6 +557,14 @@ fn apply_cheats(
         }
         // A Player in Last Stand has no hands to take a Weapon or a Perk into.
         if down && matches!(cheat, Cheat::Weapon(..) | Cheat::Perk(_) | Cheat::MonkeyBombs) {
+            continue;
+        }
+        // The clock's pace is the Run's, not a Player's: a pace other than normal taints.
+        if let Cheat::TimeScale(step) = cheat {
+            scale.0 = step;
+            if step != TimeStep::Normal {
+                taint.write(TaintRun);
+            }
             continue;
         }
         // The one-shots on the Round, Zombies, Doors and Power: the Run is Tainted only when one
@@ -596,6 +701,7 @@ mod tests {
             .add_message::<GrantPact>()
             .add_systems(Update, pay.after(apply_cheats))
             .init_resource::<RunTainted>()
+            .init_resource::<DevTimeScale>()
             .add_message::<TaintRun>()
             .add_message::<CheatRequest>()
             .add_message::<SetDevMode>()
@@ -803,6 +909,46 @@ mod tests {
         app.update();
         app.update();
         assert!(app.world().resource::<RunTainted>().0);
+    }
+
+    #[test]
+    fn a_time_scale_cheat_sets_the_pace_taints_and_the_clock_follows() {
+        let mut app = app(DevMode::On, RunType::Solo);
+        app.init_resource::<Time<Virtual>>().add_systems(Update, apply_time_scale);
+        let host = player(&mut app, 0);
+        ask_for(&mut app, host, Cheat::TimeScale(TimeStep::Normal));
+        assert!(!app.world().resource::<RunTainted>().0, "the normal pace taints nothing");
+        ask_for(&mut app, host, Cheat::TimeScale(TimeStep::Quarter));
+        assert_eq!(app.world().resource::<DevTimeScale>().0, TimeStep::Quarter);
+        assert_eq!(app.world().resource::<Time<Virtual>>().relative_speed(), 0.25);
+        assert!(app.world().resource::<RunTainted>().0);
+        assert!(app.world().get::<Cheats>(host).is_none(), "it is the Run's, not a Player's toggle");
+    }
+
+    #[test]
+    fn a_forbidden_time_scale_is_dropped_and_off_puts_the_pace_back() {
+        let mut app = app(DevMode::HostOnly, RunType::Coop);
+        let guest = player(&mut app, 1);
+        ask_for(&mut app, guest, Cheat::TimeScale(TimeStep::Double));
+        assert_eq!(app.world().resource::<DevTimeScale>().0, TimeStep::Normal);
+        assert!(!app.world().resource::<RunTainted>().0);
+        let host = player(&mut app, 0);
+        ask_for(&mut app, host, Cheat::TimeScale(TimeStep::Double));
+        assert_eq!(app.world().resource::<DevTimeScale>().0, TimeStep::Double);
+        app.world_mut().write_message(SetDevMode(DevMode::Off));
+        app.update();
+        assert_eq!(app.world().resource::<DevTimeScale>().0, TimeStep::Normal);
+    }
+
+    #[test]
+    fn the_steps_and_the_free_camera_survive_the_wire_form() {
+        for step in TimeStep::ALL {
+            assert_eq!(TimeStep::from_index(step.index()), step);
+        }
+        assert_eq!(TimeStep::from_index(200), TimeStep::Normal);
+        assert!(Cheat::FreeCam.is_toggle() && !Cheat::TimeScale(TimeStep::Half).is_toggle());
+        let held = Cheats { free_cam: true, ..default() };
+        assert_eq!(Cheats::from_toggles(Cheats::toggles(Some(&held))), Some(held));
     }
 
     #[test]
