@@ -1233,6 +1233,19 @@ pub const ZOMBIE_CORNER_REACH: f32 = 1.4;
 /// The furthest a Zombie's own sideways offset moves it off the line to a node, where there's
 /// room to walk it (seeded per Zombie, so a Train doesn't file along the node line).
 pub const ZOMBIE_SIDE_OFFSET: f32 = 0.7;
+/// A walking Zombie also weaves: its heading is bent sideways by up to this share of its stride, on
+/// a slow wave seeded per Zombie (two sines, so no two weave alike), so a Train doesn't walk a
+/// rigid line even down a straight run or the final approach. Bounded, so it never turns back.
+pub const ZOMBIE_WEAVE_STRENGTH: f32 = 0.35;
+/// The rates (rad/s) of the long and short waves the weave is made of: each Zombie's own lie in these ranges.
+pub const ZOMBIE_WEAVE_SLOW_RATE: (f32, f32) = (0.3, 0.7);
+pub const ZOMBIE_WEAVE_FAST_RATE: (f32, f32) = (0.8, 1.4);
+/// The weave fades out as a Zombie nears the point it is steering at, closer than this, so it
+/// still reaches every node and the Player.
+pub const ZOMBIE_WEAVE_FADE_DIST: f32 = 3.0;
+/// A Zombie weaves only where the walk this far to either side of its line is clear (checked on
+/// each look-ahead), so it is never swayed into a wall, a crate or off an edge.
+pub const ZOMBIE_WEAVE_PROBE: f32 = 1.0;
 /// The most the Player's feet can be above or below a Zombie's for it to steer straight at them.
 /// More than the Props a Player can clamber onto (up to about 1.2 m), so one standing on a crate
 /// or the sandbags is swiped from beside it, and far less than the Balcony's 4 m, which is a

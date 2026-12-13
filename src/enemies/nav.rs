@@ -390,6 +390,8 @@ pub struct Route {
     /// Zombie may round the turn there.
     pub bend_clear: bool,
     pub bend_for: Option<Vec3>,
+    /// Whether there is clear room to either side of its line, so the Zombie may weave.
+    pub weave_ok: bool,
     /// A Fuel Line has changed under it: it finishes the edge it is on, to the node it is heading for, and only then plans again.
     pub finishing: bool,
 }
