@@ -248,6 +248,11 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         (&mut *self.commands, &mut *self.meshes, &mut *self.materials)
     }
 
+    /// The Map being built.
+    pub fn map_id(&self) -> MapId {
+        self.map
+    }
+
     /// Adds `bundle` to an entity the Builder spawned.
     pub fn tag(&mut self, entity: Entity, bundle: impl Bundle) {
         self.commands.entity(entity).insert(bundle);

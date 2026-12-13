@@ -15,9 +15,10 @@
 //! Road's east lane, gated on S1.
 //!
 //! What is in the file the game reads (`assets/maps/refinery/map.ron`): the Zones and what is in them, the walls, pens and cages, the Fuel
-//! Lines, the floodlights, the Props, the lamps, the machines and the path nodes. What is here names its Zones, holds the plant structures the
-//! code dresses (`plant`, whose colliders are Props of the file) and the sky (`sky`), and holds the file to what it promises. Its look in code
-//! is hooked in by `file::refinery`, which a Map File can't yet say.
+//! Lines, the floodlights, the Props, the lamps, the machines and the path nodes. What is here names its Zones, holds the code that draws the plant
+//! structures (`plant`, whose colliders are Props of the file) and the sky (`sky`), and holds the file to what it promises. The file itself
+//! says which Props are which structure, its soot, its grated fire and its skyline (`look.structures`, `soot`, `skyline`; ADR 0011), so a
+//! Custom Map can say them too.
 
 /// The Zone ids the code and its tests name; the Zones themselves are in the Map File.
 #[allow(dead_code)]

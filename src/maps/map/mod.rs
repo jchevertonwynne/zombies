@@ -235,8 +235,6 @@ pub struct Dressing {
     pub gate_doors: door_look::DoorLook,
     /// What dresses a Prop without being one (see `garnish`).
     pub garnish: fn(&Prop) -> Vec<garnish::Garnished>,
-    /// Whether a Prop is dressed by the Map's own `scenery`, so only its collider is built from it.
-    pub hand_dressed: fn(&Prop) -> bool,
     /// Where no loose page may lie on the floor at a height.
     pub page_keep_out: fn(f32) -> Vec<(Vec2, Vec2)>,
     /// The rects (x, z) of the fires that soot the walls near them.
@@ -270,7 +268,6 @@ impl Dressing {
         grated_windows: &[],
         gate_doors: door_look::DoorLook::Boarded,
         garnish: |_| Vec::new(),
-        hand_dressed: |_| false,
         page_keep_out: |_| Vec::new(),
         soot: &[],
         grated_fires: &[],
@@ -1011,6 +1008,7 @@ pub struct Prop {
     pub skew: f32,
 }
 
+#[cfg(test)]
 const fn prop(kind: PropKind, zone: ZoneId, at: (f32, f32, f32), size: (f32, f32, f32)) -> Prop {
     Prop {
         kind,
@@ -1154,7 +1152,7 @@ pub fn spawn_map(
     // The Props.
     for (nth, prop) in layout.props.iter().enumerate() {
         // A Prop the Map's scenery dresses by hand is only a collider here.
-        if (layout.dressing.hand_dressed)(prop) {
+        if layout.file.structures.iter().any(|(dressed, _)| dressed == prop) {
             b.solid_prop(prop);
         } else {
             b.prop(prop, nth);
