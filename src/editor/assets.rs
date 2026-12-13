@@ -12,7 +12,7 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy_egui::egui;
@@ -30,6 +30,35 @@ use crate::maps::geometry::Geometry;
 
 /// How far ahead of the camera, along the ground, a model is put when the camera looks at no ground.
 const AHEAD: f32 = 5.0;
+
+/// The extensions an import takes.
+const IMPORTABLE: [&str; 5] = ["gltf", "glb", "png", "ktx2", "ogg"];
+
+/// What the file browser shows in `dir`: its folders, then the files an import takes, each sorted
+/// by name, hidden entries left out. `None` when the folder can't be read.
+pub fn browse(dir: &Path) -> Option<(Vec<String>, Vec<String>)> {
+    let (mut folders, mut files) = (Vec::new(), Vec::new());
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            folders.push(name);
+        } else if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| IMPORTABLE.contains(&ext.to_ascii_lowercase().as_str())) {
+            files.push(name);
+        }
+    }
+    folders.sort_by_key(|name| name.to_lowercase());
+    files.sort_by_key(|name| name.to_lowercase());
+    Some((folders, files))
+}
+
+/// Where the browser opens: the home folder, else the working folder.
+fn browse_start() -> PathBuf {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
 
 /// What a typed path holds, as `(extension, bytes)`: a plain file within the cap, read no further.
 pub fn read_file(typed: &str) -> Result<(String, Vec<u8>), String> {
@@ -115,6 +144,8 @@ pub fn spot(eye: Vec3, rotation: Quat, level: f32) -> Vec3 {
 #[derive(Clone, Default)]
 struct Typing {
     path: String,
+    /// The folder the file browser is open on, when it is open.
+    browsing: Option<PathBuf>,
     /// The colour, normal and ORM textures chosen for a Material Set, as hashes.
     set: [Option<String>; 3],
 }
@@ -154,6 +185,45 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
             }
         }
     });
+    if ui.button(if typing.browsing.is_some() { "Close browser" } else { "Browse..." }).clicked() {
+        typing.browsing = if typing.browsing.is_some() { None } else { Some(browse_start()) };
+    }
+    if let Some(folder) = typing.browsing.clone() {
+        let mut go = None;
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(folder.parent().is_some(), egui::Button::new("Up")).clicked() {
+                go = folder.parent().map(Path::to_path_buf);
+            }
+            ui.weak(folder.display().to_string());
+        });
+        egui::ScrollArea::vertical().id_salt("import-browser").max_height(180.0).show(ui, |ui| match browse(&folder) {
+            Some((folders, files)) => {
+                for name in folders {
+                    if ui.selectable_label(false, format!("{name}/")).clicked() {
+                        go = Some(folder.join(name));
+                    }
+                }
+                for name in files {
+                    if ui.selectable_label(false, &name).on_hover_text("Import this file").clicked() {
+                        chosen = Some(folder.join(name));
+                    }
+                }
+            }
+            None => {
+                ui.weak("Couldn't read that folder.");
+            }
+        });
+        if let Some(path) = chosen {
+            match import(editor, player, save_dir, &path.to_string_lossy()) {
+                Ok(asset) => editor.say(format!("Imported the {}.", name(&asset))),
+                Err(why) => editor.say(format!("Couldn't import that: {why}")),
+            }
+        }
+        if let Some(next) = go {
+            typing.browsing = Some(next);
+        }
+    }
     let assets = editor.doc.map().assets.clone();
     let dir = editor.doc.dir().to_path_buf();
     let mut remove = None;
@@ -345,6 +415,21 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn the_browser_lists_folders_then_importable_files_and_hides_the_rest() {
+        let temp = TempDir::new("editor-browse");
+        let root = temp.0.as_path();
+        std::fs::create_dir(root.join("zeta")).unwrap();
+        std::fs::create_dir(root.join(".hidden")).unwrap();
+        for name in ["b.GLB", "a.png", "notes.txt", "c.ogg"] {
+            std::fs::write(root.join(name), b"x").unwrap();
+        }
+        let (folders, files) = browse(root).unwrap();
+        assert_eq!(folders, ["zeta"]);
+        assert_eq!(files, ["a.png", "b.GLB", "c.ogg"]);
+        assert!(browse(&root.join("missing")).is_none());
     }
 
     #[test]
