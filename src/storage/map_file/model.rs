@@ -158,21 +158,25 @@ pub struct MaterialSetDef {
     pub footsteps: Option<String>,
 }
 
-/// What kind of file a custom asset is. Never code.
+/// What kind of file a custom asset is. The one kind of code is a Map Script, which only the Host
+/// runs, in a sandbox (ADR 0013).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetKind {
     Model,
     Texture,
     Sound,
+    /// A Map Script: Lua source, run in the order `assets` lists it (see `maps::script`).
+    Script,
 }
 
 impl AssetKind {
-    /// The file extensions each kind may have: glTF/GLB, PNG/KTX2, OGG.
+    /// The file extensions each kind may have: glTF/GLB, PNG/KTX2, OGG, Lua.
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             AssetKind::Model => &["gltf", "glb"],
             AssetKind::Texture => &["png", "ktx2"],
             AssetKind::Sound => &["ogg"],
+            AssetKind::Script => &["lua"],
         }
     }
 }
@@ -185,7 +189,7 @@ pub struct AssetRef {
     /// The SHA-256 of the file's bytes, 64 lowercase hex digits.
     pub hash: String,
     pub kind: AssetKind,
-    /// `gltf`, `glb`, `png`, `ktx2` or `ogg`, matching the kind.
+    /// `gltf`, `glb`, `png`, `ktx2`, `ogg` or `lua`, matching the kind.
     pub ext: String,
 }
 

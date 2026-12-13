@@ -2630,3 +2630,5 @@ mod shifting_tests;
 mod tests;
 #[cfg(test)]
 mod commendations_tests;
+#[cfg(test)]
+mod script_tests;

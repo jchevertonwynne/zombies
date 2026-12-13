@@ -81,7 +81,7 @@ pub fn read_file(typed: &str) -> Result<(String, Vec<u8>), String> {
 pub fn import(editor: &mut Editor, name: &str, save_dir: Option<&Path>, typed: &str) -> Result<AssetRef, String> {
     let (ext, bytes) = read_file(typed)?;
     // Refused before anything is saved, if it is going to be.
-    let (kind, ext) = custom_assets::kind_of(&ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2) or sound (ogg)"))?;
+    let (kind, ext) = custom_assets::kind_of(&ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2), sound (ogg) or Script (lua)"))?;
     crate::maps::validate::assets::vet(kind, &bytes)?;
     let dir = editor.doc.assets_home(name, save_dir).map_err(|error| error.to_string())?;
     let asset = custom_assets::import(&dir, editor.doc.map(), &ext, &bytes)?;
@@ -159,6 +159,7 @@ fn kind_label(kind: AssetKind) -> &'static str {
         AssetKind::Model => "model",
         AssetKind::Texture => "texture",
         AssetKind::Sound => "sound",
+        AssetKind::Script => "script",
     }
 }
 
@@ -272,6 +273,10 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
                             }
                         });
                     }
+                }
+                // A Map Script runs on its own, in the order the list holds it (ADR 0013).
+                AssetKind::Script => {
+                    ui.label("runs when the Run starts");
                 }
             }
             if ui.small_button("Remove").clicked() {

@@ -151,8 +151,11 @@ _Avoid_: surf spawn, water Riser
 
 **Map File**: A Map as data: a folder holding `map.ron` and the Map's own assets, which is everything about the Map. Every Map is one, loaded when a Run starts.
 
-**Custom asset**: A glTF/GLB model, PNG/KTX2 texture or OGG sound a Player imports into a Map in the Map Editor, never code. It is kept by content hash in the Map's `assets/`, within 64 MB for the Map, 20,000 triangles for a model and 2048 pixels across for a texture; anything over, or that isn't what it says it is, is refused on import and on load with the reason. A custom model is given a box, a convex hull or no collider; custom textures make a Material Set, and a custom sound fills an ambient slot. A Custom asset travels with its Map to a Co-op Player who lacks it.
+**Custom asset**: A glTF/GLB model, PNG/KTX2 texture, OGG sound or Lua Map Script a Player imports into a Map in the Map Editor. A Map Script is the only code a Map carries. It is kept by content hash in the Map's `assets/`, within 64 MB for the Map, 20,000 triangles for a model and 2048 pixels across for a texture; anything over, or that isn't what it says it is, is refused on import and on load with the reason. A custom model is given a box, a convex hull or no collider; custom textures make a Material Set, and a custom sound fills an ambient slot. A Custom asset travels with its Map to a Co-op Player who lacks it.
 _Avoid_: mod, plugin, upload
+
+**Map Script**: A Lua file a Map carries among its Custom assets to give it mechanics of its own. It listens for things that happen in the Run (a Round starting) and asks for effects (Points for every Player). Only the Host runs it, in a sandbox with no files, network or clock and a cap on time and memory; a Script that fails is off for the rest of the Run, which goes on without it. A Co-op Player receives it with the Map but never runs it.
+_Avoid_: mod, plugin, Lua mod
 
 **Shipped Map**: A Map that comes with the game, in `assets/maps/`. Only Runs on Shipped Maps earn Scrip and Commendations.
 _Avoid_: official map, built-in map

@@ -57,7 +57,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The kind of asset a file with this extension is, and the extension as it is kept.
 pub fn kind_of(ext: &str) -> Option<(AssetKind, String)> {
     let ext = ext.to_ascii_lowercase();
-    [AssetKind::Model, AssetKind::Texture, AssetKind::Sound].into_iter().find(|kind| kind.extensions().contains(&ext.as_str())).map(|kind| (kind, ext))
+    [AssetKind::Model, AssetKind::Texture, AssetKind::Sound, AssetKind::Script].into_iter().find(|kind| kind.extensions().contains(&ext.as_str())).map(|kind| (kind, ext))
 }
 
 /// How many bytes `map`'s assets come to in `dir`.
@@ -70,7 +70,7 @@ fn held(dir: &Path, map: &MapFile) -> u64 {
 /// caller to add to `map.assets`. The reason it can't be, otherwise. Nothing is written for a
 /// file that is refused.
 pub fn import(dir: &Path, map: &MapFile, ext: &str, bytes: &[u8]) -> Result<AssetRef, String> {
-    let (kind, ext) = kind_of(ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2) or sound (ogg)"))?;
+    let (kind, ext) = kind_of(ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2), sound (ogg) or Script (lua)"))?;
     if bytes.len() as u64 > MAX_ASSET_BYTES {
         return Err(too_big(bytes.len() as u64));
     }
