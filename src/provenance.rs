@@ -88,6 +88,15 @@ fn every_asset_has_a_provenance_entry() {
 }
 
 #[test]
+fn the_manifest_stays_sorted_by_path() {
+    // tools/audio/process.py re-sorts it on every write, so an unsorted one makes each run a noisy diff.
+    let paths: Vec<String> = manifest().assets.into_iter().map(|entry| entry.path).collect();
+    let mut sorted = paths.clone();
+    sorted.sort();
+    assert_eq!(paths, sorted, "assets/manifest.json is out of order: sort `assets` by `path`");
+}
+
+#[test]
 fn assets_stay_inside_the_budget() {
     let total: u64 = all_files().iter().map(|(_, size)| size).sum();
     println!("assets/: {:.1} MB of {} MB", total as f64 / 1e6, BUDGET / 1_000_000);
