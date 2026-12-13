@@ -81,7 +81,7 @@ mod tests {
     }
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        archive().file.expect("the Archive is a Map File")
+        archive().file
     }
 
     fn at(x: f32, y: f32, z: f32) -> Vec3 {

@@ -59,7 +59,7 @@ mod tests {
     }
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        sanatorium().file.expect("the Sanatorium is a Map File")
+        sanatorium().file
     }
 
     /// The archways that never close: each Wing's two Zones meet at one.

@@ -75,7 +75,7 @@ mod tests {
     }
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        MapId::Polder.layout().file.expect("the Polder is a Map File")
+        MapId::Polder.layout().file
     }
 
     #[test]

@@ -7,7 +7,7 @@ use crate::storage::records::shipped_key;
 
 /// Puts on `layout` the extras of the Shipped Map whose file it came from, if it is one.
 pub(super) fn dress(layout: &mut Layout) {
-    let Some(file) = layout.file else { return };
+    let file = layout.file;
     let is = |name| shipped_key(name).is_some_and(|key| key.id == file.map.id);
     if is("Archive") {
         crate::maps::map::archive::dress::dress(layout);

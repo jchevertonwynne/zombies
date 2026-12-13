@@ -126,7 +126,7 @@ pub fn arrive(
     let Stand { feet, yaw, pitch, .. } = active.stand;
     let (entity, zone) = &mut *player;
     teleports.write(Teleport { player: *entity, feet, facing: Some(Quat::from_rotation_y(yaw)) });
-    if let Some(found) = map.layout().file.and_then(|file| file.geometry.zone_at(feet + Vec3::Y * 0.1)) {
+    if let Some(found) = map.layout().file.geometry.zone_at(feet + Vec3::Y * 0.1) {
         zone.0 = found;
     }
     for mut camera in &mut cameras {

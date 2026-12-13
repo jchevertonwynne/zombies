@@ -140,12 +140,8 @@ pub fn floor_ledge(spatial: &SpatialQuery, from: Vec3, to: Vec3, filter: &Spatia
 /// The Zone a point is in on `map`, or `None` outside the building. Only `map`'s own Zones are
 /// looked at, so two Maps' Zones may overlap in space.
 pub fn zone_at(map: MapId, point: Vec3) -> Option<ZoneId> {
-    let layout = map.layout();
     // A Map File's floors are Footprints, looked up through its index of them.
-    if let Some(file) = layout.file {
-        return file.geometry.zone_at(point);
-    }
-    layout.zone_ids().find(|&zone| layout.has(zone, point))
+    map.layout().file.geometry.zone_at(point)
 }
 
 
@@ -663,7 +659,7 @@ mod tests {
             let graph = NavGraph::new(map);
             assert_eq!(graph.edges.len(), map.layout().nav_edges.len());
             // A graph generated from a Map File is a grid, so denser than a hand-listed one.
-            let most = if map.layout().file.is_some() { 1500 } else { 600 };
+            let most = 1500;
             assert!((40..=most).contains(&graph.nodes.len()), "the {} has {} nodes", map.name(), graph.nodes.len());
             for (i, n) in graph.nodes.iter().enumerate() {
                 assert_eq!(graph.node(n.name), Some(i), "{} is listed twice", n.name);
@@ -696,7 +692,7 @@ mod tests {
                 // The Polder's strips and the Archive's pens are walled off inside their own Zone, so their `_out` nodes have one.
                 let outside = n.zone.is_none() || (matches!(map, MapId::Polder | MapId::Archive | MapId::Refinery) && n.name.ends_with("_out"));
                 // A generated graph also has ground outside every Zone (the Sanatorium's stairwell bays), not a window's.
-                if map.layout().file.is_some() && !n.name.ends_with("_out") {
+                if !n.name.ends_with("_out") {
                     continue;
                 }
                 assert_eq!(outside, n.name.ends_with("_out"), "{}", n.name);

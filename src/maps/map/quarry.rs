@@ -40,7 +40,7 @@ mod tests {
     const DECK_WINDOW: BarrierId = BarrierId(13);
 
     fn file() -> &'static crate::maps::map::file::FileMap {
-        MapId::Quarry.layout().file.expect("the Quarry is a Map File")
+        MapId::Quarry.layout().file
     }
 
     #[test]
