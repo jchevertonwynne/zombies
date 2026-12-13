@@ -1072,17 +1072,18 @@ fn shove_puffs(
     let mut any = false;
     let mut alive = live.iter().len();
     for state in &pieces {
-        let PiecePhase::Swinging { from, to, .. } = state.phase() else { continue };
+        let phase @ PiecePhase::Swinging { .. } = state.phase() else { continue };
         let Some(piece) = layout.shifting.get(usize::from(state.id().0)) else { continue };
         if !matches!(piece.driver, Driver::Wheels(_)) {
             continue;
         }
         any = true;
+        let poses = phase.poses(piece);
         let bodies = zombies.iter().map(|(entity, zombie, transform)| (entity, transform.translation - Vec3::Y * zombie.half_height())).chain(
             players.iter().map(|(entity, transform, locomotion)| (entity, transform.translation - Vec3::Y * half_height_above_feet(locomotion))),
         );
         for (entity, feet) in bodies {
-            if piece.in_way(feet, from, to) && shoved.insert(entity) {
+            if piece.in_way_now(feet, &poses) && shoved.insert(entity) {
                 shoves.write(RangeShoved { at: feet });
                 if alive < DUST_CAP {
                     spawn_puff(&mut commands, &kit, feet + Vec3::Y * 0.15, 0.45, 0.8, 0.3, 0.0);
@@ -1584,7 +1585,7 @@ mod tests {
         // A Zombie in the Bookcase's way as it starts to roll.
         let zombie = sim.spawn(Vec3::new(0.3, 8.0, 12.0), None);
         sim.world_mut().get_mut::<Transform>(zombie).unwrap().translation = Vec3::new(0.3, 8.0 + 1.0, 12.0);
-        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 3, elapsed: 0.1 });
+        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 3, elapsed: 2.5 });
         sim.run(1);
         let shoved = sim.world_mut().resource::<Messages<RangeShoved>>().iter_current_update_messages().count();
         assert_eq!(shoved, 1, "the Zombie in the sweep is Shoved, once");

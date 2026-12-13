@@ -235,6 +235,13 @@ impl Piece {
         })
     }
 
+    /// Whether feet are on a Leaf, or within `SWING_MARGIN` of it, where the Leaves stand now at `poses`. This is the squeeze a
+    /// Roll in progress puts on a body: unlike `in_way` it ignores the ground a Leaf has yet to cross or has left, so a body
+    /// walking into an Aisle that is still open isn't moved until a Bookcase's face is actually upon it.
+    pub fn in_way_now(&self, feet: Vec3, poses: &[f32]) -> bool {
+        self.leaves.iter().zip(poses).any(|(leaf, &pose)| leaf.height_in_reach(feet) && leaf.over(feet, pose, SWING_MARGIN))
+    }
+
     /// The joins that count for Active Zones: the Rest it stands at (`None` while it moves), if
     /// its gate Door (if any) is open.
     pub fn open_joins(&self, standing: Option<u8>, door_open: bool) -> &'static [(ZoneId, ZoneId)] {
@@ -1135,8 +1142,8 @@ fn shove_range(
     }
 }
 
-/// Each fixed tick a Range is Rolling, any Player or Zombie whose feet are in its sweep (they stepped
-/// in after the Roll started) is Shoved the same way, to the nearest mouth of the Range: they came in
+/// Each fixed tick a Range is Rolling, any Player or Zombie whose feet are on a Bookcase or within a
+/// step of its face as it stands now (they stepped in after the Roll started) is Shoved the same way, to the nearest mouth of the Range: they came in
 /// from a mouth strip or an Aisle's end, so that is where they are put back, and no body is ever between
 /// two Bookcases as they meet.
 fn shove_swinging(
@@ -1151,15 +1158,16 @@ fn shove_swinging(
     let layout = map.layout();
     let Some(graph) = graph.as_ref().filter(|graph| graph.map == *map) else { return };
     for state in &pieces {
-        let PiecePhase::Swinging { from, to, .. } = state.phase else { continue };
+        let PiecePhase::Swinging { .. } = state.phase else { continue };
         let Some(piece) = layout.shifting.get(usize::from(state.id.0)) else { continue };
         if !matches!(piece.driver, Driver::Wheels(_)) {
             continue;
         }
+        let poses = state.phase.poses(piece);
         let every: Vec<u8> = (0..piece.rests.len() as u8).collect();
         for (player, mut transform, locomotion) in &mut players {
             let feet = transform.translation - Vec3::Y * half_height_above_feet(locomotion);
-            if !piece.in_way(feet, from, to) {
+            if !piece.in_way_now(feet, &poses) {
                 continue;
             }
             let Some(landing) = shove_landing(graph, state.id, &every, feet) else { continue };
@@ -1168,7 +1176,7 @@ fn shove_swinging(
         }
         for (entity, zombie, transform) in &zombies {
             let feet = transform.translation - Vec3::Y * zombie.half_height();
-            if !piece.in_way(feet, from, to) {
+            if !piece.in_way_now(feet, &poses) {
                 continue;
             }
             if let Some(landing) = shove_landing(graph, state.id, &every, feet) {
@@ -2365,8 +2373,8 @@ mod tests {
         for down in [false, true] {
             let mut sim = archive_sim();
             sim.run(3);
-            // Under way: the Roll from Rest 2 to Rest 0 is a second in.
-            show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 1.0 });
+            // Under way: the Roll from Rest 2 to Rest 0 is nearly home, so its Bookcase stands over the spot.
+            show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 4.5 });
             move_player(&mut sim, Vec3::new(0.0, 8.0, 12.5));
             if down {
                 let world = sim.world_mut();
@@ -2392,13 +2400,30 @@ mod tests {
         let mut sim = archive_sim();
         move_player(&mut sim, Vec3::new(-30.0, 8.0, 30.0));
         sim.run(3);
-        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 1.0 });
+        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 4.5 });
         let zombie = sim.spawn(Vec3::new(-0.2, 8.0, 12.5), None);
         sim.run(3);
         let feet = feet_of_zombie(&mut sim, zombie);
         assert!(feet.z > 14.5, "{feet}");
         assert!(sim.world_mut().get::<Dying>(zombie).is_none());
         assert!(sim.world_mut().resource::<Kills>().0.is_empty());
+    }
+
+    /// A body that walks into the Aisle that is closing early in the Roll, while its Bookcase is still far off, is left alone: only a
+    /// Bookcase's face coming upon it moves it, not the ground the Bookcase has yet to cross (#655).
+    #[test]
+    fn a_body_in_the_closing_aisle_early_in_the_roll_is_not_shoved_until_the_bookcase_arrives() {
+        let mut sim = archive_sim();
+        move_player(&mut sim, Vec3::new(-30.0, 8.0, 30.0));
+        sim.run(3);
+        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 0.5 });
+        let spot = Vec3::new(-0.2, 8.0, 12.5);
+        let zombie = sim.spawn(spot, None);
+        sim.run(3);
+        assert!(feet_of_zombie(&mut sim, zombie).distance(spot) < 0.3, "left where it stands");
+        show(&mut sim, 0, PiecePhase::Swinging { from: 2, to: 0, elapsed: 4.5 });
+        sim.run(3);
+        assert!(feet_of_zombie(&mut sim, zombie).z > 14.5, "shoved once the Bookcase is upon it");
     }
 
     // ---- Shoves: where ----
