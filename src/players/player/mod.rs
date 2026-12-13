@@ -4,6 +4,7 @@ use std::time::Duration;
 use avian3d::prelude::*;
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 use bevy::window::{CursorGrabMode, CursorOptions};
@@ -330,6 +331,31 @@ pub struct FreeCam {
     pub pitch: f32,
     /// The pitch the camera had in the body's view, put back when the camera comes home.
     pub body_pitch: f32,
+}
+
+/// Where the `LocalPlayer` aims and uses from: the camera's pose, or the body's own view while the
+/// free camera (`FreeCam`) has the camera flying. Firing, throwing and the use prompt read this
+/// and never the camera's `GlobalTransform` directly, so a detached view acts from the body (#708).
+#[derive(SystemParam)]
+pub struct AimView<'w, 's> {
+    camera: Single<'w, 's, (&'static GlobalTransform, &'static Eye), With<PlayerCamera>>,
+    body: Single<'w, 's, &'static GlobalTransform, (With<LocalPlayer>, Without<PlayerCamera>)>,
+    free: Option<Res<'w, FreeCam>>,
+}
+
+impl AimView<'_, '_> {
+    pub fn pose(&self) -> GlobalTransform {
+        let (camera, eye) = *self.camera;
+        match &self.free {
+            Some(free) => body_view(*self.body, eye.height, free.body_pitch),
+            None => *camera,
+        }
+    }
+}
+
+/// The view a body has standing at `body`: its eye `height` up, looking `pitch` up or down.
+pub fn body_view(body: &GlobalTransform, height: f32, pitch: f32) -> GlobalTransform {
+    body.mul_transform(Transform { translation: Vec3::new(0.0, height, 0.0), rotation: Quat::from_rotation_x(pitch), scale: Vec3::ONE })
 }
 
 #[derive(Component, Clone)]
@@ -1524,6 +1550,24 @@ pub(crate) mod two_players;
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_aim_view_is_the_camera_until_the_free_camera_leaves_and_then_the_bodys_own_eye() {
+        fn pose(app: &mut App) -> GlobalTransform {
+            app.world_mut().run_system_cached(|view: AimView| view.pose()).unwrap()
+        }
+        let mut app = App::new();
+        app.world_mut().spawn((LocalPlayer, GlobalTransform::from(Transform::from_xyz(10.0, 1.0, 0.0).with_rotation(Quat::from_rotation_y(0.5)))));
+        let flying = Transform::from_xyz(50.0, 9.0, 50.0).with_rotation(Quat::from_rotation_y(2.0));
+        app.world_mut().spawn((PlayerCamera, Eye { height: 0.7 }, GlobalTransform::from(flying)));
+        assert_eq!(pose(&mut app).translation(), Vec3::new(50.0, 9.0, 50.0), "no free camera: the camera itself");
+
+        app.world_mut().insert_resource(FreeCam { position: Vec3::new(50.0, 9.0, 50.0), yaw: 2.0, pitch: 0.0, body_pitch: 0.3 });
+        let view = pose(&mut app);
+        assert!((view.translation() - Vec3::new(10.0, 1.7, 0.0)).length() < 1e-4, "the body's eye, got {}", view.translation());
+        let (yaw, pitch, _) = view.rotation().to_euler(EulerRot::YXZ);
+        assert!((yaw - 0.5).abs() < 1e-4 && (pitch - 0.3).abs() < 1e-4, "the body's yaw and pitch, got {yaw} {pitch}");
+    }
     use super::*;
 
     fn health(current: f32, max: f32) -> Health {

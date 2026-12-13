@@ -31,7 +31,7 @@ use crate::economy::perk::{Drinking, hands_free};
 use crate::players::player::Riding;
 use crate::players::respawn::not_waiting;
 use crate::players::revive::not_reviving;
-use crate::players::player::{LocalPlayer, Locomotion, Player, PlayerCamera, Stance, not_changing_prone};
+use crate::players::player::{AimView, LocalPlayer, Locomotion, Player, PlayerCamera, Stance, not_changing_prone};
 use crate::state::world_runs;
 use crate::tuning::*;
 use crate::weapons::wonder::{WonderFired, is_wonder};
@@ -1350,7 +1350,7 @@ fn refill_magazines(mut refills: MessageReader<RefillMagazine>, mut players: Que
 
 pub(crate) fn fire(
     player: Single<(Entity, &mut Loadout, &Modifiers, Option<&LentAmmoMods>), With<LocalPlayer>>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     mut view_model: Single<&mut ViewModel>,
     controls: Controls,
     spatial: SpatialQuery,
@@ -1366,6 +1366,7 @@ pub(crate) fn fire(
     (mut impacts, mut emptied): (MessageWriter<BulletImpact>, MessageWriter<MagazineEmptied>),
 ) {
     let (entity, mut loadout, modifiers, lent) = player.into_inner();
+    let camera = view.pose();
     let entries = &modifiers.0;
     let (pressed, just_pressed) = (controls.pressed(Action::Fire), controls.just_pressed(Action::Fire));
     // Spread is read before the shot blooms it.
@@ -1570,7 +1571,7 @@ pub(crate) fn fire(
 
 fn knife(
     player: Single<(Entity, &mut Knife, &Loadout, &Modifiers), With<LocalPlayer>>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     controls: Controls,
     spatial: SpatialQuery,
     hit_areas: Query<(&HitArea, &ChildOf)>,
@@ -1580,6 +1581,7 @@ fn knife(
     time: Res<Time>,
 ) {
     let (entity, mut knife, loadout, modifiers) = player.into_inner();
+    let camera = view.pose();
     knife.cooldown = (knife.cooldown - time.delta_secs()).max(0.0);
     if !controls.just_pressed(Action::Knife) || knife.cooldown > 0.0 {
         return;
