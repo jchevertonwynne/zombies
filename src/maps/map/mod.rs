@@ -417,6 +417,8 @@ pub struct Layout {
     pub plan: (Vec2, Vec2),
     /// The Map File it was loaded from, which says its walls, ground and blocks.
     pub file: &'static file::FileMap,
+    /// Its Map Scripts, in the order they run (ADR 0013). Empty on a Map without any.
+    pub scripts: &'static [crate::maps::script::MapScript],
 }
 
 impl Layout {

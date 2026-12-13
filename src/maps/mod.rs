@@ -17,6 +17,7 @@ pub mod map;
 pub mod power;
 pub mod quarantine;
 pub mod quarantine_look;
+pub mod script;
 pub mod shifting;
 pub mod stacks_look;
 pub mod surge;

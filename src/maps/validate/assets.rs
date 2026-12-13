@@ -188,6 +188,8 @@ pub fn check(map: &MapFile, dir: &Path, report: &mut Report) -> HashMap<String, 
             AssetKind::Texture => HEADER + 4,
             AssetKind::Model => size,
             AssetKind::Sound => OGG.len() as u64,
+            // One byte over the cap is enough to know it's over.
+            AssetKind::Script => size.min(crate::maps::script::vm::MAX_SCRIPT_BYTES as u64 + 1),
         };
         let mut bytes = Vec::new();
         if file.take(limit).read_to_end(&mut bytes).is_err() {
@@ -198,6 +200,12 @@ pub fn check(map: &MapFile, dir: &Path, report: &mut Report) -> HashMap<String, 
             AssetKind::Sound => {
                 if !bytes.starts_with(OGG) {
                     report.add(Check::BadAsset("the sound isn't an OGG".to_string()), place, None);
+                }
+                continue;
+            }
+            AssetKind::Script => {
+                if let Err(why) = crate::maps::script::check_source("the Script", &bytes) {
+                    report.add(Check::BadAsset(why.to_string()), place, None);
                 }
                 continue;
             }
@@ -239,6 +247,7 @@ pub fn vet(kind: AssetKind, bytes: &[u8]) -> Result<Option<u64>, String> {
     let side_cap = u64::from(TEXTURE_SIDE_CAP);
     match kind {
         AssetKind::Sound => bytes.starts_with(OGG).then_some(None).ok_or_else(|| "the sound isn't an OGG".to_string()),
+        AssetKind::Script => crate::maps::script::check_source("the Script", bytes).map(|()| None).map_err(|why| why.to_string()),
         AssetKind::Texture => {
             let (width, height) = texture_size(bytes).ok_or("the texture isn't a PNG or KTX2")?;
             match u64::from(width.max(height)) {
