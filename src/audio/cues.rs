@@ -50,6 +50,16 @@ impl FloorFamily {
         }
     }
 
+    /// The family a Map File calls `name` (`wood`, `tile`...), if there is one.
+    pub fn named(name: &str) -> Option<FloorFamily> {
+        Self::ALL.into_iter().find(|family| family.slot().strip_prefix("footstep_") == Some(name))
+    }
+
+    /// The name a Map File gives it.
+    pub fn name(self) -> &'static str {
+        self.slot().trim_start_matches("footstep_")
+    }
+
     /// Its position in `ALL`.
     pub const fn index(self) -> usize {
         self as usize

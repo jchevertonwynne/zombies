@@ -46,6 +46,10 @@ pub struct MapFile {
     /// The Map's own models, textures and sounds, each named by content hash.
     #[serde(default)]
     pub assets: Vec<AssetRef>,
+    /// How each Material Set of the Map's own textures is tiled and sounds underfoot. A set with
+    /// no entry here is tiled at 2 m and steps as Concrete.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material_sets: Vec<MaterialSetDef>,
 
     /// The Zones, in the order the game numbers them. The first is where the Run starts.
     #[serde(default)]
@@ -109,6 +113,7 @@ impl MapFile {
             description: String::new(),
             thumbnail: None,
             assets: Vec::new(),
+            material_sets: Vec::new(),
             zones: Vec::new(),
             ground: Vec::new(),
             walls: Vec::new(),
@@ -137,6 +142,20 @@ pub struct LineageEntry {
     pub id: Uuid,
     pub creator: String,
     pub name: String,
+}
+
+/// The tile size and footstep family of one Material Set of custom textures.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct MaterialSetDef {
+    /// The set as a Zone names it: its texture hashes, joined with `+`.
+    pub name: String,
+    /// How many metres one repeat of the texture covers. `None` is 2.
+    #[serde(default)]
+    pub tile: Option<f32>,
+    /// What it sounds like underfoot: `wood`, `tile`, `brick`, `concrete`, `metal`, `cobble` or
+    /// `dirt`. `None` is `concrete`.
+    #[serde(default)]
+    pub footsteps: Option<String>,
 }
 
 /// What kind of file a custom asset is. Never code.

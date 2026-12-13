@@ -17,4 +17,4 @@ pub use hash::MapHash;
 #[allow(unused_imports, reason = "the public face of the module; later tickets read it")]
 pub use load::{LoadedMap, MapFileError, MapSource};
 #[allow(unused_imports, reason = "the public face of the module; later tickets read it")]
-pub use model::{FORMAT, MapFile};
+pub use model::{FORMAT, MapFile, MaterialSetDef};
