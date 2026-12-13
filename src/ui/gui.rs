@@ -27,7 +27,7 @@ pub const ROUND_RED: egui::Color32 = egui::Color32::from_rgb(179, 13, 5);
 /// A panel over the running world, as the Bevy UI panels' `srgba(0, 0, 0, 0.8)`.
 pub const PANEL_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
 /// The menu buttons' idle, hovered and pressed fills (`menu::BUTTON_*`).
-const BUTTON_IDLE: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(38, 38, 38, 230);
+pub const BUTTON_IDLE: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(38, 38, 38, 230);
 pub const BUTTON_HOVER: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(77, 20, 15, 242);
 const BUTTON_PRESSED: egui::Color32 = egui::Color32::from_rgb(128, 26, 15);
 /// `menu::NEW_BEST_GOLD`.
@@ -36,6 +36,8 @@ pub const NEW_BEST_GOLD: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
 pub const MENU_BACKGROUND: egui::Color32 = egui::Color32::from_rgb(5, 5, 10);
 /// What Game Over dims the world with.
 pub const DIM_BACKGROUND: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
+/// Unlocked and Ready (`READY_GREEN`, `UNLOCKED_GREEN`).
+pub const GREEN: egui::Color32 = egui::Color32::from_rgb(115, 230, 115);
 pub const BUTTON_HEIGHT: f32 = 48.0;
 
 pub struct GuiPlugin;
@@ -127,6 +129,19 @@ pub fn screen(ctx: &egui::Context, id: &str, order: egui::Order, fill: egui::Col
             ctx.data_mut(|data| data.insert_temp(remembered, used));
         });
     });
+}
+
+/// A row of widgets side by side, centred across. How wide the row was is remembered from the
+/// last frame, so it settles in one frame.
+pub fn centred_row(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let remembered = egui::Id::new((id, "width"));
+    let width = ui.ctx().data(|data| data.get_temp::<f32>(remembered)).unwrap_or(0.0);
+    let lead = ((ui.available_width() - width) / 2.0).max(0.0);
+    let row = ui.horizontal_top(|ui| {
+        ui.add_space(lead);
+        add(ui);
+    });
+    ui.ctx().data_mut(|data| data.insert_temp(remembered, row.response.rect.width() - lead));
 }
 
 /// A Bevy colour as egui's.

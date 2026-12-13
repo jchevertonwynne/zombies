@@ -1,13 +1,9 @@
-//! The Main Menu's Mode screen and the buttons and look the Bevy UI menus still share. The root, Records and
-//! Game Over are `ui::main_menu` and `ui::game_over`; their choices are carried out here.
+//! What the Main Menu's egui screens ask for (`MenuChoice`) and the Main Menu's own state: where Back
+//! goes, the Records tab, Game Over's extra lines.
 
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy_egui::EguiSchedule;
-use bevy::ui::Pressed;
-use bevy::ui_widgets::{Activate, Button};
 
-use crate::ui::hud::{full_screen, text};
 use crate::ui::gui::{GameUiCamera, GameUiPass};
 use crate::maps::library::Library;
 use crate::maps::map::MapId;
@@ -19,20 +15,6 @@ use crate::storage::records::{KnownMaps, RecordsFile};
 use crate::storage::settings::{SaveDir, Settings};
 use crate::run::party::Party;
 use crate::state::{GameState, MainMenuScreen};
-
-const BUTTON_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
-const BUTTON_HOVER: Color = Color::srgba(0.3, 0.08, 0.06, 0.95);
-const BUTTON_PRESSED: Color = Color::srgba(0.5, 0.1, 0.06, 1.0);
-pub const HINT_GREY: Color = Color::srgb(0.7, 0.7, 0.7);
-pub const NEW_BEST_GOLD: Color = Color::srgb(1.0, 0.85, 0.2);
-pub const MENU_BACKGROUND: Color = Color::srgb(0.02, 0.02, 0.04);
-
-/// What a button still in Bevy UI does when clicked.
-#[derive(Component, Debug, Clone, Copy)]
-pub enum MenuButton {
-    /// Back to the menu the current screen was opened from.
-    Back,
-}
 
 /// What a button of the Main Menu's root, Records or Game Over asks for (`ui::main_menu`,
 /// `ui::game_over`); `act_on_choice` carries it out.
@@ -100,10 +82,6 @@ impl Default for BackTo {
     }
 }
 
-/// Gives a button the menus' hover and press colours.
-#[derive(Component)]
-pub struct MenuButtonLook;
-
 /// Which Mode's Records the Records screen shows.
 #[derive(Resource, Default)]
 pub struct RecordsTab(pub Mode);
@@ -129,7 +107,6 @@ impl Plugin for MenuPlugin {
             .init_resource::<BackTo>()
             .init_resource::<Library>()
             .add_message::<ResetGauntletProgress>()
-            .add_systems(Update, scroll_on_wheel)
             .add_systems(
                 OnEnter(GameState::Playing),
                 |mut lines: ResMut<GameOverLines>| lines.0.clear(),
@@ -139,8 +116,6 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(MainMenuScreen::Records), load_known_maps)
             .add_message::<MenuChoice>()
             .add_systems(Update, act_on_choice)
-            .add_observer(activate_button)
-            .add_systems(Update, highlight_buttons)
             .add_systems(
                 Update,
                 play_again_key.run_if(in_state(GameState::GameOver)).run_if(crate::state::solo),
@@ -158,84 +133,6 @@ fn spawn_menu_camera(mut commands: Commands) {
         EguiSchedule::new(GameUiPass),
         DespawnOnExit(GameState::MainMenu),
     ));
-}
-
-/// A full-screen column of centred widgets. The Main Menu is opaque; Pause dims the frozen world.
-pub fn screen(
-    commands: &mut Commands,
-    background: Color,
-    build: impl FnOnce(&mut ChildSpawnerCommands),
-) -> Entity {
-    commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                row_gap: px(14.0),
-                ..full_screen()
-            },
-            BackgroundColor(background),
-            GlobalZIndex(10),
-        ))
-        .with_children(build)
-        .id()
-}
-
-/// A node the mouse wheel scrolls (it needs `overflow: scroll_y` and a `ScrollPosition`).
-#[derive(Component)]
-pub struct Scrollable;
-
-/// The wheel scrolls every `Scrollable`.
-pub fn scroll_on_wheel(
-    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
-    mut scrollables: Query<&mut ScrollPosition, With<Scrollable>>,
-) {
-    use bevy::input::mouse::MouseScrollUnit;
-    let moved: f32 = wheel
-        .read()
-        .map(|event| match event.unit {
-            MouseScrollUnit::Line => event.y * 40.0,
-            MouseScrollUnit::Pixel => event.y,
-        })
-        .sum();
-    if moved != 0.0 {
-        for mut position in &mut scrollables {
-            position.y = (position.y - moved).max(0.0);
-        }
-    }
-}
-
-pub fn button(parent: &mut ChildSpawnerCommands, label: &str, action: impl Bundle, width: f32) {
-    colored_button(parent, label, action, width, Color::WHITE);
-}
-
-/// A menu button whose `action` component says what a click does.
-pub fn colored_button(
-    parent: &mut ChildSpawnerCommands,
-    label: &str,
-    action: impl Bundle,
-    width: f32,
-    color: Color,
-) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            MenuButtonLook,
-            action,
-            Node {
-                // `width` is the least: a longer label widens the button instead of wrapping out of it.
-                min_width: px(width),
-                height: px(48.0),
-                padding: UiRect::horizontal(px(14.0)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(BUTTON_IDLE),
-        ))
-        .with_child((text(label, 26.0, color), TextLayout::default().with_no_wrap()));
 }
 
 /// Enter plays again from Game Over, as it always has.
@@ -325,34 +222,6 @@ fn act_on_choice(
             }
             MenuChoice::PickKit(kit) => pick_kit(&mut file, kit),
         }
-    }
-}
-
-/// A button still in Bevy UI was clicked (pressed and released over it).
-fn activate_button(
-    activate: On<Activate>,
-    buttons: Query<&MenuButton>,
-    main_menu: Option<Res<State<MainMenuScreen>>>,
-    mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
-    back_to: Res<BackTo>,
-) {
-    let main_menu = main_menu.map(|screen| *screen.get());
-    let Ok(MenuButton::Back) = buttons.get(activate.entity) else {
-        return;
-    };
-    next_main_menu.set(back_from(main_menu, &back_to));
-}
-
-fn highlight_buttons(
-    mut buttons: Query<(&Hovered, Has<Pressed>, &mut BackgroundColor), With<MenuButtonLook>>,
-) {
-    for (hovered, pressed, mut background) in &mut buttons {
-        let color = match (pressed, hovered.get()) {
-            (true, _) => BUTTON_PRESSED,
-            (false, true) => BUTTON_HOVER,
-            (false, false) => BUTTON_IDLE,
-        };
-        background.set_if_neq(BackgroundColor(color));
     }
 }
 

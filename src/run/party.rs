@@ -827,7 +827,7 @@ mod tests {
 
     #[test]
     fn a_client_in_a_room_cannot_change_heat_with_or_without_a_win() {
-        use crate::run::gauntlet::armory::{ArmoryButton, ArmoryNote, ArmoryTab, armory_click};
+        use crate::run::gauntlet::armory::{ArmoryChoice, ArmoryNote, ArmoryTab, act_on_armory};
         use crate::run::gauntlet::heat::Condition;
         use crate::run::gauntlet::progress::GauntletFile;
 
@@ -842,9 +842,9 @@ mod tests {
             app.insert_resource(before.clone());
             app.init_resource::<ArmoryTab>();
             app.init_resource::<ArmoryNote>();
-            app.add_observer(armory_click);
-            let button = app.world_mut().spawn(ArmoryButton::Heat(Condition::Inflation)).id();
-            app.world_mut().trigger(bevy::ui_widgets::Activate { entity: button });
+            app.add_message::<ArmoryChoice>().add_systems(Update, act_on_armory);
+            app.world_mut().write_message(ArmoryChoice::Heat(Condition::Inflation));
+            app.update();
             let after = app.world().resource::<GauntletFile>();
             assert_eq!(after.run_heat(), before.run_heat(), "has_won {has_won}: Heat unchanged");
         }

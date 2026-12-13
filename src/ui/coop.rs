@@ -4,20 +4,15 @@
 //! screens over them. A Room is open only while the Room screen is, or while the Armory
 //! opened from it is: leaving either closes it. Solo never builds any of this.
 
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
+use bevy_egui::{EguiContext, egui};
 
 use crate::run::gauntlet::progress::GauntletFile;
-use crate::ui::hud::{ROUND_RED, text};
 use crate::maps::library::{self, Library};
 use crate::maps::map::MapId;
-use crate::ui::menu::{
-    BackTo, HINT_GREY, MENU_BACKGROUND, MenuButtonLook, NEW_BEST_GOLD, button, colored_button,
-    screen,
-};
+use crate::ui::gui::{self, GameUiCamera, GameUiPass};
+use crate::ui::maps::credit_words;
+use crate::ui::menu::{BackTo, MenuChoice};
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
 use crate::net::lobby::{Listed, Listing, LobbyClient, Status, read_map_hash, read_status_line, status_line, with_map_hash};
@@ -29,9 +24,6 @@ use crate::players::player::Seat;
 use crate::storage::settings::{SaveDir, Settings};
 use crate::state::{GameState, MainMenuScreen};
 use crate::tuning::*;
-
-const BUTTON_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
-const READY_GREEN: Color = Color::srgb(0.45, 0.9, 0.45);
 
 /// The Room this machine is in, if it is in one.
 #[derive(Resource, Default)]
@@ -91,10 +83,6 @@ pub(crate) struct JoinTarget(Option<Listed>);
 #[derive(Resource, Default)]
 struct Finding(bool);
 
-/// The text input being typed into.
-#[derive(Resource, Default)]
-struct Typing(Option<Entity>);
-
 /// How long until the Join screen asks the lobby for the list afresh.
 #[derive(Resource, Default)]
 struct ListTimer(f32);
@@ -107,21 +95,30 @@ enum InputKind {
     RoomPassword,
 }
 
-/// A box of text the Player types into.
-#[derive(Component)]
-struct TextInput {
-    kind: InputKind,
-    value: String,
-    max: usize,
-    hint: &'static str,
-    /// Made upper case as it is typed.
-    upper: bool,
-    /// Typed into as soon as it appears.
-    autofocus: bool,
+/// What is typed into the screens' text boxes. A screen's boxes start afresh as it opens.
+#[derive(Resource, Default)]
+struct Inputs {
+    name: String,
+    code: String,
+    join_password: String,
+    room_password: String,
+    /// The box the next frame gives the keys to, once.
+    focus: Option<InputKind>,
+}
+
+impl Inputs {
+    fn text(&mut self, kind: InputKind) -> &mut String {
+        match kind {
+            InputKind::Name => &mut self.name,
+            InputKind::Code => &mut self.code,
+            InputKind::JoinPassword => &mut self.join_password,
+            InputKind::RoomPassword => &mut self.room_password,
+        }
+    }
 }
 
 /// What a Co-op button does when clicked.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum CoopButton {
     Host,
     Join,
@@ -136,8 +133,6 @@ enum CoopButton {
     /// Keeps the Name typed and moves on.
     Continue,
     ChangeName,
-    /// Starts typing into a text input.
-    Focus,
     ToggleMode,
     /// Opens the Map picker, for the Host.
     ChooseMap,
@@ -157,43 +152,6 @@ enum CoopButton {
 #[derive(Message)]
 struct Do(CoopButton);
 
-/// The Room's text and buttons that change as the Room does.
-#[derive(Component, Clone, Copy, PartialEq)]
-enum RoomLabel {
-    Code,
-    Summary,
-    Mode,
-    Map,
-    Listed,
-    Dev,
-    Ready,
-    Start,
-    Lobby,
-}
-
-/// Where the Room credits a Custom Map's creator and Lineage.
-#[derive(Component)]
-struct CreditRow;
-
-/// The Room's four Seat rows, rebuilt when the Room changes.
-#[derive(Component)]
-struct RoomBoard;
-
-/// The Armory button, shown only in a Gauntlet Room.
-#[derive(Component)]
-struct ArmoryRow;
-
-/// The Join screen's list, rebuilt when the lobby's answer changes.
-#[derive(Component)]
-struct JoinBoard;
-
-/// The Join screen's password prompt, shown while a locked Room is picked.
-#[derive(Component)]
-struct PasswordPrompt;
-
-#[derive(Component)]
-struct NoticeText;
-
 pub struct CoopPlugin;
 
 impl Plugin for CoopPlugin {
@@ -203,28 +161,30 @@ impl Plugin for CoopPlugin {
             .init_resource::<Notice>()
             .init_resource::<JoinTarget>()
             .init_resource::<Finding>()
-            .init_resource::<Typing>()
+            .init_resource::<Inputs>()
             .init_resource::<ListTimer>()
             .add_message::<Do>()
-            .add_observer(click)
-            .add_systems(OnEnter(MainMenuScreen::Coop), spawn_coop)
-            .add_systems(OnEnter(MainMenuScreen::Name), spawn_name)
-            .add_systems(OnEnter(MainMenuScreen::Join), spawn_join)
-            .add_systems(OnEnter(MainMenuScreen::Room), spawn_room)
+            .add_systems(OnEnter(MainMenuScreen::Name), open_name)
+            .add_systems(OnEnter(MainMenuScreen::Join), open_join)
+            .add_systems(OnEnter(MainMenuScreen::Room), open_room)
+            .add_systems(
+                GameUiPass,
+                (
+                    show_coop.run_if(in_state(MainMenuScreen::Coop)),
+                    show_name.run_if(in_state(MainMenuScreen::Name)),
+                    show_join.run_if(in_state(MainMenuScreen::Join)),
+                    show_room.run_if(in_state(MainMenuScreen::Room)),
+                ),
+            )
             .add_systems(
                 Update,
                 (
-                    focus_new_input,
-                    type_text,
-                    show_inputs,
                     run_actions,
                     direct_join.run_if(in_state(GameState::MainMenu)),
                     pump_session,
                     keep_lobby,
                     close_unused_session,
-                    refresh_notice,
-                    (refresh_join, found_room, relist).run_if(in_state(MainMenuScreen::Join)),
-                    refresh_room.run_if(in_state(MainMenuScreen::Room)),
+                    (found_room, relist).run_if(in_state(MainMenuScreen::Join)),
                     resend_armory.run_if(resource_changed::<GauntletFile>),
                 )
                     .chain(),
@@ -252,327 +212,414 @@ pub fn armory_of(file: &GauntletFile) -> Unlocks {
 
 // Screens
 
-fn spawn_coop(mut commands: Commands, settings: Res<Settings>) {
-    let name = settings.name.clone();
-    let coop = screen(&mut commands, MENU_BACKGROUND, |coop| {
-        coop.spawn(text("CO-OP", 64.0, Color::WHITE));
-        coop.spawn(text(format!("Playing as {name}"), 24.0, HINT_GREY));
-        coop.spawn((NoticeText, text("", 24.0, ROUND_RED)));
-        button(coop, "Host", CoopButton::Host, 280.0);
-        button(coop, "Join", CoopButton::Join, 280.0);
-        button(coop, "Change Name", CoopButton::ChangeName, 280.0);
-        button(coop, "Back", crate::ui::menu::MenuButton::Back, 280.0);
-    });
-    commands
-        .entity(coop)
-        .insert(DespawnOnExit(MainMenuScreen::Coop));
+fn open_name(mut inputs: ResMut<Inputs>, settings: Res<Settings>) {
+    inputs.name = settings.name.clone();
+    inputs.focus = Some(InputKind::Name);
 }
 
-fn spawn_name(mut commands: Commands, settings: Res<Settings>) {
-    let current = settings.name.clone();
-    let name = screen(&mut commands, MENU_BACKGROUND, |name| {
-        name.spawn(text("YOUR NAME", 64.0, Color::WHITE));
-        name.spawn(text(
-            format!("Up to {PLAYER_NAME_MAX_CHARS} characters. Teammates see it over your head."),
-            22.0,
-            HINT_GREY,
-        ));
-        input(name, InputKind::Name, &current, "Type a name", PLAYER_NAME_MAX_CHARS, 440.0, true);
-        colored_button(name, "Continue", CoopButton::Continue, 280.0, NEW_BEST_GOLD);
-        button(name, "Back", crate::ui::menu::MenuButton::Back, 280.0);
-    });
-    commands
-        .entity(name)
-        .insert(DespawnOnExit(MainMenuScreen::Name));
-}
-
-fn spawn_join(mut commands: Commands, lobby: Res<LobbyClient>, mut timer: ResMut<ListTimer>) {
+fn open_join(lobby: Res<LobbyClient>, mut timer: ResMut<ListTimer>, mut inputs: ResMut<Inputs>) {
     lobby.list();
     timer.0 = LOBBY_LIST_SECS;
-    let join = screen(&mut commands, MENU_BACKGROUND, |join| {
-        join.spawn(text("JOIN", 64.0, Color::WHITE));
-        join.spawn((NoticeText, text("", 24.0, ROUND_RED)));
-        join.spawn(Node {
-            column_gap: px(12.0),
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .with_children(|row| {
-            input(row, InputKind::Code, "", "Room code", 5, 240.0, false);
-            button(row, "Find", CoopButton::Find, 160.0);
-            button(row, "Refresh", CoopButton::Refresh, 200.0);
-        });
-        join.spawn((
-            PasswordPrompt,
-            Node {
-                column_gap: px(12.0),
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-        ))
-        .with_children(|row| {
-            input(
-                row,
-                InputKind::JoinPassword,
-                "",
-                "Password",
-                ROOM_PASSWORD_MAX_CHARS,
-                320.0,
-                false,
-            );
-            button(row, "Join", CoopButton::JoinLocked, 140.0);
-            button(row, "Cancel", CoopButton::CancelPassword, 160.0);
-        });
-        join.spawn((
-            JoinBoard,
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(8.0),
-                min_height: px(200.0),
-                ..default()
-            },
-        ));
-        button(join, "Back", crate::ui::menu::MenuButton::Back, 280.0);
-    });
-    commands
-        .entity(join)
-        .insert(DespawnOnExit(MainMenuScreen::Join));
+    inputs.code.clear();
+    inputs.join_password.clear();
 }
 
-fn spawn_room(mut commands: Commands, session: Res<CoopSession>) {
-    let host = matches!(*session, CoopSession::Host(_));
-    let room = screen(&mut commands, MENU_BACKGROUND, |room| {
-        room.spawn(text("ROOM", 64.0, Color::WHITE));
-        room.spawn((RoomLabel::Code, text("Code: ", 36.0, NEW_BEST_GOLD)));
-        room.spawn((RoomLabel::Summary, text("", 22.0, HINT_GREY)));
-        room.spawn((CreditRow, Node { max_width: percent(90.0), ..default() }));
-        room.spawn((RoomLabel::Lobby, text("", 20.0, ROUND_RED)));
-        if host {
-            room.spawn(Node {
-                column_gap: px(12.0),
-                ..default()
-            })
-            .with_children(|row| {
-                label_button(row, RoomLabel::Mode, "Mode", CoopButton::ToggleMode, 260.0);
-                label_button(row, RoomLabel::Map, "Map", CoopButton::ChooseMap, 260.0);
-                label_button(row, RoomLabel::Listed, "Listed", CoopButton::ToggleListed, 260.0);
-                label_button(row, RoomLabel::Dev, "Developer mode", CoopButton::CycleDev, 320.0);
-            });
-            room.spawn(Node {
-                column_gap: px(12.0),
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|row| {
-                input(
-                    row,
-                    InputKind::RoomPassword,
-                    "",
-                    "Password (optional)",
-                    ROOM_PASSWORD_MAX_CHARS,
-                    420.0,
-                    false,
-                );
-                button(row, "Set", CoopButton::SetPassword, 140.0);
-            });
-        }
-        room.spawn((
-            RoomBoard,
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.0),
-                margin: UiRect::vertical(px(12.0)),
-                ..default()
-            },
-        ));
-        if host {
-            label_button(room, RoomLabel::Start, "Start", CoopButton::Start, 280.0);
-        } else {
-            label_button(room, RoomLabel::Ready, "Ready", CoopButton::Ready, 280.0);
-        }
-        room.spawn((
-            ArmoryRow,
-            Node {
-                display: Display::None,
-                ..default()
-            },
-        ))
-        .with_children(|row| button(row, "Armory", CoopButton::Armory, 280.0));
-        button(room, if host { "Close Room" } else { "Leave" }, CoopButton::Leave, 280.0);
-    });
-    commands
-        .entity(room)
-        .insert(DespawnOnExit(MainMenuScreen::Room));
+fn open_room(mut inputs: ResMut<Inputs>) {
+    inputs.room_password.clear();
 }
 
-/// A button whose text is kept up to date by `refresh_room`.
-fn label_button(
-    parent: &mut ChildSpawnerCommands,
-    label: RoomLabel,
-    start: &str,
-    action: CoopButton,
-    width: f32,
-) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            MenuButtonLook,
-            action,
-            Node {
-                width: px(width),
-                height: px(48.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(BUTTON_IDLE),
-        ))
-        .with_child((label, text(start, 26.0, Color::WHITE)));
+/// A box the Player types into: `max` characters, `upper` case if asked, `hint` while it is empty.
+/// Enter in it does `on_enter`.
+fn input(ui: &mut egui::Ui, inputs: &mut Inputs, kind: InputKind, hint: &str, max: usize, width: f32, upper: bool) -> Option<InputKind> {
+    let id = egui::Id::new(("coop-input", kind as u8));
+    let focus = inputs.focus == Some(kind);
+    let value = inputs.text(kind);
+    let response = ui.add(
+        egui::TextEdit::singleline(value)
+            .id(id)
+            .hint_text(egui::RichText::new(hint).size(26.0).color(gui::HINT_GREY))
+            .font(egui::FontId::proportional(26.0))
+            .text_color(gui::TEXT_WHITE)
+            .char_limit(max)
+            .horizontal_align(egui::Align::Center)
+            .vertical_align(egui::Align::Center)
+            .min_size(egui::vec2(width, gui::BUTTON_HEIGHT))
+            .desired_width(width),
+    );
+    if upper {
+        shout(value, max);
+    }
+    if focus {
+        response.request_focus();
+        inputs.focus = None;
+    }
+    let entered = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    entered.then_some(kind)
 }
 
-// Text input
-
-fn input(
-    parent: &mut ChildSpawnerCommands,
-    kind: InputKind,
-    value: &str,
-    hint: &'static str,
-    max: usize,
-    width: f32,
-    autofocus: bool,
-) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            MenuButtonLook,
-            CoopButton::Focus,
-            TextInput {
-                kind,
-                value: value.to_string(),
-                max,
-                hint,
-                upper: kind == InputKind::Code,
-                autofocus,
-            },
-            Node {
-                width: px(width),
-                height: px(48.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(BUTTON_IDLE),
-        ))
-        .with_child(text("", 26.0, Color::WHITE));
-}
-
-fn focus_new_input(new: Query<(Entity, &TextInput), Added<TextInput>>, mut typing: ResMut<Typing>) {
-    for (entity, input) in &new {
-        if input.autofocus {
-            typing.0 = Some(entity);
-        }
+/// `value` in capitals, cut to `max` characters (a capital can be two letters).
+fn shout(value: &mut String, max: usize) {
+    let upper: String = value.chars().flat_map(char::to_uppercase).take(max).collect();
+    if *value != upper {
+        *value = upper;
     }
 }
 
-/// Types into the focused input. Enter does what the input's screen would on its button.
-fn type_text(
-    mut keys: MessageReader<KeyboardInput>,
-    typing: Res<Typing>,
-    mut inputs: Query<&mut TextInput>,
+/// What Enter in a box does, as its screen's button would.
+fn entered(kind: InputKind) -> CoopButton {
+    match kind {
+        InputKind::Name => CoopButton::Continue,
+        InputKind::Code => CoopButton::Find,
+        InputKind::JoinPassword => CoopButton::JoinLocked,
+        InputKind::RoomPassword => CoopButton::SetPassword,
+    }
+}
+
+/// A button that does `action`.
+fn press(ui: &mut egui::Ui, actions: &mut MessageWriter<Do>, label: &str, width: f32, action: CoopButton) {
+    press_in(ui, actions, label, width, gui::TEXT_WHITE, action);
+}
+
+fn press_in(ui: &mut egui::Ui, actions: &mut MessageWriter<Do>, label: &str, width: f32, colour: egui::Color32, action: CoopButton) {
+    if gui::button(ui, label, width, colour, true).clicked() {
+        actions.write(Do(action));
+    }
+}
+
+fn show_coop(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    settings: Res<Settings>,
+    notice: Res<Notice>,
+    mut actions: MessageWriter<Do>,
+    mut menu: MessageWriter<MenuChoice>,
+) {
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    gui::screen(&ctx, "coop", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "CO-OP", 64.0, gui::TEXT_WHITE);
+        gui::label(ui, &format!("Playing as {}", settings.name), 24.0, gui::HINT_GREY);
+        gui::label(ui, &notice.0, 24.0, gui::ROUND_RED);
+        press(ui, &mut actions, "Host", 280.0, CoopButton::Host);
+        press(ui, &mut actions, "Join", 280.0, CoopButton::Join);
+        press(ui, &mut actions, "Change Name", 280.0, CoopButton::ChangeName);
+        if gui::button(ui, "Back", 280.0, gui::TEXT_WHITE, true).clicked() {
+            menu.write(MenuChoice::Back);
+        }
+    });
+}
+
+fn show_name(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    mut inputs: ResMut<Inputs>,
+    mut actions: MessageWriter<Do>,
+    mut menu: MessageWriter<MenuChoice>,
+) {
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    gui::screen(&ctx, "name", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "YOUR NAME", 64.0, gui::TEXT_WHITE);
+        gui::label(
+            ui,
+            &format!("Up to {PLAYER_NAME_MAX_CHARS} characters. Teammates see it over your head."),
+            22.0,
+            gui::HINT_GREY,
+        );
+        if let Some(kind) = input(ui, &mut inputs, InputKind::Name, "Type a name", PLAYER_NAME_MAX_CHARS, 440.0, false) {
+            actions.write(Do(entered(kind)));
+        }
+        press_in(ui, &mut actions, "Continue", 280.0, gui::NEW_BEST_GOLD, CoopButton::Continue);
+        if gui::button(ui, "Back", 280.0, gui::TEXT_WHITE, true).clicked() {
+            menu.write(MenuChoice::Back);
+        }
+    });
+}
+
+/// What the Join screen's list says: the lobby's trouble, the locked Room asked a password for, and
+/// a button's words for each Room listed.
+#[derive(Debug, PartialEq)]
+struct JoinData {
+    trouble: Option<String>,
+    locked: Option<String>,
+    /// "No Rooms listed" is shown.
+    empty: bool,
+    rooms: Vec<String>,
+}
+
+fn join_data(lobby: &LobbyClient, target: &JoinTarget, library: &Library, save_dir: &SaveDir) -> JoinData {
+    let rooms = lobby
+        .sessions
+        .iter()
+        .map(|room| {
+            let (map, mode, heat) = read_status_line(&room.status.circuit);
+            let mut line = format!("{}  {}  {}", room.host, map, mode);
+            if heat > 0 {
+                line.push_str(&format!("  Heat {heat}"));
+            }
+            line.push_str(&format!("  {}/{}", room.status.players, room.max));
+            if room.locked {
+                line.push_str("  [locked]");
+            }
+            if room.status.racing {
+                line.push_str("  (in a Run)");
+            }
+            // A Custom Map: whether this Player holds that very version or will be sent it.
+            if let Some(digits) = read_map_hash(&room.status.circuit) {
+                line.push_str(if library::holds(&digits, library, save_dir.0.as_deref()) { "  [Map held]" } else { "  [Map will download]" });
+            }
+            line
+        })
+        .collect();
+    JoinData {
+        trouble: lobby.trouble.as_ref().map(|why| format!("The lobby couldn't be reached: {why}")),
+        locked: target.0.as_ref().map(|target| format!("{}'s Room is locked.", target.host)),
+        empty: lobby.sessions.is_empty(),
+        rooms,
+    }
+}
+
+fn show_join(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    (mut inputs, lobby, target, notice): (ResMut<Inputs>, Res<LobbyClient>, Res<JoinTarget>, Res<Notice>),
+    (library, save_dir): (Res<Library>, Res<SaveDir>),
+    mut actions: MessageWriter<Do>,
+    mut menu: MessageWriter<MenuChoice>,
+) {
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    let data = join_data(&lobby, &target, &library, &save_dir);
+    gui::screen(&ctx, "join", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "JOIN", 64.0, gui::TEXT_WHITE);
+        gui::label(ui, &notice.0, 24.0, gui::ROUND_RED);
+        gui::centred_row(ui, "join-find", |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            if let Some(kind) = input(ui, &mut inputs, InputKind::Code, "Room code", 5, 240.0, true) {
+                actions.write(Do(entered(kind)));
+            }
+            press(ui, &mut actions, "Find", 160.0, CoopButton::Find);
+            press(ui, &mut actions, "Refresh", 200.0, CoopButton::Refresh);
+        });
+        if target.0.is_some() {
+            gui::centred_row(ui, "join-password", |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                if let Some(kind) = input(ui, &mut inputs, InputKind::JoinPassword, "Password", ROOM_PASSWORD_MAX_CHARS, 320.0, false) {
+                    actions.write(Do(entered(kind)));
+                }
+                press(ui, &mut actions, "Join", 140.0, CoopButton::JoinLocked);
+                press(ui, &mut actions, "Cancel", 160.0, CoopButton::CancelPassword);
+            });
+        }
+        ui.vertical_centered(|ui| {
+            ui.set_min_height(200.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            if let Some(why) = &data.trouble {
+                gui::label(ui, why, 20.0, gui::ROUND_RED);
+            }
+            if let Some(locked) = &data.locked {
+                gui::label(ui, locked, 24.0, gui::NEW_BEST_GOLD);
+            }
+            if data.empty {
+                gui::label(ui, "No Rooms listed. Host one, or type a code.", 22.0, gui::HINT_GREY);
+            }
+            for (at, line) in data.rooms.iter().enumerate() {
+                press(ui, &mut actions, line, 720.0, CoopButton::Pick(at));
+            }
+        });
+        if gui::button(ui, "Back", 280.0, gui::TEXT_WHITE, true).clicked() {
+            menu.write(MenuChoice::Back);
+        }
+    });
+}
+
+/// One of the Room's four Seat rows.
+#[derive(Debug, PartialEq)]
+struct SeatRow {
+    /// The Seat's colour; None for an empty one.
+    colour: Option<egui::Color32>,
+    name: String,
+    name_colour: egui::Color32,
+    status: String,
+    status_colour: egui::Color32,
+    /// The Host may kick this Seat.
+    kick: Option<u8>,
+}
+
+/// What the Room screen says, the same on the Host's machine and every client's.
+#[derive(Debug, PartialEq)]
+struct RoomData {
+    host: bool,
+    code: String,
+    summary: String,
+    lobby_note: String,
+    mode: String,
+    map: String,
+    listed: String,
+    dev: String,
+    ready: &'static str,
+    start: String,
+    /// The Armory button is shown (a Gauntlet Room).
+    armory: bool,
+    /// The Custom Map's name, creator and Lineage.
+    credit: Option<crate::ui::maps::Words>,
+    seats: Vec<SeatRow>,
+}
+
+fn room_data(session: &CoopSession, lobby: &LobbyClient) -> RoomData {
+    let host = matches!(*session, CoopSession::Host(_));
+    let current = session.view();
+    let mode = current.as_ref().map(|(view, _)| view.mode);
+    let may_start = matches!(session, CoopSession::Host(hosting) if hosting.room.can_start());
+    let (code, summary, mode_text, map_text, listed_text, dev_text) = match &current {
+        Some((view, _)) => {
+            let mut summary = status_line(&view.map.name, view.mode, view.heat_total());
+            if view.locked {
+                summary.push_str("  [locked]");
+            }
+            if view.dev != DevMode::Off {
+                summary.push_str(&format!("  [Developer mode: {}]", view.dev.label()));
+            }
+            (
+                view.code.clone(),
+                summary,
+                format!("Mode: {:?}", view.mode),
+                format!("Map: {}", view.map.name),
+                match session {
+                    CoopSession::Host(hosting) if hosting.room.is_listed() => "Listed".to_string(),
+                    _ => "Unlisted".to_string(),
+                },
+                format!("Developer mode: {}", view.dev.label()),
+            )
+        }
+        None => (String::new(), "Joining...".into(), "Mode".into(), "Map".into(), "Listed".into(), "Developer mode".into()),
+    };
+    let lobby_note = if host && lobby.code().is_none() {
+        match &lobby.trouble {
+            Some(why) => format!("The lobby couldn't be reached ({why}). Retrying."),
+            None => "Opening the Room on the lobby...".to_string(),
+        }
+    } else {
+        String::new()
+    };
+    // A Custom Map shows who it is by and what it came from, on every machine.
+    let credit = session
+        .map()
+        .filter(|map| !map.is_shipped())
+        .map(|map| map.layout().file)
+        .map(|file| credit_words(&file.map.name, &file.map.creator, &file.map.lineage, 22.0));
+    let mine = current.as_ref().map(|(_, seat)| *seat);
+    let seats = (0..ROOM_SEATS)
+        .map(|at| {
+            let seat = current.as_ref().and_then(|(view, _)| view.seats[at].clone());
+            let colour = gui::colour(Seat(at as u8).colour());
+            let (name, name_colour) = match &seat {
+                Some(seat) if mine == Some(at as u8) => (format!("{} (you)", seat.name), colour),
+                Some(seat) => (seat.name.clone(), colour),
+                None => ("Empty".to_string(), gui::HINT_GREY),
+            };
+            let getting = seat.as_ref().and_then(|seat| seat.fetching).map(|percent| format!("map {percent}%"));
+            let (status, status_colour) = match &seat {
+                Some(_) if getting.is_some() => (getting.unwrap_or_default(), gui::HINT_GREY),
+                Some(seat) if at == 0 || seat.ready => ("READY".to_string(), gui::GREEN),
+                Some(_) => ("not ready".to_string(), gui::HINT_GREY),
+                None => (String::new(), gui::HINT_GREY),
+            };
+            SeatRow {
+                colour: seat.is_some().then_some(colour),
+                name,
+                name_colour,
+                status,
+                status_colour,
+                kick: (host && at > 0 && seat.is_some()).then_some(at as u8),
+            }
+        })
+        .collect();
+    RoomData {
+        host,
+        code: if code.is_empty() { "Code: ...".to_string() } else { format!("Code: {code}") },
+        summary,
+        lobby_note,
+        mode: mode_text,
+        map: map_text,
+        listed: listed_text,
+        dev: dev_text,
+        ready: if session.is_ready() { "Ready" } else { "Not Ready" },
+        start: if may_start { "Start".to_string() } else { format!("Start (needs {ROOM_MIN_PLAYERS}+ Players, all Ready)") },
+        armory: mode == Some(Mode::Gauntlet),
+        credit,
+        seats,
+    }
+}
+
+fn show_room(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    (session, lobby): (Res<CoopSession>, Res<LobbyClient>),
+    mut inputs: ResMut<Inputs>,
     mut actions: MessageWriter<Do>,
 ) {
-    let Some(mut input) = typing.0.and_then(|entity| inputs.get_mut(entity).ok()) else {
-        keys.clear();
-        return;
-    };
-    for key in keys.read() {
-        if key.state != ButtonState::Pressed {
-            continue;
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    let data = room_data(&session, &lobby);
+    gui::screen(&ctx, "room", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "ROOM", 64.0, gui::TEXT_WHITE);
+        gui::label(ui, &data.code, 36.0, gui::NEW_BEST_GOLD);
+        gui::label(ui, &data.summary, 22.0, gui::HINT_GREY);
+        if let Some(credit) = &data.credit {
+            credit.show(ui);
         }
-        match &key.logical_key {
-            Key::Backspace => {
-                input.value.pop();
-            }
-            Key::Enter => {
-                actions.write(Do(match input.kind {
-                    InputKind::Name => CoopButton::Continue,
-                    InputKind::Code => CoopButton::Find,
-                    InputKind::JoinPassword => CoopButton::JoinLocked,
-                    InputKind::RoomPassword => CoopButton::SetPassword,
-                }));
-            }
-            _ => {
-                let Some(typed) = &key.text else { continue };
-                let upper = input.upper;
-                for c in typed.chars().filter(|c| !c.is_control()) {
-                    if input.value.chars().count() < input.max {
-                        if upper {
-                            input.value.extend(c.to_uppercase());
-                        } else {
-                            input.value.push(c);
-                        }
-                    }
+        gui::label(ui, &data.lobby_note, 20.0, gui::ROUND_RED);
+        if data.host {
+            gui::centred_row(ui, "room-host", |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                press(ui, &mut actions, &data.mode, 260.0, CoopButton::ToggleMode);
+                press(ui, &mut actions, &data.map, 260.0, CoopButton::ChooseMap);
+                press(ui, &mut actions, &data.listed, 260.0, CoopButton::ToggleListed);
+                press(ui, &mut actions, &data.dev, 320.0, CoopButton::CycleDev);
+            });
+            gui::centred_row(ui, "room-password", |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                if let Some(kind) = input(ui, &mut inputs, InputKind::RoomPassword, "Password (optional)", ROOM_PASSWORD_MAX_CHARS, 420.0, false) {
+                    actions.write(Do(entered(kind)));
                 }
-            }
+                press(ui, &mut actions, "Set", 140.0, CoopButton::SetPassword);
+            });
         }
-    }
+        ui.add_space(4.0);
+        for row in &data.seats {
+            gui::centred_row(ui, "room-seat", |ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.allocate_ui_with_layout(egui::vec2(24.0, 40.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let (swatch, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+                    ui.painter().rect_filled(swatch, 0.0, row.colour.unwrap_or(gui::BUTTON_IDLE));
+                });
+                seat_cell(ui, &row.name, 28.0, 300.0, row.name_colour);
+                seat_cell(ui, &row.status, 24.0, 130.0, row.status_colour);
+                if let Some(seat) = row.kick
+                    && ui.add(egui::Button::new(egui::RichText::new("Kick").size(22.0)).min_size(egui::vec2(100.0, 36.0))).clicked()
+                {
+                    actions.write(Do(CoopButton::Kick(seat)));
+                }
+            });
+        }
+        ui.add_space(4.0);
+        if data.host {
+            press(ui, &mut actions, &data.start, 280.0, CoopButton::Start);
+        } else {
+            press(ui, &mut actions, data.ready, 280.0, CoopButton::Ready);
+        }
+        if data.armory {
+            press(ui, &mut actions, "Armory", 280.0, CoopButton::Armory);
+        }
+        press(ui, &mut actions, if data.host { "Close Room" } else { "Leave" }, 280.0, CoopButton::Leave);
+    });
 }
 
-/// An input shows what is typed, a cursor while it has the keys, or its hint.
-fn show_inputs(
-    typing: Res<Typing>,
-    inputs: Query<(Entity, &TextInput, &Children)>,
-    mut texts: Query<(&mut Text, &mut TextColor)>,
-) {
-    for (entity, input, children) in &inputs {
-        let focused = typing.0 == Some(entity);
-        let (shown, color) = match (input.value.is_empty(), focused) {
-            (true, false) => (input.hint.to_string(), HINT_GREY),
-            (true, true) => ("_".to_string(), Color::WHITE),
-            (false, true) => (format!("{}_", input.value), Color::WHITE),
-            (false, false) => (input.value.clone(), Color::WHITE),
-        };
-        for child in children.iter() {
-            if let Ok((mut text, mut text_color)) = texts.get_mut(child) {
-                if text.0 != shown {
-                    text.0 = shown.clone();
-                }
-                text_color.set_if_neq(TextColor(color));
-            }
-        }
-    }
-}
-
-fn typed(inputs: &Query<&TextInput>, kind: InputKind) -> String {
-    inputs
-        .iter()
-        .find(|input| input.kind == kind)
-        .map(|input| input.value.clone())
-        .unwrap_or_default()
+/// A fixed-width cell of a Seat row.
+fn seat_cell(ui: &mut egui::Ui, value: &str, size: f32, width: f32, colour: egui::Color32) {
+    ui.allocate_ui_with_layout(egui::vec2(width, 40.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(value).size(size).color(colour)).wrap_mode(egui::TextWrapMode::Extend));
+    });
 }
 
 // Actions
-
-fn click(
-    activate: On<Activate>,
-    buttons: Query<&CoopButton>,
-    mut typing: ResMut<Typing>,
-    mut actions: MessageWriter<Do>,
-) {
-    let Ok(&button) = buttons.get(activate.entity) else {
-        return;
-    };
-    match button {
-        CoopButton::Focus => typing.0 = Some(activate.entity),
-        other => {
-            actions.write(Do(other));
-        }
-    }
-}
 
 /// Joins the Room `listed`, saying Hello with `password`.
 fn dial(
@@ -615,7 +662,7 @@ fn choose(
 
 fn run_actions(
     mut actions: MessageReader<Do>,
-    inputs: Query<&TextInput>,
+    inputs: Res<Inputs>,
     (mut session, mut lobby, mut notice, mut target, mut finding): (
         ResMut<CoopSession>,
         ResMut<LobbyClient>,
@@ -629,7 +676,6 @@ fn run_actions(
 ) {
     for Do(action) in actions.read() {
         match *action {
-            CoopButton::Focus => {}
             CoopButton::Host => {
                 notice.0.clear();
                 let mut room = Room::new(&settings.name, armory_of(&file), settings.last_mode);
@@ -643,7 +689,7 @@ fn run_actions(
                 next.set(MainMenuScreen::Join);
             }
             CoopButton::Find => {
-                let code = typed(&inputs, InputKind::Code);
+                let code = inputs.code.clone();
                 if !code.trim().is_empty() {
                     notice.0.clear();
                     finding.0 = true;
@@ -658,13 +704,13 @@ fn run_actions(
             }
             CoopButton::JoinLocked => {
                 if let Some(listed) = target.0.clone() {
-                    let password = typed(&inputs, InputKind::JoinPassword);
+                    let password = inputs.join_password.clone();
                     dial(&listed, &password, (&settings, &save_dir), &file, &mut session, &mut next);
                 }
             }
             CoopButton::CancelPassword => target.0 = None,
             CoopButton::Continue => {
-                let name = typed(&inputs, InputKind::Name);
+                let name = inputs.name.clone();
                 if !name.trim().is_empty() {
                     settings.name = clean_name(&name);
                     next.set(back_to.name);
@@ -707,7 +753,7 @@ fn run_actions(
             }
             CoopButton::SetPassword => {
                 if let CoopSession::Host(hosting) = &mut *session {
-                    let password = typed(&inputs, InputKind::RoomPassword);
+                    let password = inputs.room_password.clone();
                     hosting.edit(|room| room.set_password(&password));
                 }
             }
@@ -924,79 +970,7 @@ fn resend_armory(file: Res<GauntletFile>, mut session: ResMut<CoopSession>) {
     }
 }
 
-fn refresh_notice(notice: Res<Notice>, mut texts: Query<&mut Text, With<NoticeText>>) {
-    for mut text in &mut texts {
-        if text.0 != notice.0 {
-            text.0 = notice.0.clone();
-        }
-    }
-}
-
 // Join
-
-fn refresh_join(
-    mut commands: Commands,
-    board: Query<Entity, With<JoinBoard>>,
-    mut prompt: Query<&mut Node, With<PasswordPrompt>>,
-    lobby: Res<LobbyClient>,
-    target: Res<JoinTarget>,
-    (library, save_dir): (Res<Library>, Res<SaveDir>),
-    mut shown: Local<Option<(u32, Option<String>, Option<String>)>>,
-) {
-    for mut node in &mut prompt {
-        let display = if target.0.is_some() { Display::Flex } else { Display::None };
-        if node.display != display {
-            node.display = display;
-        }
-    }
-    let now = (
-        lobby.revision,
-        lobby.trouble.clone(),
-        target.0.as_ref().map(|t| t.id.clone()),
-    );
-    if shown.as_ref() == Some(&now) {
-        return;
-    }
-    *shown = Some(now);
-    let Ok(board) = board.single() else { return };
-    commands
-        .entity(board)
-        .despawn_children()
-        .with_children(|board| {
-            if let Some(why) = &lobby.trouble {
-                board.spawn(text(format!("The lobby couldn't be reached: {why}"), 20.0, ROUND_RED));
-            }
-            if let Some(target) = &target.0 {
-                board.spawn(text(
-                    format!("{}'s Room is locked.", target.host),
-                    24.0,
-                    NEW_BEST_GOLD,
-                ));
-            }
-            if lobby.sessions.is_empty() {
-                board.spawn(text("No Rooms listed. Host one, or type a code.", 22.0, HINT_GREY));
-            }
-            for (at, room) in lobby.sessions.iter().enumerate() {
-                let (map, mode, heat) = read_status_line(&room.status.circuit);
-                let mut line = format!("{}  {}  {}", room.host, map, mode);
-                if heat > 0 {
-                    line.push_str(&format!("  Heat {heat}"));
-                }
-                line.push_str(&format!("  {}/{}", room.status.players, room.max));
-                if room.locked {
-                    line.push_str("  [locked]");
-                }
-                if room.status.racing {
-                    line.push_str("  (in a Run)");
-                }
-                // A Custom Map: whether this Player holds that very version or will be sent it.
-                if let Some(digits) = read_map_hash(&room.status.circuit) {
-                    line.push_str(if library::holds(&digits, &library, save_dir.0.as_deref()) { "  [Map held]" } else { "  [Map will download]" });
-                }
-                button(board, &line, CoopButton::Pick(at), 720.0);
-            }
-        });
-}
 
 /// A code the lobby has answered for: joins that Room, or says there is none.
 fn found_room(
@@ -1029,172 +1003,6 @@ fn relist(time: Res<Time<Real>>, mut timer: ResMut<ListTimer>, lobby: Res<LobbyC
         timer.0 = LOBBY_LIST_SECS;
         lobby.list();
     }
-}
-
-// The Room screen
-
-fn refresh_room(
-    mut commands: Commands,
-    session: Res<CoopSession>,
-    lobby: Res<LobbyClient>,
-    board: Query<(Entity, Ref<RoomBoard>)>,
-    credit_row: Query<Entity, With<CreditRow>>,
-    mut labels: Query<(&RoomLabel, &mut Text)>,
-    mut armory: Query<&mut Node, With<ArmoryRow>>,
-    mut shown: Local<Option<(Option<(RoomView, u8)>, bool)>>,
-) {
-    let host = matches!(*session, CoopSession::Host(_));
-    let current = session.view();
-    let mode = current.as_ref().map(|(view, _)| view.mode);
-    for mut node in &mut armory {
-        let display = if mode == Some(Mode::Gauntlet) { Display::Flex } else { Display::None };
-        if node.display != display {
-            node.display = display;
-        }
-    }
-    let ready = session.is_ready();
-    let may_start = matches!(&*session, CoopSession::Host(hosting) if hosting.room.can_start());
-    let (code, summary, mode_text, map_text, listed_text, dev_text) = match &current {
-        Some((view, _)) => {
-            let mut summary = status_line(&view.map.name, view.mode, view.heat_total());
-            if view.locked {
-                summary.push_str("  [locked]");
-            }
-            if view.dev != DevMode::Off {
-                summary.push_str(&format!("  [Developer mode: {}]", view.dev.label()));
-            }
-            (
-                view.code.clone(),
-                summary,
-                format!("Mode: {:?}", view.mode),
-                format!("Map: {}", view.map.name),
-                match &*session {
-                    CoopSession::Host(hosting) if hosting.room.is_listed() => "Listed".to_string(),
-                    _ => "Unlisted".to_string(),
-                },
-                format!("Developer mode: {}", view.dev.label()),
-            )
-        }
-        None => (String::new(), "Joining...".into(), "Mode".into(), "Map".into(), "Listed".into(), "Developer mode".into()),
-    };
-    let lobby_note = if host && lobby.code().is_none() {
-        match &lobby.trouble {
-            Some(why) => format!("The lobby couldn't be reached ({why}). Retrying."),
-            None => "Opening the Room on the lobby...".to_string(),
-        }
-    } else {
-        String::new()
-    };
-    for (label, mut text) in &mut labels {
-        let value = match label {
-            RoomLabel::Code if code.is_empty() => "Code: ...".to_string(),
-            RoomLabel::Code => format!("Code: {code}"),
-            RoomLabel::Summary => summary.clone(),
-            RoomLabel::Mode => mode_text.clone(),
-            RoomLabel::Map => map_text.clone(),
-            RoomLabel::Listed => listed_text.clone(),
-            RoomLabel::Dev => dev_text.clone(),
-            RoomLabel::Ready => if ready { "Ready" } else { "Not Ready" }.to_string(),
-            RoomLabel::Start if may_start => "Start".to_string(),
-            RoomLabel::Start => format!("Start (needs {ROOM_MIN_PLAYERS}+ Players, all Ready)"),
-            RoomLabel::Lobby => lobby_note.clone(),
-        };
-        if text.0 != value {
-            text.0 = value;
-        }
-    }
-    let now = (current, host);
-    let Ok((board, added)) = board.single() else { return };
-    // The screen is built anew on coming back to it, such as from the Map picker.
-    if shown.as_ref() == Some(&now) && !added.is_added() {
-        return;
-    }
-    let (view, mine) = (now.0.clone(), now.0.as_ref().map(|(_, seat)| *seat));
-    *shown = Some(now);
-    // A Custom Map shows who it is by and what it came from, on every machine.
-    let custom = session.map().filter(|map| !map.is_shipped()).map(|map| map.layout().file);
-    for row in &credit_row {
-        commands.entity(row).despawn_children().with_children(|row| {
-            if let Some(file) = custom {
-                crate::ui::maps::credit(row, &file.map.name, &file.map.creator, &file.map.lineage, 22.0);
-            }
-        });
-    }
-    commands
-        .entity(board)
-        .despawn_children()
-        .with_children(|board| {
-            for at in 0..ROOM_SEATS {
-                let seat = view.as_ref().and_then(|(view, _)| view.seats[at].clone());
-                board
-                    .spawn(Node {
-                        column_gap: px(14.0),
-                        align_items: AlignItems::Center,
-                        height: px(40.0),
-                        ..default()
-                    })
-                    .with_children(|row| {
-                        let colour = Seat(at as u8).colour();
-                        row.spawn((
-                            Node {
-                                width: px(24.0),
-                                height: px(24.0),
-                                ..default()
-                            },
-                            BackgroundColor(if seat.is_some() { colour } else { BUTTON_IDLE }),
-                        ));
-                        let (name, name_colour) = match &seat {
-                            Some(seat) if mine == Some(at as u8) => (format!("{} (you)", seat.name), colour),
-                            Some(seat) => (seat.name.clone(), colour),
-                            None => ("Empty".to_string(), HINT_GREY),
-                        };
-                        row.spawn((
-                            text(name, 28.0, name_colour),
-                            Node {
-                                width: px(300.0),
-                                ..default()
-                            },
-                        ));
-                        let getting = seat.as_ref().and_then(|seat| seat.fetching).map(|percent| format!("map {percent}%"));
-                        let ready = match &seat {
-                            Some(_) if getting.is_some() => (getting.as_deref().unwrap_or_default(), HINT_GREY),
-                            Some(seat) if at == 0 || seat.ready => ("READY", READY_GREEN),
-                            Some(_) => ("not ready", HINT_GREY),
-                            None => ("", HINT_GREY),
-                        };
-                        row.spawn((
-                            text(ready.0, 24.0, ready.1),
-                            Node {
-                                width: px(130.0),
-                                ..default()
-                            },
-                        ));
-                        if host && at > 0 && seat.is_some() {
-                            button_small(row, "Kick", CoopButton::Kick(at as u8));
-                        }
-                    });
-            }
-        });
-}
-
-/// A short button for a row.
-fn button_small(parent: &mut ChildSpawnerCommands, label: &str, action: CoopButton) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            MenuButtonLook,
-            action,
-            Node {
-                width: px(100.0),
-                height: px(36.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(BUTTON_IDLE),
-        ))
-        .with_child(text(label, 22.0, Color::WHITE));
 }
 
 #[cfg(test)]
@@ -1242,7 +1050,6 @@ mod tests {
                 ..default()
             })
             .insert_resource(LobbyClient::new(Arc::new(Empty)))
-            .add_message::<KeyboardInput>()
             .add_plugins(CoopPlugin);
         app.update();
         app
@@ -1254,26 +1061,12 @@ mod tests {
         app.update();
     }
 
-    fn texts(app: &mut App) -> Vec<String> {
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .map(|text| text.0.clone())
-            .collect()
+    fn seen(app: &App) -> RoomData {
+        room_data(app.world().resource::<CoopSession>(), app.world().resource::<LobbyClient>())
     }
 
-    fn press(app: &mut App, typed: &str) {
-        for c in typed.chars() {
-            app.world_mut().write_message(KeyboardInput {
-                key_code: KeyCode::KeyA,
-                logical_key: Key::Character(c.to_string().into()),
-                state: ButtonState::Pressed,
-                text: Some(c.to_string().into()),
-                repeat: false,
-                window: Entity::PLACEHOLDER,
-            });
-        }
-        app.update();
+    fn names(app: &App) -> Vec<String> {
+        seen(app).seats.into_iter().map(|seat| seat.name).collect()
     }
 
     fn joiner(hub: &Hub, name: &str) -> Joining<Memory> {
@@ -1288,10 +1081,11 @@ mod tests {
         *app.world_mut().resource_mut::<CoopSession>() =
             CoopSession::Host(Box::new(Hosting::new(Box::new(hub.host()), room)));
         go(&mut app, MainMenuScreen::Room);
-        let shown = texts(&mut app);
+        let shown = names(&app);
         assert!(shown.contains(&"Hostess (you)".to_string()), "{shown:?}");
-        assert!(shown.contains(&"Code: ...".to_string()));
-        assert!(shown.contains(&"Mode: Classic".to_string()));
+        assert_eq!(seen(&app).code, "Code: ...");
+        assert_eq!(seen(&app).mode, "Mode: Classic");
+        assert!(seen(&app).seats[1].kick.is_none(), "nobody to kick yet");
 
         let mut bo = joiner(&hub, "Bo");
         for _ in 0..8 {
@@ -1299,7 +1093,8 @@ mod tests {
             bo.poll();
             app.update();
         }
-        assert!(texts(&mut app).contains(&"Bo".to_string()));
+        assert!(names(&app).contains(&"Bo".to_string()));
+        assert_eq!(seen(&app).seats[1].kick, Some(1));
         assert!(matches!(bo.state, Joined::In { seat: 1, .. }));
 
         app.world_mut().write_message(Do(CoopButton::ToggleMode));
@@ -1310,8 +1105,9 @@ mod tests {
             app.update();
         }
         assert_eq!(bo.state, Joined::Kicked);
-        assert!(!texts(&mut app).contains(&"Bo".to_string()));
-        assert!(texts(&mut app).contains(&"Mode: Gauntlet".to_string()));
+        assert!(!names(&app).contains(&"Bo".to_string()));
+        assert_eq!(seen(&app).mode, "Mode: Gauntlet");
+        assert!(seen(&app).armory);
 
         // Leaving the Room screen closes the Room.
         go(&mut app, MainMenuScreen::Coop);
@@ -1334,7 +1130,9 @@ mod tests {
             host.poll();
             app.update();
         }
-        assert!(texts(&mut app).contains(&"Ada (you)".to_string()));
+        // A client sees the same Room as the Host, from their own Seat.
+        assert_eq!(names(&app)[..2], ["Hostess".to_string(), "Ada (you)".to_string()]);
+        assert!(seen(&app).seats.iter().all(|seat| seat.kick.is_none()), "only the Host kicks");
         host.close();
         for _ in 0..8 {
             hub.step();
@@ -1349,25 +1147,34 @@ mod tests {
     fn the_join_screen_builds_without_the_internet_and_the_name_screen_keeps_twelve() {
         let mut app = app();
         go(&mut app, MainMenuScreen::Join);
-        assert!(texts(&mut app).iter().any(|t| t.starts_with("No Rooms listed")));
+        let data = join_data(
+            app.world().resource::<LobbyClient>(),
+            app.world().resource::<JoinTarget>(),
+            app.world().resource::<Library>(),
+            app.world().resource::<SaveDir>(),
+        );
+        assert!(data.empty && data.rooms.is_empty());
 
         // The first time Co-op opens there is no Name yet.
         app.world_mut().resource_mut::<Settings>().name.clear();
         go(&mut app, MainMenuScreen::Name);
-        press(&mut app, "Bartholomew The Third");
-        press(&mut app, "");
-        app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::Enter,
-            logical_key: Key::Enter,
-            state: ButtonState::Pressed,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
+        assert_eq!(app.world().resource::<Inputs>().focus, Some(InputKind::Name));
+        app.world_mut().resource_mut::<Inputs>().name = "Bartholomew The Third".into();
+        app.world_mut().write_message(Do(entered(InputKind::Name)));
         app.update();
         app.update();
         assert_eq!(app.world().resource::<Settings>().name, "Bartholomew");
         assert_eq!(**app.world().resource::<State<MainMenuScreen>>(), MainMenuScreen::Coop);
+    }
+
+    #[test]
+    fn a_code_is_shouted_and_cut() {
+        let mut code = "abcdefg".to_string();
+        shout(&mut code, 5);
+        assert_eq!(code, "ABCDE");
+        let mut sharp = "ßßß".to_string();
+        shout(&mut sharp, 5);
+        assert_eq!(sharp, "SSSSS");
     }
 
     #[test]
