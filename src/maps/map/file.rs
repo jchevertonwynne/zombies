@@ -669,6 +669,9 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     custom_assets::register(&dir, &map.assets);
     let mut resolve = Resolve { map: &map, wrong: Vec::new() };
     resolve.unsupported();
+    for why in custom_assets::material_set_problems(&map) {
+        resolve.refuse(why);
+    }
     let zones = resolve.zones();
     let walls = resolve.walls(&geometry);
     let (ground, blocks) = resolve.solids(&zones.beds);

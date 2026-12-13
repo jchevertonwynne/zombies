@@ -330,7 +330,10 @@ impl Material {
             Material::ContainerSide => ("container_side", 1.94),
             Material::CorrugatedIron03 => ("corrugated_iron_03", 2.0),
             // Named as a Zone names it, so it round-trips through a Map File.
-            Material::Custom(n) => (crate::maps::custom_assets::set(n).name, CUSTOM_TILE),
+            Material::Custom(n) => {
+                let set = crate::maps::custom_assets::set(n);
+                (set.name, set.tile)
+            }
         }
     }
 
@@ -377,8 +380,8 @@ impl Material {
             | DecrepitWallpaper | WornPlasterWall | BrownLeather | BookPattern | Paper006 | RebarReinforcedConcrete => {
                 FloorFamily::Concrete
             }
-            // Nothing says what a Player's textures sound like underfoot.
-            Custom(_) => FloorFamily::Concrete,
+            // What its Map File says, Concrete if it says nothing.
+            Custom(n) => crate::maps::custom_assets::set(n).family,
         }
     }
 
@@ -409,9 +412,6 @@ impl Material {
         }
     }
 }
-
-/// How many metres one repeat of a Player's own texture covers.
-const CUSTOM_TILE: f32 = 2.0;
 
 /// The shape a textured piece is drawn as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

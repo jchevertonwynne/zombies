@@ -23,6 +23,7 @@ use bevy::asset::io::{AssetReader, AssetReaderError, AssetSourceBuilder, PathStr
 use bevy::prelude::*;
 use serde_json::Value;
 
+use crate::audio::cues::FloorFamily;
 use crate::maps::validate::assets::{chunks, data_uri, index, list, vet};
 use crate::maps::zone::ZoneId;
 use crate::storage::map_file::MapHash;
@@ -467,13 +468,39 @@ pub fn asset_of<'a>(map: &'a MapFile, kind: AssetKind, name: &str) -> Option<&'a
 
 /// The textures of a Material Set a Player made: a colour map, and perhaps a normal map and a map
 /// of occlusion, roughness and metal (ORM), each a PNG or KTX2 of the Map.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Set {
     /// How a Zone names it: the hashes, joined with `+`.
     pub name: &'static str,
     pub color: String,
     pub normal: Option<String>,
     pub orm: Option<String>,
+    /// How many metres one repeat covers.
+    pub tile: f32,
+    /// What it sounds like underfoot.
+    pub family: FloorFamily,
+}
+
+/// How many metres one repeat of a Player's own texture covers, unless its Map says.
+pub const DEFAULT_TILE: f32 = 2.0;
+/// The smallest and largest tile a Map File may ask for.
+pub const TILE_RANGE: (f32, f32) = (0.1, 50.0);
+
+/// What is wrong with the Map's `material_sets`, one line each.
+pub fn material_set_problems(map: &MapFile) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (i, def) in map.material_sets.iter().enumerate() {
+        if map.material_sets[..i].iter().any(|other| other.name == def.name) {
+            wrong.push(format!("the Material Set {:?} is described twice", def.name));
+        }
+        if let Some(tile) = def.tile.filter(|tile| !(TILE_RANGE.0..=TILE_RANGE.1).contains(tile)) {
+            wrong.push(format!("the Material Set {:?} has a tile of {tile} m: it must be {} to {} m", def.name, TILE_RANGE.0, TILE_RANGE.1));
+        }
+        if let Some(family) = def.footsteps.as_deref().filter(|family| FloorFamily::named(family).is_none()) {
+            wrong.push(format!("the Material Set {:?} has footsteps of {family:?}, which isn't a family the game has", def.name));
+        }
+    }
+    wrong
 }
 
 static SETS: Mutex<Vec<Set>> = Mutex::new(Vec::new());
@@ -487,9 +514,13 @@ pub fn material_set(map: &MapFile, name: &str) -> Option<Result<u8, String>> {
     }
     let found: Option<Vec<String>> = hashes.iter().map(|hash| asset_of(map, AssetKind::Texture, hash).map(path_of)).collect();
     let Some(mut paths) = found else { return Some(Err(format!("the material {name:?} names a texture the Map doesn't hold"))) };
+    let def = map.material_sets.iter().find(|def| def.name == name);
+    let tile = def.and_then(|def| def.tile).filter(|tile| (TILE_RANGE.0..=TILE_RANGE.1).contains(tile)).unwrap_or(DEFAULT_TILE);
+    let family = def.and_then(|def| def.footsteps.as_deref()).and_then(FloorFamily::named).unwrap_or(FloorFamily::Concrete);
     let mut sets = locked(&SETS);
-    let set = Set { name: Box::leak(name.to_string().into_boxed_str()), color: paths.remove(0), normal: (!paths.is_empty()).then(|| paths.remove(0)), orm: paths.pop() };
-    if let Some(at) = sets.iter().position(|known| known.name == name) {
+    let set = Set { name: Box::leak(name.to_string().into_boxed_str()), color: paths.remove(0), normal: (!paths.is_empty()).then(|| paths.remove(0)), orm: paths.pop(), tile, family };
+    // The same textures tiled or sounding differently are another set.
+    if let Some(at) = sets.iter().position(|known| known.name == name && known.tile == tile && known.family == family && known.color == set.color && known.normal == set.normal && known.orm == set.orm) {
         return Some(Ok(at as u8));
     }
     if sets.len() >= MOST_SETS {
@@ -764,5 +795,40 @@ mod tests {
         assert!(material_set(&map, "dark_wooden_planks").is_none());
         assert!(material_set(&map, &"0".repeat(64)).unwrap().is_err());
         assert!(material_set(&map, &names.iter().cycle().take(4).cloned().collect::<Vec<_>>().join("+")).is_none());
+    }
+
+    #[test]
+    fn a_material_set_takes_its_tile_and_footsteps_from_the_map() {
+        use crate::storage::map_file::model::MaterialSetDef;
+        let temp = TempDir::new("custom-material-feel");
+        let mut map = map();
+        let asset = import(&temp.0, &map, "png", &png(16, 16)).unwrap();
+        let name = asset.hash.clone();
+        map.assets.push(asset);
+        // No entry: 2 m and Concrete, as before.
+        let plain = set(material_set(&map, &name).unwrap().unwrap());
+        assert_eq!((plain.tile, plain.family), (DEFAULT_TILE, FloorFamily::Concrete));
+        map.material_sets.push(MaterialSetDef { name: name.clone(), tile: Some(0.75), footsteps: Some("wood".into()) });
+        assert!(material_set_problems(&map).is_empty());
+        let n = material_set(&map, &name).unwrap().unwrap();
+        let feel = set(n);
+        assert_eq!((feel.tile, feel.family), (0.75, FloorFamily::Wood));
+        // Another Map with the same texture and no entry keeps its own numbers.
+        map.material_sets.clear();
+        assert_ne!(material_set(&map, &name).unwrap().unwrap(), n);
+        assert_eq!(crate::maps::map::textures::Material::Custom(n).tile(), 0.75);
+        assert_eq!(crate::maps::map::textures::Material::Custom(n).family(), FloorFamily::Wood);
+    }
+
+    #[test]
+    fn a_bad_tile_or_family_or_a_twice_described_set_is_refused() {
+        use crate::storage::map_file::model::MaterialSetDef;
+        let mut map = map();
+        let def = |tile, footsteps: Option<&str>| MaterialSetDef { name: "a".into(), tile, footsteps: footsteps.map(str::to_string) };
+        map.material_sets = vec![def(Some(0.0), None), def(Some(f32::NAN), Some("lava"))];
+        let wrong = material_set_problems(&map).join("\n");
+        assert!(wrong.contains("twice") && wrong.contains("tile of 0") && wrong.contains("tile of NaN") && wrong.contains("lava"), "{wrong}");
+        map.material_sets = vec![def(Some(3.0), Some("metal"))];
+        assert!(material_set_problems(&map).is_empty());
     }
 }

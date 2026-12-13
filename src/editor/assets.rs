@@ -17,9 +17,10 @@ use std::path::Path;
 use bevy::prelude::*;
 use bevy_egui::egui;
 
+use crate::audio::cues::FloorFamily;
 use crate::maps::custom_assets::{self, Choice};
 use crate::storage::map_file::load::MAX_ASSET_BYTES;
-use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile, Placement, Prop};
+use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile, MaterialSetDef, Placement, Prop};
 
 use super::Editor;
 use super::item::Item;
@@ -195,6 +196,7 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
         editor.say(format!("Removed the {}: whatever used it is flagged below.", name(&gone)));
     }
     material_set(ui, editor, &typing);
+    set_feel(ui, editor);
     ambient(ui, editor);
     custom_prop(ui, editor, &dir);
     ui.data_mut(|data| data.insert_temp(id, typing));
@@ -224,6 +226,41 @@ fn material_set(ui: &mut egui::Ui, editor: &mut Editor, typing: &Typing) {
                 zone.material = Some(name);
             }
         });
+    }
+}
+
+/// The tile size and footsteps of the selected Zone's floor, when that is a Material Set of the
+/// Map's own textures.
+fn set_feel(ui: &mut egui::Ui, editor: &mut Editor) {
+    let Some(Item::Zone(zone)) = editor.selected else { return };
+    let Some(name) = editor.doc.map().zones.get(zone).and_then(|zone| zone.material.clone()) else { return };
+    if crate::maps::map::textures::Material::named(&name).is_some() {
+        return;
+    }
+    let def = editor.doc.map().material_sets.iter().find(|def| def.name == name).cloned();
+    let mut tile = def.as_ref().and_then(|def| def.tile).unwrap_or(custom_assets::DEFAULT_TILE);
+    let mut family = def.as_ref().and_then(|def| def.footsteps.as_deref()).and_then(FloorFamily::named).unwrap_or(FloorFamily::Concrete);
+    let (before_tile, before_family) = (tile, family);
+    ui.horizontal(|ui| {
+        ui.label("Tile");
+        ui.add(egui::DragValue::new(&mut tile).speed(0.05).range(custom_assets::TILE_RANGE.0..=custom_assets::TILE_RANGE.1).suffix(" m"));
+        egui::ComboBox::from_label("Footsteps").selected_text(family.name()).show_ui(ui, |ui| {
+            for option in FloorFamily::ALL {
+                ui.selectable_value(&mut family, option, option.name());
+            }
+        });
+    });
+    if tile != before_tile || family != before_family {
+        editor.doc.edit(|map| set_set_feel(map, &name, tile, family));
+    }
+}
+
+/// Records `tile` and `family` for the Material Set `name`.
+pub fn set_set_feel(map: &mut MapFile, name: &str, tile: f32, family: FloorFamily) {
+    let (tile, footsteps) = ((tile != custom_assets::DEFAULT_TILE).then_some(tile), (family != FloorFamily::Concrete).then(|| family.name().to_string()));
+    map.material_sets.retain(|def| def.name != name);
+    if tile.is_some() || footsteps.is_some() {
+        map.material_sets.push(MaterialSetDef { name: name.to_string(), tile, footsteps });
     }
 }
 
@@ -349,5 +386,16 @@ mod tests {
         // Level, it is a few metres ahead.
         let at = spot(Vec3::new(0.0, 4.0, 0.0), Quat::IDENTITY, 0.0);
         assert!((at - Vec3::new(0.0, 0.0, -AHEAD)).length() < 1e-4, "{at}");
+    }
+
+    #[test]
+    fn a_sets_tile_and_footsteps_are_kept_and_the_defaults_are_not_written() {
+        let mut map = greybox().map().clone();
+        set_set_feel(&mut map, "abc", 1.5, FloorFamily::Dirt);
+        assert_eq!(map.material_sets, vec![MaterialSetDef { name: "abc".into(), tile: Some(1.5), footsteps: Some("dirt".into()) }]);
+        set_set_feel(&mut map, "abc", 3.0, FloorFamily::Concrete);
+        assert_eq!(map.material_sets[0].footsteps, None);
+        set_set_feel(&mut map, "abc", custom_assets::DEFAULT_TILE, FloorFamily::Concrete);
+        assert!(map.material_sets.is_empty());
     }
 }
