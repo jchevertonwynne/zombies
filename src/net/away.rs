@@ -185,7 +185,7 @@ pub struct AwayPlugin;
 impl Plugin for AwayPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AwayChoice>()
-            .add_systems(Update, act_on_away)
+            .add_systems(Update, act_on_away.run_if(on_message::<AwayChoice>))
             .add_systems(GameUiPass, show_away.run_if(in_state(GameState::Playing)));
     }
 }
@@ -216,7 +216,7 @@ mod tests {
             .init_state::<GameState>()
             .add_message::<SaveRecord>()
             .add_message::<AwayChoice>()
-            .add_systems(Update, act_on_away);
+            .add_systems(Update, act_on_away.run_if(on_message::<AwayChoice>));
         let mut offered = rejoin();
         offered.reach = Reach::Offered;
         app.insert_resource(offered);
