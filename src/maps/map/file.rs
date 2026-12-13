@@ -62,6 +62,7 @@ mod wells;
 
 use super::textures::Material;
 use super::decals::DecalFamily;
+use super::door_look::DoorLook;
 use super::{
     BarrierId, DOOR_HEIGHT, Dressing, Infill, Layout, Machines, MaterialSet, Outside, Palette,
     Pool, Prop, PropKind, PropVariant, RailStyle, RaisedFloor, Slope, STOREY, Sunken, WALL_THICKNESS, boxed, named_variant,
@@ -303,6 +304,15 @@ impl Resolve<'_> {
         }
         if dressing.steady_lamps {
             out.steady.push(id);
+        }
+        if dressing.grated_windows {
+            out.grated.push(id);
+        }
+        if let Some(drop) = dressing.pendant_drop {
+            out.pendant_drops.push((id, drop));
+        }
+        if let Some(material) = self.optional_material(dressing.raised_material.as_ref()) {
+            out.raised_materials.push((id, material));
         }
         let floor = self.optional_material(zone.material.as_ref());
         let wall = self.optional_material(dressing.wall_material.as_ref());
@@ -581,6 +591,11 @@ struct Zones {
     /// The Zones that keep a bulb lamp, and those whose lamps burn steadily.
     bulb: Vec<ZoneId>,
     steady: Vec<ZoneId>,
+    /// The Zones whose windows are grated, whose Raised Floors are of their own material, and whose
+    /// pendants hang low.
+    grated: Vec<ZoneId>,
+    raised_materials: Vec<(ZoneId, Material)>,
+    pendant_drops: Vec<(ZoneId, f32)>,
     water: Vec<Pool>,
     /// The `ground` floors that are Sunken areas, not ground.
     beds: Vec<usize>,
@@ -731,6 +746,14 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     };
     let outside = map.look.outside.as_ref().and_then(|outside| Some(Outside { floor: resolve.material(&outside.floor)?, wall: resolve.material(&outside.wall)? }));
     let sun = map.look.sun.map_or(Vec3::new(-1.0, -3.0, -2.0), Vec3::from);
+    let gate_doors = match map.look.gate_doors.as_deref() {
+        None | Some("boarded") => DoorLook::Boarded,
+        Some("grille") => DoorLook::Grille,
+        Some(other) => {
+            resolve.refuse(format!("there is no gate look called {other:?}"));
+            DoorLook::Boarded
+        }
+    };
     let plan = map.plan.map(|(min, max)| (Vec2::from(min), Vec2::from(max))).unwrap_or_else(|| {
         let floors = map.zones.iter().flat_map(Zone::footprints).chain(map.ground.iter().map(|ground| &ground.footprint));
         let (min, max) = bounds(floors).unwrap_or_default();
@@ -758,7 +781,20 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         tour,
         sound,
         dressing: {
-            let own = Dressing { ground_roof: file.map.look.ground_roof, palettes: leak(zones.palettes), materials: leak(zones.materials), bare_trees: file.map.look.bare_trees, steady_lamps: leak(zones.steady), ..Dressing::PLAIN };
+            let own = Dressing {
+                ground_roof: file.map.look.ground_roof,
+                palettes: leak(zones.palettes),
+                materials: leak(zones.materials),
+                bare_trees: file.map.look.bare_trees,
+                steady_lamps: leak(zones.steady),
+                raised_materials: leak(zones.raised_materials),
+                iron_windows: file.map.look.iron_windows,
+                grated_windows: leak(zones.grated),
+                gate_doors,
+                pendant_drops: leak(zones.pendant_drops),
+                probes_reach_stairwells: file.map.look.probes_reach_stairwells,
+                ..Dressing::PLAIN
+            };
             if shipped_refinery { refinery::dressing(own) } else { own }
         },
         machines: Machines {

@@ -1344,4 +1344,29 @@ mod tests {
             .unwrap();
         assert!(leaks.is_empty(), "{leaks:#?}");
     }
+
+    /// The Archive's lamps, windows, gates, raised floors, pendants and sounds are its file's own
+    /// (ADR 0011), not code keyed by its id.
+    #[test]
+    fn its_dressing_is_what_its_file_says() {
+        use crate::audio::ambience::BedRule;
+        use crate::audio::cues::Cue;
+        use crate::maps::map::LampStyle;
+        use crate::maps::map::door_look::DoorLook;
+        let layout = archive();
+        let cellar = [zones::WELL_STAIR, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM];
+        assert_eq!(layout.lamp_style, LampStyle::Pendant);
+        assert_eq!(layout.bulb_zones, cellar);
+        let dressing = &layout.dressing;
+        assert!(dressing.iron_windows && dressing.probes_reach_stairwells);
+        assert_eq!(dressing.gate_doors, DoorLook::Grille);
+        assert_eq!(dressing.grated_windows, [zones::FLOODED_CELLAR]);
+        assert_eq!(dressing.raised_materials, [(zones::FLOODED_CELLAR, Material::MonasteryStoneFloor)]);
+        assert_eq!(dressing.pendant_drops, [(zones::READING_ROOM, 2.5)]);
+        let sound = &layout.sound;
+        assert!(matches!(sound.beds, [(Cue::ArchiveTone, BedRule::NotIn(out)), (Cue::CellarBed, BedRule::In(inside))] if *out == cellar && *inside == cellar));
+        assert_eq!(sound.engines, Some(zones::PUMP_ROOM));
+        assert_eq!(sound.rustles, [zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS, zones::READING_ROOM]);
+        assert!(sound.stack_creaks);
+    }
 }
