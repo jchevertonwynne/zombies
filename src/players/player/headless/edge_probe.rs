@@ -102,9 +102,16 @@ fn classify(layout: &Layout, feet: Vec3) -> Option<Out> {
     (low && !on_slope && !raised).then_some(Out::Perched)
 }
 
-/// Out of the Map: Out of Bounds by the game's rule, or already 1 m below its lowest floor.
+/// Out of the Map: off it by the game's rule (past its plan or far below its floor), or already 1 m
+/// below its lowest floor. Deep Water is not: a Player in it is only Washed Up, never Downed.
 fn lost(layout: &Layout, feet: Vec3) -> bool {
-    layout.out_of_bounds(TideLevel::Low, feet) || feet.y < layout.lowest_floor() - 1.0
+    layout.off_the_map(feet) || feet.y < layout.lowest_floor() - 1.0
+}
+
+/// Whether `feet` are in Deep Water: where a Player is Washed Up and goes no further, and a
+/// Canal's bed they could never stand on.
+fn drowned(layout: &Layout, feet: Vec3) -> bool {
+    water_at(layout, TideLevel::Low, feet) == Some(Wading::Deep)
 }
 
 /// A point on an edge, looking out: its place on the ground, which way is out, and what it is.
@@ -196,7 +203,6 @@ struct Takeoff {
     toward: Vec3,
     run: bool,
     origin: Vec3,
-    beyond: Beyond,
 }
 
 /// What the edges came to, step by step: the looks out from an edge, those with a floor to stand
@@ -226,19 +232,10 @@ fn floor_at(spatial: &SpatialQuery, layout: &Layout, at: Vec2, above: f32) -> Op
     (hit.distance > 0.01 && hit.normal.y > 0.7).then(|| Vec3::new(at.x, above - hit.distance, at.y))
 }
 
-/// What Out of Bounds a jump from an edge might reach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Beyond {
-    /// No floor, or past the plan.
-    Void,
-    /// Deep Water, before anything else.
-    DeepWater,
-}
-
-/// What Out of Bounds a running jump from `feet` towards `toward` might end in, if any: the edge
-/// isn't walled shut, and there is Out of Bounds ground within reach. `climb` is the highest floor
+/// Whether a running jump from `feet` towards `toward` might end Out of the Map: the edge isn't
+/// walled shut, and there is no floor (or the plan ends) within reach. Deep Water is no way out. `climb` is the highest floor
 /// the Player can walk up to from there, whose clambers are looked along too.
-fn open(spatial: &SpatialQuery, layout: &Layout, feet: Vec3, climb: f32, toward: Vec3, counts: &mut Counts) -> Option<Beyond> {
+fn open(spatial: &SpatialQuery, layout: &Layout, feet: Vec3, climb: f32, toward: Vec3, counts: &mut Counts) -> bool {
     let dir = Dir3::new(toward).unwrap();
     let high = climb.max(feet.y);
     // A jump, then a fall as far as the Map goes, at a sprint, with a few metres more for hops.
@@ -268,7 +265,7 @@ fn open(spatial: &SpatialQuery, layout: &Layout, feet: Vec3, climb: f32, toward:
         }
     }
     if free < SEALED_WITHIN {
-        return None;
+        return false;
     }
     counts.unsealed += 1;
     // The first Out of Bounds along a way says what it is: a jump comes down in the first it
@@ -276,26 +273,18 @@ fn open(spatial: &SpatialQuery, layout: &Layout, feet: Vec3, climb: f32, toward:
     // them: an outer wall often stands on the plan's edge.
     let top = high + 2.4;
     let mut seen = HashSet::new();
-    // What is under `q`: Out of Bounds, or ground (`None`).
-    let mut under = |q: Vec3| -> Option<Beyond> {
+    // Whether `q` is Out of the Map: past the plan, or with no floor under it.
+    let mut under = |q: Vec3| -> bool {
         if !seen.insert(((q.x * 2.0).round() as i32, (q.z * 2.0).round() as i32)) {
-            return None;
+            return false;
         }
         if lost(layout, q.with_y(feet.y)) {
-            return Some(Beyond::Void);
+            return true;
         }
         let down = spatial.cast_ray(q.with_y(top), Dir3::NEG_Y, top - (layout.lowest_floor() - 1.0), true, &solid());
-        let Some(hit) = down else { return Some(Beyond::Void) };
-        let ground = q.with_y(top - hit.distance);
-        if water_at(layout, TideLevel::Low, ground) == Some(Wading::Deep) {
-            Some(Beyond::DeepWater)
-        } else if lost(layout, ground) {
-            Some(Beyond::Void)
-        } else {
-            None
-        }
+        let Some(hit) = down else { return true };
+        lost(layout, q.with_y(top - hit.distance))
     };
-    let mut beyond = None;
     for (from, along, length) in ways {
         let sliding = along != toward;
         let mut r = 0.5;
@@ -305,21 +294,16 @@ fn open(spatial: &SpatialQuery, layout: &Layout, feet: Vec3, climb: f32, toward:
             let mut found = under(q);
             // Sliding along a wall, still pushing the way they ran, a Player goes on past
             // wherever the wall ends or drops.
-            if sliding && found.is_none() {
+            if sliding && !found {
                 let clear = spatial.cast_ray(q, dir, 2.5, true, &solid()).map_or(2.5, |hit| hit.distance);
-                found = [1.0, 2.0].into_iter().filter(|&k| k < clear).find_map(|k| under(q + toward * k));
+                found = [1.0, 2.0].into_iter().filter(|&k| k < clear).any(|k| under(q + toward * k));
             }
-            match found {
-                Some(Beyond::Void) => return Some(Beyond::Void),
-                Some(Beyond::DeepWater) => {
-                    beyond = beyond.or(Some(Beyond::DeepWater));
-                    break;
-                }
-                None => {}
+            if found {
+                return true;
             }
         }
     }
-    beyond
+    false
 }
 
 /// The Player's ray-cast view of the world `sim` is running.
@@ -336,8 +320,8 @@ fn takeoffs(sim: &mut Sim, layout: &Layout, edges: &[Edge], counts: &mut Counts)
         let mut out = Vec::new();
         for edge in edges {
             let inset = edge.at - edge.out * INSET;
-            // Not a floor a Player can stand on if it is already Out of Bounds (a Canal's bed).
-            let Some(feet) = floor_at(spatial, layout, inset, edge.above).filter(|&feet| !lost(layout, feet)) else {
+            // Not a floor a Player can stand on if it is already Out of Bounds or under Deep Water (a Canal's bed).
+            let Some(feet) = floor_at(spatial, layout, inset, edge.above).filter(|&feet| !lost(layout, feet) && !drowned(layout, feet)) else {
                 counts.looks += if edge.slope { 1 } else { 3 };
                 continue;
             };
@@ -350,13 +334,13 @@ fn takeoffs(sim: &mut Sim, layout: &Layout, edges: &[Edge], counts: &mut Counts)
                 let found = fan.iter().find_map(|&angle| {
                     let look = turned(edge.out, angle);
                     let toward = Vec3::new(look.x, 0.0, look.y);
-                    open(spatial, layout, feet, edge.climb, toward, counts).map(|beyond| (toward, beyond))
+                    open(spatial, layout, feet, edge.climb, toward, counts).then_some(toward)
                 });
-                if let Some((toward, beyond)) = found {
+                if let Some(toward) = found {
                     counts.open += 1;
                     let runs: &[bool] = if edge.slope && edge.climb > f32::MIN { &[true, false] } else { &[true] };
                     for &run in runs {
-                        out.push(Takeoff { label: edge.label.clone(), at: feet, toward, run, origin: feet, beyond });
+                        out.push(Takeoff { label: edge.label.clone(), at: feet, toward, run, origin: feet });
                     }
                 }
             }
@@ -453,6 +437,10 @@ fn leap(sim: &mut Sim, layout: &Layout, fresh: &Locomotion, takeoff: &Takeoff) -
             trace.lost = Some(at);
             break;
         }
+        // Washed Up: the jump is over.
+        if drowned(layout, at) {
+            break;
+        }
     }
     sim.hold(&[]);
     trace.end = at;
@@ -540,7 +528,7 @@ fn probe(map: MapId, known: &[&Known]) -> Probe {
                 lost: at,
             };
             for (k, found) in known.iter().zip(&mut found) {
-                *found |= k.covers(layout, &exit);
+                *found |= k.covers(&exit);
             }
             exits.entry(key).or_insert(exit);
             continue;
@@ -549,14 +537,14 @@ fn probe(map: MapId, known: &[&Known]) -> Probe {
         // every Zone (the top of a wall past a rail they clambered).
         let end = trace.end;
         let key = (end.x.round() as i32, end.y.round() as i32, end.z.round() as i32);
-        if classify(layout, end).is_some() && perches.len() < MOST_PERCHES && perches.insert(key) {
+        if classify(layout, end).is_some() && !drowned(layout, end) && perches.len() < MOST_PERCHES && perches.insert(key) {
             counts.perches += 1;
             let more: Vec<Takeoff> = with_spatial(&mut sim, |spatial| {
                 (0..8)
                     .map(|k| turned(Vec2::NEG_Y, k as f32 * FRAC_PI_4))
                     .map(|look| Vec3::new(look.x, 0.0, look.y))
-                    .filter_map(|toward| open(spatial, layout, end, end.y, toward, &mut Counts::default()).map(|beyond| (toward, beyond)))
-                    .map(|(toward, beyond)| Takeoff { label: format!("{} then on", takeoff.label), at: end, toward, run: false, origin: takeoff.origin, beyond })
+                    .filter(|&toward| open(spatial, layout, end, end.y, toward, &mut Counts::default()))
+                    .map(|toward| Takeoff { label: format!("{} then on", takeoff.label), at: end, toward, run: false, origin: takeoff.origin })
                     .collect()
             });
             queue.extend(more);
@@ -583,8 +571,6 @@ impl Probe {
 enum Where {
     /// Those whose jumps began at an edge in this box: the feet at the takeoff, `min` to `max`.
     From(Vec3, Vec3),
-    /// Those that end in Deep Water.
-    IntoDeepWater,
 }
 
 /// An exit known today: a play problem with its own issue, left for that issue to fix. A Map's probe
@@ -601,10 +587,9 @@ struct Known {
 }
 
 impl Known {
-    fn covers(&self, layout: &Layout, exit: &Exit) -> bool {
+    fn covers(&self, exit: &Exit) -> bool {
         match self.at {
             Where::From(min, max) => exit.origin.cmpge(min).all() && exit.origin.cmple(max).all(),
-            Where::IntoDeepWater => water_at(layout, TideLevel::Low, exit.lost) == Some(Wading::Deep),
         }
     }
 
@@ -612,21 +597,13 @@ impl Known {
     fn accounts_for(&self, takeoff: &Takeoff) -> bool {
         match self.at {
             Where::From(min, max) => takeoff.origin.cmpge(min).all() && takeoff.origin.cmple(max).all(),
-            Where::IntoDeepWater => takeoff.beyond == Beyond::DeepWater,
         }
     }
 }
 
 /// Every exit known today, by Map. Remove an entry when its issue is fixed: the probe fails until
 /// you do. A new exit is a bug: file it and add it here the same way, keyed to its issue.
-const KNOWN: &[Known] = &[
-    Known {
-        map: "Polder",
-        issue: 657,
-        what: "running jumps over the canal rails, off the Humpback Bridge and the bridge approaches, land in Deep Water",
-        at: Where::IntoDeepWater,
-    },
-];
+const KNOWN: &[Known] = &[];
 
 /// Probes `map`, passing (with its summary) only if every exit found is a `known` one and every
 /// `known` one is still found.
@@ -636,11 +613,10 @@ fn judge(map: MapId, known: &[&Known]) -> Result<String, String> {
     for exit in probe.exits.values() {
         eprintln!("  {}: {exit}", probe.map_name);
     }
-    let layout = map.layout();
-    let new: Vec<String> = probe.exits.values().filter(|e| !known.iter().any(|k| k.covers(layout, e))).map(ToString::to_string).collect();
+    let new: Vec<String> = probe.exits.values().filter(|e| !known.iter().any(|k| k.covers(e))).map(ToString::to_string).collect();
     let fixed: Vec<String> = known
         .iter()
-        .filter(|k| !probe.exits.values().any(|e| k.covers(layout, e)))
+        .filter(|k| !probe.exits.values().any(|e| k.covers(e)))
         .map(|k| format!("#{} ({}) no longer leaves the Map: remove it from KNOWN", k.issue, k.what))
         .collect();
     if new.is_empty() && fixed.is_empty() {
