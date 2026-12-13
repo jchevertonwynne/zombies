@@ -2933,6 +2933,556 @@
             collider: Some("box"),
             size: Some((0.8, 0.9, 0.25)),
         ),
+        (
+            model: "Table",
+            at: (
+                at: (-4.45, 0.00, 21.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-7.42, 0.00, 18.63),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-7.42, 0.00, 9.62),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (5.43, 0.00, 29.41),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-20.68, 0.00, 22.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (17.35, 0.00, 29.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (1.15, 0.00, 29.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Rubble",
+            at: (
+                at: (21.30, 0.00, 22.96),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.70, 1.40)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (-20.40, 0.00, 6.56),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.20, 2.30, 0.60)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (-23.44, 0.00, 18.90),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.60, 2.30, 1.20)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-23.41, 0.00, 10.53),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-11.42, 0.00, 18.93),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-24.81, 0.00, -3.95),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-30.35, 0.00, -5.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-26.98, 0.00, 5.42),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-57.50, 0.00, 5.49),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.60, 0.50, 0.50)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (-69.40, 0.00, -5.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (67.45, 0.00, -5.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (65.05, 0.00, 5.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (36.03, 0.00, 5.42),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (26.80, 0.00, -5.49),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.60, 0.50, 0.50)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (51.80, 0.00, -5.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
+        (
+            model: "Machine",
+            at: (
+                at: (-36.00, 0.00, 6.96),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.40, 2.00, 1.40)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-26.08, 0.00, 21.41),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-39.41, 0.00, 18.63),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-39.19, 0.00, 9.85),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (-28.50, 0.00, 21.44),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.20, 2.30, 0.60)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (39.44, 0.00, 9.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.60, 2.30, 1.20)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (24.56, 0.00, 18.90),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.60, 2.30, 1.20)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (24.41, 0.00, 8.60),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.30, 0.65, 0.40)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (64.90, 0.00, 21.49),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.60, 0.50, 0.50)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (62.00, 0.00, 21.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (61.50, 0.00, 6.56),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.20, 2.30, 0.60)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-54.88, 0.00, 22.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-49.48, 0.00, 29.41),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-42.05, 0.00, 29.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-58.25, 0.00, 22.81),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Rubble",
+            at: (
+                at: (-63.30, 0.00, 29.04),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.70, 1.40)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (-69.40, 0.00, 29.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (68.50, 0.00, 22.39),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.80, 0.90, 0.25)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (65.80, 0.00, 29.61),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.80, 0.90, 0.25)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (47.80, 0.00, 22.39),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.80, 0.90, 0.25)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (49.60, 0.00, 29.49),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.60, 0.50, 0.50)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (26.00, 0.00, 29.59),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-44.75, 0.00, 53.19),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Crate",
+            at: (
+                at: (-71.19, 0.00, 37.45),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.10, 1.06, 1.10)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-40.51, 0.00, 37.30),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.50, 0.50, 2.60)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-71.42, 0.00, 31.82),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.65, 0.95, 0.65)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (71.61, 0.00, 36.40),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.25, 0.90, 0.80)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (47.30, 0.00, 53.62),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.80, 0.90, 0.25)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (71.61, 0.00, 47.20),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.25, 0.90, 0.80)),
+        ),
+        (
+            model: "Headstone",
+            at: (
+                at: (40.38, 0.00, 34.60),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.25, 0.90, 0.80)),
+        ),
+        (
+            model: "Rubble",
+            at: (
+                at: (71.04, 0.00, 50.40),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.40, 0.70, 1.80)),
+        ),
+        (
+            model: "Rubble",
+            at: (
+                at: (40.96, 0.00, 38.70),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.40, 0.70, 1.80)),
+        ),
+        (
+            model: "Sign",
+            at: (
+                at: (68.30, 0.00, 30.41),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.40, 0.65, 0.30)),
+        ),
     ],
     lamps: [
         (
