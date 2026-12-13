@@ -268,6 +268,9 @@ pub struct ZoneDressing {
     /// The paint of each of its Raised Floors, in their order, until their material has loaded.
     #[serde(default)]
     pub raised: Vec<Rgb>,
+    /// Its Blazes burn under a grating (a Fuel Line's, under a platform's floor).
+    #[serde(default)]
+    pub grated_fires: bool,
     /// Which of its Sunken areas (by index) have a stone coping round their rim.
     #[serde(default)]
     pub rims: Vec<u32>,
@@ -663,12 +666,44 @@ pub struct Look {
     /// Whether the indoor light probes reach down into the stairwells below their Zones' floors.
     #[serde(default)]
     pub probes_reach_stairwells: bool,
+    /// A built-in skyline drawn past the Map's walls, by name: `flare_stack` for the Refinery's
+    /// flare, its plume and the plant standing beyond the wall. `None` for none.
+    #[serde(default)]
+    pub skyline: Option<String>,
+    /// The rects (min x, min z, max x, max z) of the fires that soot the walls round them.
+    #[serde(default)]
+    pub soot: Vec<[f32; 4]>,
+    /// The Props the Map dresses by hand, so only their colliders are built from them.
+    #[serde(default)]
+    pub structures: Vec<Structure>,
+    /// Pipes lying over the Map, drawn alone (no collider).
+    #[serde(default)]
+    pub pipe_runs: Vec<PipeRun>,
     /// Its trees are dead: bare branches, no crown.
     #[serde(default)]
     pub bare_trees: bool,
     /// Where the walls and roofs of the indoor Zones on the ground floor stop, if not at a storey.
     #[serde(default)]
     pub ground_roof: Option<f32>,
+}
+
+/// A Prop the Map dresses by hand: the Prop standing at `at` is drawn as the built-in structure
+/// `kind` (`tank`, `column`, `drum`, `flare_base`, `heater`, `heater_stack`, `weighbridge`,
+/// `booth`, `sleeper`, `bent_post` or `stilt`) over its collider.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Structure {
+    pub kind: String,
+    pub at: Xyz,
+}
+
+/// A cylinder lying along z (or x), `across` wide and `long`, its middle at `at`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct PipeRun {
+    pub at: Xyz,
+    pub across: f32,
+    pub long: f32,
+    #[serde(default)]
+    pub along_z: bool,
 }
 
 /// The materials of the outside, by name.

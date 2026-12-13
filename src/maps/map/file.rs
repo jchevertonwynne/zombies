@@ -63,6 +63,7 @@ mod wells;
 use super::textures::Material;
 use super::decals::DecalFamily;
 use super::door_look::DoorLook;
+use super::refinery::plant as refinery_plant;
 use super::{
     BarrierId, DOOR_HEIGHT, Dressing, Infill, Layout, Machines, MaterialSet, Outside, Palette,
     Pool, Prop, PropKind, PropVariant, RailStyle, RaisedFloor, Slope, STOREY, Sunken, WALL_THICKNESS, boxed, named_variant,
@@ -91,6 +92,10 @@ pub struct FileMap {
     blocks: Vec<SolidBuild>,
     /// The unseen boxes that stop Players only, as (size, centre).
     player_walls: Vec<(Vec3, Vec3)>,
+    /// The Props the file dresses by hand (`look.structures`): only their colliders are built from them.
+    pub(super) structures: Vec<(Prop, refinery_plant::Part)>,
+    /// The pipes lying over the Map (`look.pipe_runs`), as (middle, across, long, along z).
+    pipe_runs: Vec<(Vec3, f32, f32, bool)>,
 }
 
 /// One Wall and what is cut in it, as the `Builder` takes it.
@@ -116,6 +121,7 @@ struct SolidBuild {
 impl FileMap {
     /// The Walls, ground and blocks of the Map.
     pub(super) fn build(&self, b: &mut Builder) {
+        refinery_plant::dress(b, &self.structures, &self.pipe_runs);
         for solid in &self.ground {
             match (solid.colour, solid.material) {
                 (None, None) => b.ground(solid.size, solid.at),
@@ -318,6 +324,9 @@ impl Resolve<'_> {
         }
         if dressing.steady_lamps {
             out.steady.push(id);
+        }
+        if dressing.grated_fires {
+            out.grated_fires.push(id);
         }
         if dressing.grated_windows {
             out.grated.push(id);
@@ -605,6 +614,8 @@ struct Zones {
     /// The Zones that keep a bulb lamp, and those whose lamps burn steadily.
     bulb: Vec<ZoneId>,
     steady: Vec<ZoneId>,
+    /// The Zones whose Blazes burn under a grating.
+    grated_fires: Vec<ZoneId>,
     /// The Zones whose windows are grated, whose Raised Floors are of their own material, and whose
     /// pendants hang low.
     grated: Vec<ZoneId>,
@@ -696,6 +707,34 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
             Some(Prop { kind, zone, at: Vec3::from(prop.at.at), size: Vec3::from(size) * scale, turn, skew })
         })
         .collect();
+    let structures: Vec<(Prop, refinery_plant::Part)> = map
+        .look
+        .structures
+        .iter()
+        .filter_map(|structure| {
+            let Some(part) = refinery_plant::Part::named(&structure.kind) else {
+                resolve.refuse(format!("there is no structure called {:?}", structure.kind));
+                return None;
+            };
+            let Some(prop) = props.iter().find(|prop| prop.at == Vec3::from(structure.at)) else {
+                resolve.refuse(format!("the {} at {:?} dresses no Prop", structure.kind, structure.at));
+                return None;
+            };
+            Some((*prop, part))
+        })
+        .collect();
+    let pipe_runs: Vec<(Vec3, f32, f32, bool)> = map.look.pipe_runs.iter().map(|run| (Vec3::from(run.at), run.across, run.long, run.along_z)).collect();
+    let soot: Vec<(Vec2, Vec2)> = map.look.soot.iter().map(|[x0, z0, x1, z1]| (Vec2::new(*x0, *z0), Vec2::new(*x1, *z1))).collect();
+    let scenery = match map.look.skyline.as_deref() {
+        None => None,
+        Some(name) => {
+            let found = scenery::skyline(name);
+            if found.is_none() {
+                resolve.refuse(format!("there is no skyline called {name:?}"));
+            }
+            found
+        }
+    };
     let lamps: Vec<(ZoneId, Vec3)> = map
         .lamps
         .iter()
@@ -785,17 +824,15 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let blurb = leak_str(&map.description);
     let tour = crate::tour::views(map.id);
     let build = scenery::of(map.id);
-    let shipped_refinery = refinery::is(map.id);
     let rail_style = if walls.iter().any(|wall| wall.open) { RailStyle::Open } else { RailStyle::Solid };
     let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
-    let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls }));
+    let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls, structures, pipe_runs }));
     let mut layout = Layout {
         name,
         blurb,
         tour,
         sound,
-        dressing: {
-            let own = Dressing {
+        dressing: Dressing {
                 ground_roof: file.map.look.ground_roof,
                 palettes: leak(zones.palettes),
                 materials: leak(zones.materials),
@@ -807,9 +844,10 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
                 gate_doors,
                 pendant_drops: leak(zones.pendant_drops),
                 probes_reach_stairwells: file.map.look.probes_reach_stairwells,
+                soot: leak(soot),
+                grated_fires: leak(zones.grated_fires),
+                scenery,
                 ..Dressing::PLAIN
-            };
-            if shipped_refinery { refinery::dressing(own) } else { own }
         },
         machines: Machines {
             perk_machines: leak(perk_machines),

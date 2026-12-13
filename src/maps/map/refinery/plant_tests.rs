@@ -122,3 +122,33 @@ fn refinery_structures_keep_the_walkable_colliders() {
         .unwrap();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// The Refinery's file says its plant, soot, grated fire and skyline itself (ADR 0011), the same ones the code once held: every Prop of
+/// `PLANT` is dressed as the structure its kind, Zone and size always chose, and nothing else is.
+#[test]
+fn the_refinery_file_says_its_dressing() {
+    let layout = MapId::Refinery.layout();
+    let parts = &layout.file.structures;
+    assert_eq!(parts.len(), PLANT.len());
+    for prop in PLANT {
+        let part = match (prop.kind, prop.zone) {
+            (PropKind::Barrel, zones::TANK_FARM) => Part::Tank,
+            (PropKind::Barrel, _) => Part::Column,
+            (PropKind::Machine, zones::FLARE_YARD) if prop.size.x < prop.size.z + 1.0 => Part::FlareBase,
+            (PropKind::Machine, zones::FLARE_YARD) => Part::Drum,
+            (PropKind::Machine, zones::COLUMN_YARD) => Part::Heater,
+            (PropKind::Machine, zones::GATEHOUSE) if prop.size.x > 3.5 => Part::Weighbridge,
+            (PropKind::Machine, _) => Part::Booth,
+            (PropKind::Sandbags, _) => Part::Sleeper,
+            (PropKind::Pillar, zones::RACK_ROAD) => Part::BentPost,
+            (PropKind::Pillar, zones::SUBSTATION) => Part::Stilt,
+            (PropKind::Pillar, _) => Part::HeaterStack,
+            _ => unreachable!(),
+        };
+        assert!(parts.iter().any(|(dressed, named)| *dressed == prop && *named == part), "{prop:?} should be {part:?}");
+    }
+    let dressing = &layout.dressing;
+    assert_eq!(dressing.soot, [(Vec2::new(-34.0, 85.0), Vec2::new(-30.0, 90.0)), (Vec2::new(3.0, 74.0), Vec2::new(8.0, 78.0)), (Vec2::new(8.0, 70.0), Vec2::new(16.0, 82.0))]);
+    assert_eq!(dressing.grated_fires, [zones::COLUMN_YARD]);
+    assert!(dressing.scenery.is_some());
+}

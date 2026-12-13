@@ -8,8 +8,9 @@
 //! `PLANT`). The heater's peepholes and the red aviation lamps (on the column's top and the heater's stack) are emissive only: no light,
 //! so they cost nothing in the light budget. Their flicker and blink are pure functions of where they stand and the clock.
 
-use crate::maps::map::MapId;
+#[cfg(test)]
 use crate::maps::zone::ZoneId;
+#[cfg(test)]
 use crate::maps::map::refinery::zones;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -18,17 +19,21 @@ use bevy::prelude::*;
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::maps::map::build::Builder;
 use crate::maps::map::textures::{Material, Tint};
-use crate::maps::map::{Prop, PropKind, palette, prop};
+#[cfg(test)]
+use crate::maps::map::{PropKind, prop};
+use crate::maps::map::{Prop, palette};
 use crate::state::InRun;
 
 use super::sky::{Aviation, aviation_material};
 
+#[cfg(test)]
 const fn p(kind: PropKind, zone: ZoneId, x: f32, y: f32, z: f32, size: (f32, f32, f32)) -> Prop {
     prop(kind, zone, (x, y, z), size)
 }
 
-/// The plant structures that are loop centres and Blaze walls (25): the tanks and the column (round), the blast-wall-high things and
+/// The plant structures the Refinery's file places (the oracle its tests hold the file to), that are loop centres and Blaze walls (25): the tanks and the column (round), the blast-wall-high things and
 /// the sleepers, with the heater's stack (the colliders under `plant.rs`'s dressing).
+#[cfg(test)]
 pub(crate) const PLANT: [Prop; 25] = [
     p(PropKind::Machine, zones::GATEHOUSE, 0.0, 0.0, 11.0, (4.0, 2.5, 12.0)),
     p(PropKind::Machine, zones::GATEHOUSE, 3.5, 0.0, 15.0, (3.0, 3.0, 4.0)),
@@ -83,6 +88,7 @@ pub const STACK_TOP: f32 = 20.0;
 /// on the heater's faces (x 8..16, z 70..82), 1.4 m up.
 pub const PEEPHOLE_COLOUR: Color = Color::srgb(1.0, 0.4, 0.1);
 pub const PEEPHOLE_GLOW: f32 = 6.0;
+#[cfg(test)]
 pub const PEEPHOLES: [Vec3; 8] = [
     Vec3::new(7.98, 1.4, 72.0),
     Vec3::new(7.98, 1.4, 76.0),
@@ -92,6 +98,18 @@ pub const PEEPHOLES: [Vec3; 8] = [
     Vec3::new(10.0, 1.4, 82.02),
     Vec3::new(14.0, 1.4, 82.02),
     Vec3::new(16.02, 1.4, 76.0),
+];
+
+/// Where each peephole stands from the heater's centre (the heater of `PLANT` stands at (12, 0, 76)).
+const PEEPHOLE_OFFSETS: [Vec3; 8] = [
+    Vec3::new(-4.02, 1.4, -4.0),
+    Vec3::new(-4.02, 1.4, 0.0),
+    Vec3::new(-4.02, 1.4, 4.0),
+    Vec3::new(-2.0, 1.4, -6.02),
+    Vec3::new(2.0, 1.4, -6.02),
+    Vec3::new(-2.0, 1.4, 6.02),
+    Vec3::new(2.0, 1.4, 6.02),
+    Vec3::new(4.02, 1.4, 0.0),
 ];
 
 /// A peephole of the fired heater.
@@ -111,11 +129,40 @@ pub fn peephole_emissive(strength: f32) -> LinearRgba {
     LinearRgba::from(PEEPHOLE_COLOUR) * strength
 }
 
-/// Whether `prop` is dressed here (its look is built by `dress`, and it is a collider alone): every plant structure, which is every Prop of
-/// `PLANT`. The rest of the Refinery's Props (#574: the tankers, the transformers, the pump sets, the drums and the rest) are ordinary Props
-/// the builder dresses by their Zone's set, unit model and all.
-pub fn dressed(prop: &Prop) -> bool {
-    PLANT.contains(prop)
+/// The built-in structures a Map File names for its Props (`look.structures`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Tank,
+    Column,
+    Drum,
+    FlareBase,
+    Heater,
+    HeaterStack,
+    Weighbridge,
+    Booth,
+    Sleeper,
+    BentPost,
+    Stilt,
+}
+
+impl Part {
+    /// The structure called `name` in a Map File.
+    pub fn named(name: &str) -> Option<Part> {
+        Some(match name {
+            "tank" => Part::Tank,
+            "column" => Part::Column,
+            "drum" => Part::Drum,
+            "flare_base" => Part::FlareBase,
+            "heater" => Part::Heater,
+            "heater_stack" => Part::HeaterStack,
+            "weighbridge" => Part::Weighbridge,
+            "booth" => Part::Booth,
+            "sleeper" => Part::Sleeper,
+            "bent_post" => Part::BentPost,
+            "stilt" => Part::Stilt,
+            _ => return None,
+        })
+    }
 }
 
 /// A box of `size` standing on `foot` (the middle of its base), drawn in `colour` or the material, tinted if it is.
@@ -145,30 +192,39 @@ fn band(b: &mut Builder, across: f32, foot: Vec3, up: f32, colour: Color) {
     pipe(b, across, 0.12, foot + Vec3::Y * up, colour, None);
 }
 
-/// Dresses every plant structure of `PLANT`, and adds the rack's bents' beams and pipe runs and the aviation lamps. Nothing here is solid.
-pub(in crate::maps::map) fn dress(b: &mut Builder) {
-    for prop in PLANT.iter().filter(|prop| dressed(prop)) {
-        match (prop.kind, prop.zone) {
-            (PropKind::Barrel, zones::TANK_FARM) => tank(b, prop),
-            (PropKind::Barrel, _) => column(b, prop),
-            (PropKind::Machine, zones::FLARE_YARD) if prop.size.x < prop.size.z + 1.0 => flare_base(b, prop),
-            (PropKind::Machine, zones::FLARE_YARD) => drum(b, prop),
-            (PropKind::Machine, zones::COLUMN_YARD) => heater(b, prop),
-            (PropKind::Machine, zones::GATEHOUSE) if prop.size.x > 3.5 => weighbridge(b, prop),
-            (PropKind::Machine, _) => booth(b, prop),
-            (PropKind::Sandbags, _) => sleeper(b, prop),
-            (PropKind::Pillar, zones::RACK_ROAD) => bent_post(b, prop),
-            (PropKind::Pillar, zones::SUBSTATION) => stilt(b, prop),
-            (PropKind::Pillar, _) => heater_stack(b, prop),
-            _ => {}
+/// Dresses every Prop the Map File names a structure for, adds a cross beam under each pair of bent posts (opposite each other, at one z)
+/// and the pipe runs `(middle, across, long, along_z)`, and the aviation lamps. Nothing here is solid.
+pub(in crate::maps::map) fn dress(b: &mut Builder, parts: &[(Prop, Part)], pipe_runs: &[(Vec3, f32, f32, bool)]) {
+    for (prop, part) in parts {
+        match part {
+            Part::Tank => tank(b, prop),
+            Part::Column => column(b, prop),
+            Part::Drum => drum(b, prop),
+            Part::FlareBase => flare_base(b, prop),
+            Part::Heater => heater(b, prop),
+            Part::HeaterStack => heater_stack(b, prop),
+            Part::Weighbridge => weighbridge(b, prop),
+            Part::Booth => booth(b, prop),
+            Part::Sleeper => sleeper(b, prop),
+            Part::BentPost => bent_post(b, prop),
+            Part::Stilt => stilt(b, prop),
         }
     }
-    rack_beams_and_pipes(b);
+    let posts: Vec<&Prop> = parts.iter().filter(|(_, part)| *part == Part::BentPost).map(|(prop, _)| prop).collect();
+    for west in &posts {
+        // One beam to each post's partner to the east, at the same z.
+        if let Some(east) = posts.iter().filter(|east| east.at.z == west.at.z && east.at.x > west.at.x).min_by(|a, b| a.at.x.total_cmp(&b.at.x)) {
+            rack_beam(b, west, east);
+        }
+    }
+    for &(at, across, long, along_z) in pipe_runs {
+        lying(b, across, long, at, along_z, RUST, Some(Material::RustyMetal02));
+    }
 }
 
 /// A storage tank: a weathered steel skin with trim paint rings, under a `metal_plate` cone roof.
 fn tank(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     let (across, tall) = (prop.size.x + 2.0 * SKIN, prop.size.y);
     pipe(b, across, tall, prop.at, RUST, Some((Material::RustyMetal04, TANK_TINT)));
     for up in [tall * 0.33, tall * 0.66, tall - 0.12] {
@@ -183,7 +239,7 @@ fn tank(b: &mut Builder, prop: &Prop) {
 
 /// The cracking column: 6 m of corrugated cladding to y 30, rings at each deck, a dome and a red aviation lamp on top.
 fn column(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     let across = prop.size.x + 2.0 * SKIN;
     pipe(b, across, COLUMN_TOP, prop.at, CLADDING, Some((Material::CorrugatedIron03, COLUMN_TINT)));
     for up in [1.0, 4.4, 8.4, 14.0, 22.0, COLUMN_TOP - 0.4] {
@@ -195,7 +251,7 @@ fn column(b: &mut Builder, prop: &Prop) {
 
 /// The knockout drum: a horizontal cylinder with dished ends on two concrete saddles.
 fn drum(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     let (long, across) = (prop.size.x, prop.size.z.min(prop.size.y) - 0.7);
     let saddle_top = 0.7;
     let middle = prop.at + Vec3::Y * (saddle_top + across / 2.0);
@@ -216,7 +272,7 @@ fn drum(b: &mut Builder, prop: &Prop) {
 
 /// The flare stack's base: a concrete plinth and a rusty knock-out pot the 1.6 m stack rises from.
 fn flare_base(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     slab(b, Vec3::new(prop.size.x, 0.8, prop.size.z), prop.at, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     pipe(b, 3.0, prop.size.y - 0.8, prop.at + Vec3::Y * 0.8, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [1.4, 2.6, prop.size.y - 0.16] {
@@ -226,13 +282,13 @@ fn flare_base(b: &mut Builder, prop: &Prop) {
 
 /// The fired heater: a rusty box with its stack's breeching, a pair of trim bands and its eight glowing peepholes.
 fn heater(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     let size = prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN);
     slab(b, size, prop.at, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [0.5, 2.5] {
         slab(b, Vec3::new(size.x + 0.08, 0.14, size.z + 0.08), prop.at + Vec3::Y * up, trim, None);
     }
-    for at in PEEPHOLES {
+    for at in PEEPHOLE_OFFSETS.map(|offset| prop.at + offset) {
         // A square of glow flush on a face: thin across x on the faces looking along it, across z on the others.
         let on_x = (at.x - prop.at.x).abs() > (at.z - prop.at.z).abs();
         let size = if on_x { Vec3::new(0.04, 0.3, 0.3) } else { Vec3::new(0.3, 0.3, 0.04) };
@@ -243,7 +299,7 @@ fn heater(b: &mut Builder, prop: &Prop) {
 
 /// The heater's stack: 1.2 m of rusty steel to y 20, bands, and a red aviation lamp on top.
 fn heater_stack(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     pipe(b, prop.size.x, prop.size.y, prop.at, RUST, Some((Material::RustyMetal04, Color::WHITE)));
     for up in [3.0, 9.0, 15.0, prop.size.y - 0.2] {
         band(b, prop.size.x + 0.1, prop.at, up, trim);
@@ -253,7 +309,7 @@ fn heater_stack(b: &mut Builder, prop: &Prop) {
 
 /// The weighbridge island: a concrete plinth under a steel weighing house, hazard-striped along its kerb.
 fn weighbridge(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     slab(b, prop.size.with_y(1.0) + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.1, 0.12, prop.size.z + 0.1), prop.at + Vec3::Y * 0.9, HAZARD, None);
     slab(b, Vec3::new(prop.size.x - 0.4, prop.size.y - 1.0, prop.size.z - 0.4), prop.at + Vec3::Y * 1.0, CONTAINER, Some((Material::ContainerSide, Color::WHITE)));
@@ -262,7 +318,7 @@ fn weighbridge(b: &mut Builder, prop: &Prop) {
 
 /// The gatehouse booth: a steel cabin with a lit window, under a flat overhanging roof.
 fn booth(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, CONTAINER, Some((Material::ContainerSide, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.5, 0.15, prop.size.z + 0.5), prop.at + Vec3::Y * (prop.size.y - 0.02), DARK_STEEL, Some((Material::MetalPlate, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.06, 0.12, prop.size.z + 0.06), prop.at + Vec3::Y * 0.9, trim, None);
@@ -272,7 +328,7 @@ fn booth(b: &mut Builder, prop: &Prop) {
 
 /// A rack sleeper: a concrete kerb with a trim cap and an expansion joint every 4 m.
 fn sleeper(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     let (long_z, low) = (prop.size.z > prop.size.x, prop.at);
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), low, CONCRETE, Some((Material::RebarReinforcedConcrete, Color::WHITE)));
     slab(b, Vec3::new(prop.size.x + 0.08, 0.06, prop.size.z + 0.08), low + Vec3::Y * (prop.size.y - 0.02), trim, None);
@@ -298,24 +354,20 @@ fn bent_post(b: &mut Builder, prop: &Prop) {
 
 /// A stilt under the Control House: a steel column in a base plate and a cap plate.
 fn stilt(b: &mut Builder, prop: &Prop) {
-    let trim = palette(MapId::Refinery, Some(prop.zone)).trim;
+    let trim = palette(b.map_id(), Some(prop.zone)).trim;
     slab(b, prop.size + Vec3::new(2.0 * SKIN, 0.0, 2.0 * SKIN), prop.at, RUST, Some((Material::RustyMetal04, Color::srgb(0.6, 0.6, 0.6))));
     slab(b, Vec3::new(prop.size.x + 0.36, 0.14, prop.size.z + 0.36), prop.at, CONCRETE, None);
     slab(b, Vec3::new(prop.size.x + 0.2, 0.1, prop.size.z + 0.2), prop.at + Vec3::Y * (prop.size.y - 0.3), trim, None);
 }
 
-/// Each bent's cross beam under the Rack Walk (its deck's underside is y 3.8), and the six pipe runs that lie along the rack at y 2.6 to 3.1.
-fn rack_beams_and_pipes(b: &mut Builder) {
-    let rack = zones::RACK_ROAD;
-    let trim = palette(MapId::Refinery, Some(rack)).trim;
-    for z in [26.0, 34.0, 42.0, 50.0] {
-        slab(b, Vec3::new(6.8, 0.3, 0.3), Vec3::new(0.0, 3.35, z), RUST, Some((Material::RustyMetal04, Color::srgb(0.55, 0.55, 0.55))));
-        slab(b, Vec3::new(6.8, 0.06, 0.4), Vec3::new(0.0, 3.62, z), trim, None);
-    }
-    // (x, y of the middle, diameter)
-    for (x, y, across) in [(-2.7, 2.8, 0.6), (-1.7, 3.1, 0.3), (-0.8, 2.85, 0.45), (0.3, 3.1, 0.35), (1.3, 2.8, 0.5), (2.4, 2.95, 0.6)] {
-        lying(b, across, 43.0, Vec3::new(x, y, 42.0), true, RUST, Some(Material::RustyMetal02));
-    }
+/// The cross beam between two bent posts under the Rack Walk (its deck's underside is the posts' top), with a trim cap.
+fn rack_beam(b: &mut Builder, west: &Prop, east: &Prop) {
+    let trim = palette(b.map_id(), Some(west.zone)).trim;
+    let top = west.at.y + west.size.y;
+    let (x, z) = ((west.at.x + east.at.x) / 2.0, west.at.z);
+    let width = east.at.x - west.at.x;
+    slab(b, Vec3::new(width, 0.3, 0.3), Vec3::new(x, top - 0.65, z), RUST, Some((Material::RustyMetal04, Color::srgb(0.55, 0.55, 0.55))));
+    slab(b, Vec3::new(width, 0.06, 0.4), Vec3::new(x, top - 0.38, z), trim, None);
 }
 
 /// A red aviation lamp at `at`: emissive only, so it costs no light.
