@@ -3,10 +3,12 @@
 //! Loading never crashes. A missing file means defaults; a corrupt one (unreadable, unparseable or
 //! of an unknown version) means defaults too, with the bad file kept beside it as `<name>.bak`.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::log::{info, warn};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -30,6 +32,7 @@ pub trait SaveFile: Serialize + DeserializeOwned + Default {
 
 /// `~/.zombies/` on Linux and macOS, `%APPDATA%\zombies\` on Windows.
 /// `None` if the environment doesn't say where home is; the game then runs without saving.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn save_dir() -> Option<PathBuf> {
     save_dir_from(
         cfg!(windows),
@@ -38,6 +41,16 @@ pub fn save_dir() -> Option<PathBuf> {
     )
 }
 
+/// The web build's "directory": the prefix its keys carry in `localStorage` (see `storage::kv`).
+#[cfg(target_arch = "wasm32")]
+pub fn save_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(WEB_DIR))
+}
+
+#[cfg(target_arch = "wasm32")]
+const WEB_DIR: &str = "zombies";
+
+#[cfg(not(target_arch = "wasm32"))]
 fn save_dir_from(
     windows: bool,
     home: Option<PathBuf>,
@@ -59,7 +72,21 @@ pub fn parse<T: SaveFile>(text: &str) -> Option<T> {
         .or_else(|| T::migrate(text))
 }
 
+/// Loads `T` from the browser's `localStorage`; `dir` is the key prefix from [`save_dir`].
+#[cfg(target_arch = "wasm32")]
+pub fn load<T: SaveFile>(dir: &Path) -> T {
+    crate::storage::kv::load(&crate::storage::kv::LocalStorage, &dir.to_string_lossy())
+}
+
+/// Writes `value` to the browser's `localStorage`; `dir` is the key prefix from [`save_dir`].
+#[cfg(target_arch = "wasm32")]
+pub fn store<T: SaveFile>(dir: &Path, value: &T) -> io::Result<()> {
+    crate::storage::kv::store(&crate::storage::kv::LocalStorage, &dir.to_string_lossy(), value)
+        .map_err(io::Error::other)
+}
+
 /// Loads `T` from `dir`, falling back to defaults. A corrupt file is renamed to `.bak`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load<T: SaveFile>(dir: &Path) -> T {
     let path = dir.join(T::FILE_NAME);
     let bytes = match fs::read(&path) {
@@ -91,6 +118,7 @@ pub fn load<T: SaveFile>(dir: &Path) -> T {
 
 /// Writes `value` to `dir`, creating the directory if needed. The write goes to a temporary file
 /// first and is renamed over the old one, so a crash mid-write can't leave a half-written file.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn store<T: SaveFile>(dir: &Path, value: &T) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
@@ -104,6 +132,7 @@ pub fn store<T: SaveFile>(dir: &Path, value: &T) -> io::Result<()> {
 }
 
 /// `settings.ron` → `settings.ron.bak`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".bak");
