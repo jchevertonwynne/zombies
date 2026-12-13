@@ -349,6 +349,8 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .init_state::<GameState>()
             .add_sub_state::<MainMenuScreen>()
+            .add_sub_state::<crate::state::Pause>()
+            .add_sub_state::<PauseScreen>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Settings>()

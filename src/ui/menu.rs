@@ -912,6 +912,7 @@ mod records_page_tests {
 
 #[cfg(test)]
 mod menu_camera_tests {
+    use bevy::ecs::schedule::ScheduleLabel;
     use bevy::ecs::system::RunSystemOnce;
     use bevy_egui::EguiContext;
 
