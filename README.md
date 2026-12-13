@@ -49,6 +49,8 @@ To update or uninstall, run the same line with `update` or `remove` in place of 
 
 Co-op players need the same release, so update before playing together.
 
+macOS and Linux packages are built with `scripts/build-release.sh`; see [docs/distribution.md](docs/distribution.md).
+
 ## Build and run
 
 You need a stable Rust toolchain.

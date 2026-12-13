@@ -1,0 +1,61 @@
+# macOS and Linux packages, built by hand: run this workflow from the Actions tab (optionally on a
+# `v*` tag's ref). The Windows release (release.yml) is untouched; this one never runs on a push.
+#
+# Each job builds the release binary and packages it with scripts/package.sh. The packages are kept
+# as workflow artifacts; when `tag` names an existing GitHub Release they're also attached to it.
+# Nothing here is signed or notarised (see docs/distribution.md), and no smoke check runs: the
+# Linux runner has no GPU and the macOS one hasn't been tried. Both are listed in #412.
+
+name: Release (macOS and Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Build id, e.g. 0.3.0 (the Co-op handshake compares it)"
+        required: true
+      tag:
+        description: "Existing release tag to attach the packages to (blank: workflow artifacts only)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, platform: macos }
+          - { os: ubuntu-latest, platform: linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      VERSION: ${{ inputs.version }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package
+        run: scripts/build-release.sh "$VERSION" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber
