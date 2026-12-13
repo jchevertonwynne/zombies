@@ -1,6 +1,5 @@
 //! The Main Menu, the Pause menu, the Settings screen they share, Records and Game Over.
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -457,7 +456,7 @@ fn spawn_records(
     tab.0 = *mode;
     // The Map Files are only read when the Records have something to ask them.
     commands.insert_resource(if file.records.needs_map_files() {
-        KnownMaps::load(dir.0.as_deref(), &FileAssetReader::get_base_path().join("assets"))
+        KnownMaps::load(dir.0.as_deref(), &crate::storage::assets::root())
     } else {
         KnownMaps::default()
     });

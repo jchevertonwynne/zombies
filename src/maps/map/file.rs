@@ -20,7 +20,6 @@ pub(crate) mod contested;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::prelude::*;
 
 use crate::economy::perk::Perk;
@@ -918,12 +917,12 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
 /// The game's `assets/` folder, as Bevy finds it: under `BEVY_ASSET_ROOT`, the crate under
 /// `cargo`, or beside the exe.
 fn assets_root() -> PathBuf {
-    FileAssetReader::get_base_path().join("assets")
+    crate::storage::assets::root()
 }
 
-/// Loads, validates and resolves the Map File in `dir`.
-pub fn load(dir: &Path, source: MapSource) -> Result<&'static Layout, Unplayable> {
-    let loaded = load::load_dir(dir, source).map_err(|error| Unplayable(vec![error.to_string()]))?;
+/// Validates and resolves a loaded Map File (from its folder, or built into the web build).
+fn play(loaded: Result<load::LoadedMap, load::MapFileError>) -> Result<&'static Layout, Unplayable> {
+    let loaded = loaded.map_err(|error| Unplayable(vec![error.to_string()]))?;
     let (report, built) = crate::maps::validate::inspect(&loaded.map, loaded.source, &loaded.dir);
     let errors: Vec<String> = report.errors().map(|finding| finding.to_string()).collect();
     match built {
@@ -944,7 +943,7 @@ fn shipped_dir(folder: &str) -> PathBuf {
 pub fn check_shipped() -> Result<usize, String> {
     for folder in SHIPPED_FOLDERS {
         let dir = shipped_dir(folder);
-        load(&dir, MapSource::Shipped).map_err(|why| format!("{}: {why}", dir.display()))?;
+        play(load::load_shipped_dir(&dir)).map_err(|why| format!("{}: {why}", dir.display()))?;
     }
     Ok(SHIPPED_FOLDERS.len())
 }
@@ -953,7 +952,7 @@ pub fn check_shipped() -> Result<usize, String> {
 /// missing or can't be played stops the game, saying why.
 pub(super) fn shipped(folder: &str) -> &'static Layout {
     let dir = shipped_dir(folder);
-    load(&dir, MapSource::Shipped).unwrap_or_else(|why| panic!("the Shipped Map in {} can't be played (is assets/ beside the game, or BEVY_ASSET_ROOT set?): {why}", dir.display()))
+    play(load::load_shipped_dir(&dir)).unwrap_or_else(|why| panic!("the Shipped Map in {} can't be played (is assets/ beside the game, or BEVY_ASSET_ROOT set?): {why}", dir.display()))
 }
 
 #[cfg(test)]

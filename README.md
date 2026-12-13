@@ -61,6 +61,20 @@ cargo run --release
 
 Run Records and settings are saved under `~/.zombies` (`%APPDATA%\zombies` on Windows).
 
+## Web build (early)
+
+The game also builds for the browser ([ADR 0012](docs/adr/0012-the-web-build-is-the-same-crate-behind-cfg.md), [#529](https://github.com/jchevertonwynne/zombies/issues/529)). It is not yet played in a browser or published anywhere, and it is solo only: no Co-op ([#716](https://github.com/jchevertonwynne/zombies/issues/716)), nothing saved between visits ([#717](https://github.com/jchevertonwynne/zombies/issues/717)), and only the Shipped Maps ([#718](https://github.com/jchevertonwynne/zombies/issues/718)).
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo check --target wasm32-unknown-unknown       # does it still build for the web?
+cargo install wasm-bindgen-cli --locked --version <the version in Cargo.lock>
+web/build.sh                                       # builds target/web/
+python3 -m http.server -d target/web 8080          # then open http://localhost:8080
+```
+
+`web/build.sh` links `assets/` into `target/web/`; set `WEB_COPY_ASSETS=1` to copy them instead for uploading, and `PROFILE=dev` for a faster, slower-running build.
+
 ## Licence
 
 The code is dual-licensed under either of
