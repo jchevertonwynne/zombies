@@ -9,7 +9,8 @@ pub const AUDIO_DIR: &str = "audio";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Folder {
     Root,
-    /// Lines spoken by the announcer, rendered by espeak-ng.
+    /// Lines spoken by the announcer: espeak-ng's, or the dev's recordings put through
+    /// tools/audio/announcer.py's radio filter.
     Announcer,
 }
 
