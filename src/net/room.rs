@@ -11,12 +11,15 @@ use super::protocol::{
 };
 use super::transfer::{Fetch, Sender};
 use crate::maps::library;
-use crate::maps::map::MapId;
+use crate::maps::map::{MapId, custom};
 use crate::storage::records::map_heading;
 use bevy::log::warn;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
+use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::MAX_ASSETS;
 use crate::tuning::*;
 
@@ -623,6 +626,9 @@ pub struct Joining<L: Link> {
     here: Option<(RoomMap, MapId)>,
     /// The Host's Custom Map this Player lacks, being received.
     fetch: Option<Fetch>,
+    /// The Room's Custom Map, held here but not yet checked for play, being checked off the main
+    /// thread (a second or so on a big one): the Map, and the flag that says the check is over.
+    checking: Option<(RoomMap, Arc<AtomicBool>)>,
 }
 
 /// Whether this Player has the Room's Map.
@@ -631,6 +637,8 @@ enum Found {
     Here,
     /// It is being received from the Host.
     Fetching,
+    /// It is here, and being checked for play.
+    Checking,
 }
 
 impl<L: Link> Joining<L> {
@@ -652,7 +660,13 @@ impl<L: Link> Joining<L> {
             save_dir: None,
             here: None,
             fetch: None,
+            checking: None,
         }
+    }
+
+    /// Whether the Room's Custom Map is being checked for play, off the main thread.
+    pub fn is_checking(&self) -> bool {
+        self.checking.is_some()
     }
 
     /// Looks for Custom Maps the Host picks among those kept under `save_dir`.
@@ -669,7 +683,8 @@ impl<L: Link> Joining<L> {
     /// Whether this machine has the very version of the Map `room` names, which it must to play it:
     /// finds it, and remembers it. If it is a Custom Map the Player lacks and there is somewhere to
     /// keep it, asks the Host for it (once). If not, why the Player is turned away. Finding a Custom
-    /// Map the first time checks it, which takes a second or so.
+    /// Map the first time checks it, which takes a second or so, so that is done on another thread
+    /// and this answers `Checking` until `poll` hears it is over.
     fn find_map(&mut self, room: &RoomMap) -> Result<Found, Refusal> {
         if self.here.as_ref().is_some_and(|(known, _)| known == room) {
             return Ok(Found::Here);
@@ -677,9 +692,34 @@ impl<L: Link> Joining<L> {
         if self.fetch.as_ref().is_some_and(|fetch| fetch.room() == room) {
             return Ok(Found::Fetching);
         }
-        // What was being received is for a Map the Room has left.
+        if self.checking.as_ref().is_some_and(|(checked, _)| checked == room) {
+            return Ok(Found::Checking);
+        }
+        // What was being received, or checked, is for a Map the Room has left.
         self.fetch = None;
+        self.checking = None;
         let heading = || map_heading(&room.name, &room.key.creator);
+        let located = if room.key.is_shipped() { None } else { library::locate(room, self.save_dir.as_deref()) };
+        if let Some(loaded) = &located
+            && custom::checked(loaded.hash).is_none()
+        {
+            let (room, save_dir) = (room.clone(), self.save_dir.clone());
+            let over = Arc::new(AtomicBool::new(false));
+            self.checking = Some((room.clone(), Arc::clone(&over)));
+            self.here = None;
+            std::thread::spawn(move || {
+                // Set whichever way the check ends, even by a panic.
+                struct Done(Arc<AtomicBool>);
+                impl Drop for Done {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Release);
+                    }
+                }
+                let _done = Done(over);
+                library::here(&room, save_dir.as_deref());
+            });
+            return Ok(Found::Checking);
+        }
         if let Some(map) = library::here(room, self.save_dir.as_deref()) {
             self.here = Some((room.clone(), map));
             if let Some(hash) = room.hash.filter(|_| !room.key.is_shipped()) {
@@ -691,7 +731,7 @@ impl<L: Link> Joining<L> {
             return Err(Refusal::Map(room.name.clone()));
         }
         // A copy is here but can't be played: getting the Host's again would be the same.
-        if library::locate(room, self.save_dir.as_deref()).is_some() {
+        if located.is_some() {
             return Err(Refusal::BadMap(heading()));
         }
         let Some(hash) = room.hash else { return Err(Refusal::NoMap(heading())) };
@@ -736,6 +776,7 @@ impl<L: Link> Joining<L> {
 
     /// Takes in whatever the Host has said.
     pub fn poll(&mut self) {
+        self.finish_check();
         // Once the Run has started, what comes next is the Run's to read.
         while !matches!(self.state, Joined::Started { .. }) {
             let Some(event) = self.link.poll() else { break };
@@ -754,6 +795,26 @@ impl<L: Link> Joining<L> {
                 Event::Failed(why) => self.state = Joined::Lost(why),
                 _ => {}
             }
+        }
+    }
+
+    /// The check of the Room's Map, if one was under way and is over: the Map is found again, now
+    /// that it is known whether it can be played, and the Host told.
+    fn finish_check(&mut self) {
+        let Some((room, over)) = &self.checking else { return };
+        if !over.load(Ordering::Acquire) {
+            return;
+        }
+        let room = room.clone();
+        self.checking = None;
+        if !matches!(self.state, Joined::In { .. }) {
+            return;
+        }
+        // A check that ended without an answer (it panicked) would only be begun again.
+        let answered = room.hash.is_some_and(|hash| custom::checked(MapHash::from_bytes(hash)).is_some());
+        let found = if answered { self.find_map(&room) } else { Err(Refusal::BadMap(map_heading(&room.name, &room.key.creator))) };
+        if let Err(why) = found {
+            self.state = Joined::Refused(why);
         }
     }
 
@@ -779,7 +840,7 @@ impl<L: Link> Joining<L> {
                     return;
                 }
                 // The Host starts only when every Player has the Map: one that says otherwise is wrong.
-                Ok(Found::Fetching) if starting => {
+                Ok(Found::Fetching | Found::Checking) if starting => {
                     self.state = Joined::Refused(Refusal::NoMap(map_heading(&room.map.name, &room.map.key.creator)));
                     return;
                 }
@@ -1452,5 +1513,38 @@ mod tests {
             }
         }
         assert_eq!(joiner.state, Joined::Refused(Refusal::NoMap("Early by Hostess".into())));
+    }
+
+    #[test]
+    fn a_received_map_is_checked_off_the_main_thread() {
+        let (hosts, theirs) = (TempDir::new("check-host"), TempDir::new("check-joiner"));
+        let file = fork_of_the_greybox("Hostess", "Checked elsewhere");
+        let map = pick(&hosts.0, &file);
+        let hash = map_hash(map).unwrap();
+        let (hub, mut host, _) = serving(map, &hosts.0);
+        // As on another machine, this one has never checked it.
+        crate::maps::map::custom::forget_checked(MapHash::from_bytes(hash));
+        let mut ada = keeping(&hub, "Ada", &theirs.0);
+        let (mut waited, mut rounds) = (false, 0);
+        while ada.map().is_none() {
+            rounds += 1;
+            assert!(rounds < 20_000, "the check never ended: {:?}", ada.state);
+            hub.step();
+            host.poll();
+            ada.poll();
+            // Polling goes on, and the Room isn't started, while the Map is being checked.
+            if ada.is_checking() {
+                waited = true;
+                assert!(!host.room.can_start());
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        assert!(waited, "the check was begun off to the side");
+        assert!(matches!(ada.state, Joined::In { .. }), "{:?}", ada.state);
+        assert_eq!(map_hash(ada.map().unwrap()), Some(hash));
+        // Only now is the Map held, so only now may the Run start.
+        ada.ready(true);
+        run_for(&hub, &mut host, &mut [&mut ada], 10);
+        assert!(host.room.can_start());
     }
 }

@@ -295,6 +295,17 @@ pub fn locate(map: &RoomMap, save_dir: Option<&Path>) -> Option<LoadedMap> {
     mine().filter(|loaded| loaded.hash == hash).or_else(received).filter(|loaded| MapKey::of(&loaded.map) == map.key)
 }
 
+/// Whether this machine holds a Custom Map whose hash starts with `digits` (as a lobby listing
+/// gives it): among `library`'s Maps or the cache of received ones. Reads only folder names and
+/// the library as already listed, so it is quick enough to ask for each Room on a list.
+pub fn holds(digits: &str, library: &Library, save_dir: Option<&Path>) -> bool {
+    let starts = |hash: String| hash.starts_with(digits);
+    library.entries.iter().filter(|entry| entry.shipped.is_none()).filter_map(Entry::hash).any(|hash| starts(hash.to_string()))
+        || save_dir.and_then(|dir| fs::read_dir(dir.join("cache")).ok()).is_some_and(|cached| {
+            cached.filter_map(Result::ok).any(|entry| entry.file_name().to_str().is_some_and(|name| MapHash::is_hex(name) && starts(name.to_string())))
+        })
+}
+
 /// The `MapId` that plays, on this machine, the very version of the Map a Room names: a Shipped
 /// Map as this build has it, or a copy of a Custom Map among the Player's own or received.
 pub fn here(map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
@@ -513,5 +524,26 @@ pub(crate) mod tests {
         assert!(delete(&assets().join("maps/greybox"), Some(&save.0)).is_err());
         delete(&one, Some(&save.0)).unwrap();
         assert!(!one.exists() && two.exists());
+    }
+
+    #[test]
+    fn a_listed_hash_is_held_if_the_map_is_among_mine_or_received() {
+        let save = TempDir::new("library-holds");
+        let mine = fork_of_the_greybox("Ana", "Held mine");
+        let mine_hash = load::store(&load::player_map_dir(&save.0, mine.id), &mine).unwrap();
+        let mut theirs = MapFile::new(Uuid::from_u128(7), "Bo", "Held theirs");
+        let theirs_hash = receive(&save.0, &theirs);
+        theirs.name = "Not held".into();
+        let absent = load::store(&save.0.join("scratch2"), &theirs).unwrap();
+
+        let library = Library::load(Some(&save.0), &assets(), "Ana");
+        let digits = |hash: MapHash| hash.to_string()[..16].to_string();
+        assert!(holds(&digits(mine_hash), &library, Some(&save.0)));
+        assert!(holds(&digits(theirs_hash), &library, Some(&save.0)));
+        assert!(!holds(&digits(absent), &library, Some(&save.0)));
+        // With nowhere to keep Maps, nothing is held.
+        let none = Library::load(None, &assets(), "Ana");
+        assert!(!holds(&digits(mine_hash), &none, None));
+        assert!(!holds(&digits(theirs_hash), &none, None));
     }
 }

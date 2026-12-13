@@ -97,6 +97,30 @@ pub fn status_line(map: &str, mode: Mode, heat: u8) -> String {
     line
 }
 
+/// How many hex digits of a Custom Map's hash its status line carries: enough to tell versions
+/// apart, and short enough for the line.
+const LISTED_HASH_DIGITS: usize = 16;
+const HASH_MARK: &str = "#";
+
+/// `line` with the start of a Custom Map's hash on its end, so the list can say whether a Player
+/// holds that very version without the lobby server's schema changing.
+pub fn with_map_hash(mut line: String, hash: Option<[u8; 32]>) -> String {
+    if let Some(hash) = hash {
+        let digits: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        line.push_str(&format!("{SEPARATOR}{HASH_MARK}{}", &digits[..LISTED_HASH_DIGITS]));
+    }
+    line
+}
+
+/// The start of the Custom Map's hash a listed Room's status line carries, if it has one.
+pub fn read_map_hash(line: &str) -> Option<String> {
+    line.split(SEPARATOR)
+        .skip(1)
+        .filter_map(|part| part.strip_prefix(HASH_MARK))
+        .find(|digits| digits.len() == LISTED_HASH_DIGITS && digits.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .map(str::to_string)
+}
+
 /// What a listed Room's status line says, split into Map, Mode and Heat.
 pub fn read_status_line(line: &str) -> (String, String, u8) {
     let mut parts = line.split(SEPARATOR);
@@ -716,5 +740,23 @@ mod tests {
         let wide = "界".repeat(12);
         assert!(fit(&wide, MAX_NAME).len() <= MAX_NAME);
         assert_eq!(fit("Ada", MAX_NAME), "Ada");
+    }
+
+    #[test]
+    fn a_custom_maps_hash_rides_the_status_line_and_old_lines_have_none() {
+        let hash = [0xab; 32];
+        let line = with_map_hash(status_line("Fork", Mode::Classic, 0), Some(hash));
+        assert_eq!(line, "Fork · Classic · #abababababababab");
+        assert_eq!(read_map_hash(&line).as_deref(), Some("abababababababab"));
+        // The Map, Mode and Heat still read as before.
+        assert_eq!(read_status_line(&line), ("Fork".into(), "Classic".into(), 0));
+        let heated = with_map_hash(status_line("Fork", Mode::Classic, 3), Some(hash));
+        assert_eq!(read_status_line(&heated), ("Fork".into(), "Classic".into(), 3));
+        assert_eq!(read_map_hash(&heated).as_deref(), Some("abababababababab"));
+        // A Shipped Map carries none, and a map named like a hash isn't taken for one.
+        assert_eq!(with_map_hash(status_line("Greybox", Mode::Classic, 0), None), "Greybox · Classic");
+        assert_eq!(read_map_hash("Greybox · Classic"), None);
+        assert_eq!(read_map_hash("#abababababababab · Classic"), None);
+        assert_eq!(read_map_hash("Fork · Classic · #xyz"), None);
     }
 }

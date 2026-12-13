@@ -13,7 +13,7 @@ pub mod mechanisms;
 pub mod model;
 
 #[allow(unused_imports, reason = "the public face of the module; later tickets read it")]
-pub use hash::MapHash;
+pub use hash::{Hashing, MapHash};
 #[allow(unused_imports, reason = "the public face of the module; later tickets read it")]
 pub use load::{LoadedMap, MapFileError, MapSource};
 #[allow(unused_imports, reason = "the public face of the module; later tickets read it")]

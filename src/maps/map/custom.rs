@@ -36,6 +36,13 @@ pub fn checked(hash: MapHash) -> Option<Checked> {
     locked(&CHECKED).get(&hash).cloned()
 }
 
+/// Forgets that the version `hash` was checked, so a test can see a Map as another machine would
+/// the first time it holds it (the checks are shared by the whole process, the Host's included).
+#[cfg(test)]
+pub fn forget_checked(hash: MapHash) {
+    locked(&CHECKED).remove(&hash);
+}
+
 /// Validates `loaded` and resolves it into a `Layout`, once for each version. It takes a second or
 /// so on a Map the size of a Shipped one, so lists ask off the main thread.
 pub fn check(loaded: LoadedMap) -> Checked {
