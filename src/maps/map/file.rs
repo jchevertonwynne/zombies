@@ -56,6 +56,7 @@ mod notches;
 mod quarantine;
 pub(crate) mod refinery;
 mod scenery;
+pub(crate) mod shapes;
 pub mod sky;
 mod sources;
 pub(crate) mod variants;
@@ -124,6 +125,7 @@ impl FileMap {
     pub(super) fn build(&self, b: &mut Builder) {
         refinery_plant::dress(b, &self.structures, &self.pipe_runs);
         super::archive::dress::draw(b, &self.map.look);
+        shapes::draw(b, &self.map.look);
         for solid in &self.ground {
             match (solid.colour, solid.material) {
                 (None, None) => b.ground(solid.size, solid.at),
@@ -734,6 +736,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         resolve.refuse(format!("there is no skyline called {name:?}"));
     }
     resolve.check_scenery();
+    resolve.check_shapes();
     let garnish = resolve.garnish();
     let extra_probes = resolve.probes();
     let drips = resolve.drips();
@@ -828,7 +831,6 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let name = leak_str(&map.name);
     let blurb = leak_str(&map.description);
     let tour = crate::tour::views(map.id);
-    let build = scenery::of(map.id);
     let rail_style = if walls.iter().any(|wall| wall.open) { RailStyle::Open } else { RailStyle::Solid };
     let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
     let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls, structures, pipe_runs }));
@@ -908,7 +910,6 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         rail_style,
         bulb_zones: leak(zones.bulb),
         plan,
-        build,
         file,
     };
     Ok(Box::leak(Box::new(layout)))

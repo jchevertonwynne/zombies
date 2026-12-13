@@ -415,8 +415,6 @@ pub struct Layout {
     /// The corners (x, z) of the part of the world the Map takes up: everything playable is
     /// inside it, and past its edge is Out of Bounds.
     pub plan: (Vec2, Vec2),
-    /// Builds the walls, the Doors and everything else the data above doesn't cover.
-    build: fn(&mut Builder),
     /// The Map File it was loaded from, which says its walls, ground and blocks.
     pub file: &'static file::FileMap,
 }
@@ -424,7 +422,6 @@ pub struct Layout {
 impl Layout {
     /// Lays everything of the Map's that its lists don't say: its walls, and what is cut in them.
     fn lay(&self, b: &mut Builder) {
-        (self.build)(b);
         self.file.build(b);
     }
 }

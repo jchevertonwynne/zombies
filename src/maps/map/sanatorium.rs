@@ -24,21 +24,17 @@
 //! court-side parapet gap down into the Garden Court, gated on D13, never a fixed join.
 //!
 //! What is in the file the game reads; what is here names its Zones and holds it to what it
-//! promises. Its look in code (the bulkheads, the dead theatre lamp and the outside) is in
-//! `scenery`, which a Map File can't yet say.
+//! promises. Its bulkheads, dead theatre lamp and outside are drawn from the file's `look.shapes`
+//! and `look.bulkheads`.
 
 /// The Zone ids the code and its tests name; the Zones themselves are in the Map File.
 #[allow(dead_code)]
 pub mod zones;
-pub(crate) mod scenery;
 
 /// The levels: the ground, and the first floor and the Sun Roof a storey up.
 #[cfg_attr(not(test), allow(dead_code))]
 const GROUND: f32 = 0.0;
 const FIRST: f32 = crate::maps::map::STOREY;
-/// How tall a storey of wall is, and a two-storey room's (the Hall and the Boiler House).
-const H: f32 = crate::maps::map::STOREY;
-const TALL: f32 = 2.0 * crate::maps::map::STOREY;
 /// How tall the Sun Roof's parapets are, but at its one drop.
 #[cfg(test)]
 const PARAPET: f32 = 1.6;
