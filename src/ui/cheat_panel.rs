@@ -5,21 +5,19 @@
 //! nothing.
 //!
 //! The Host's Developer mode choice for a Co-op Run in progress is a row of the Pause menu
-//! (`DevModeButton`), since under Off there is no panel to put it in.
+//! (`ui::pause`), since under Off there is no panel to put it in.
 
 use bevy::prelude::*;
-use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use bevy_egui::{EguiContext, egui};
 
 use crate::authority::Authority;
 use crate::players::player::LocalPlayer;
-use crate::run::dev::{Cheat, CheatRequest, Cheats, DevAccess, DevMode, GrantKind, SetDevMode};
+use crate::run::dev::{Cheat, CheatRequest, Cheats, DevAccess, DevMode, GrantKind};
 use crate::run::mode::Mode;
 use crate::ui::hud::overlay::{Overlay, Overlays};
 use crate::state::{Choosing, GameState, PanelOpen, Pause};
 use crate::ui::gui::{self, GameUiCamera, GameUiPass};
-use crate::ui::menu::button;
 
 /// Whether the panel is on screen. It draws in `GameUiPass` while this is set.
 #[derive(Resource, Default)]
@@ -41,19 +39,6 @@ const GRID_GAP: f32 = 6.0;
 #[derive(Resource, Default)]
 struct SpawnElite(bool);
 
-/// The Pause menu's button for the Host to change Developer mode during a Co-op Run.
-#[derive(Component)]
-pub struct DevModeButton;
-
-/// The Pause menu's Developer mode row for the Host.
-pub fn dev_mode_button(menu: &mut ChildSpawnerCommands, access: DevMode) {
-    button(menu, &dev_mode_label(access), DevModeButton, 320.0);
-}
-
-fn dev_mode_label(access: DevMode) -> String {
-    format!("Developer mode: {}", access.label())
-}
-
 pub struct CheatPanelPlugin;
 
 impl Plugin for CheatPanelPlugin {
@@ -61,11 +46,9 @@ impl Plugin for CheatPanelPlugin {
         app.init_resource::<SpawnElite>()
             .init_resource::<PanelTab>()
             .init_resource::<PanelShown>()
-            .add_observer(press_dev_mode)
             .add_systems(Update, (toggle_panel, sync_panel).chain().run_if(in_state(GameState::Playing)))
             .add_systems(OnExit(GameState::Playing), |mut shown: ResMut<PanelShown>| shown.0 = false)
-            .add_systems(GameUiPass, show_panel.run_if(in_state(GameState::Playing)))
-            .add_systems(Update, refresh_dev_mode_label.run_if(resource_changed::<DevAccess>));
+            .add_systems(GameUiPass, show_panel.run_if(in_state(GameState::Playing)));
     }
 }
 
@@ -252,33 +235,6 @@ fn grid<T>(ui: &mut egui::Ui, id: &str, columns: usize, items: impl IntoIterator
 /// Whether a Spawn Cheat can be asked for in this Run: the Bosses are Gauntlet's.
 fn spawn_here(cheat: Cheat, gauntlet: bool) -> bool {
     gauntlet || !matches!(cheat, Cheat::Spawn(spawn) if spawn.kind.gauntlet_only())
-}
-
-/// The Host pressed the Pause menu's Developer mode row: on to the next setting.
-fn press_dev_mode(
-    activate: On<Activate>,
-    buttons: Query<(), With<DevModeButton>>,
-    access: Res<DevAccess>,
-    mut sets: MessageWriter<SetDevMode>,
-) {
-    if buttons.contains(activate.entity) {
-        sets.write(SetDevMode(access.0.next()));
-    }
-}
-
-/// The Pause menu's Developer mode row shows the setting as it now is.
-fn refresh_dev_mode_label(
-    access: Res<DevAccess>,
-    rows: Query<&Children, With<DevModeButton>>,
-    mut texts: Query<&mut Text>,
-) {
-    for children in &rows {
-        for &child in children {
-            if let Ok(mut text) = texts.get_mut(child) {
-                text.0 = dev_mode_label(access.0);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
