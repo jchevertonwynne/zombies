@@ -3962,6 +3962,746 @@
             collider: Some("box"),
             size: Some((1.4, 0.8, 0.7)),
         ),
+        (
+            model: "Trolley",
+            at: (
+                at: (7.50, 0.00, 9.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.75, 1.00, 1.00)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (-7.50, 0.00, 9.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.75, 1.00, 1.00)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (48.00, 0.00, -14.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-21.00, 0.00, -28.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-48.00, 0.00, -16.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (18.00, 0.00, -1.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (-14.00, 0.00, 11.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.00, 1.00, 0.75)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (-25.50, 0.00, 13.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.97, 0.53)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (22.00, 0.00, 12.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.00, 1.00, 0.75)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (47.00, 0.00, 12.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.00, 1.00, 0.75)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-8.00, 0.00, 15.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (19.50, 0.00, 41.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-23.00, 0.00, 19.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-23.00, 0.00, 39.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (14.00, 0.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (6.50, 0.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (-7.00, 0.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (5.50, 0.00, 54.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-51.50, 0.00, 8.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.66, 0.95, 0.66)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (-52.50, 0.00, -11.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.20, 0.95, 0.75)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-70.50, 0.00, 6.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.66, 0.95, 0.66)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-55.00, 0.00, 13.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.66, 0.95, 0.66)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (54.50, 0.00, -11.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (66.00, 0.00, -12.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (52.50, 0.00, 0.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (52.00, 0.00, -3.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-44.00, 0.00, 40.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-35.50, 0.00, 40.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-30.50, 0.00, 35.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-33.50, 0.00, 17.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-35.00, 0.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.85, 0.90)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-47.50, 0.00, 46.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.85, 0.90)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (41.00, 0.00, 39.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (27.50, 0.00, 36.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (36.00, 0.00, 39.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (29.00, 0.00, 40.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (45.50, 0.00, 54.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.02, 1.04, 0.58)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (35.00, 0.00, 54.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.02, 1.04, 0.58)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (6.00, 4.00, 61.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.75, 1.00, 1.00)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (8.00, 4.00, 58.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.75, 1.00, 1.00)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (25.50, 4.00, 43.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.97, 0.53)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (17.00, 4.00, 43.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.97, 0.53)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-27.50, 4.00, 37.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.40, 0.80, 0.70)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-39.00, 4.00, 16.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-28.00, 4.00, 34.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.40, 0.80, 0.70)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-31.00, 4.00, 41.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.40, 0.80, 0.70)),
+        ),
+        (
+            model: "Shelf",
+            at: (
+                at: (-17.00, 4.00, 54.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.20, 1.80, 0.10)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-27.50, 4.00, 51.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.25, 0.85, 0.65)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-28.00, 4.00, 43.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.25, 0.85, 0.65)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-27.50, 0.00, -28.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (22.00, 0.00, -29.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (47.00, 0.00, -16.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (10.00, 0.00, -28.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (-46.50, 0.00, 12.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.00, 1.00, 0.75)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (14.00, 0.00, 10.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.00, 1.00, 0.75)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (11.00, 0.00, 41.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-23.50, 0.00, 24.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (23.00, 0.00, 21.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (23.50, 0.00, 32.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.80, 0.55, 0.55)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (-1.50, 0.00, 54.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Table",
+            at: (
+                at: (-11.00, 0.00, 53.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.50, 0.80, 1.10)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-51.50, 0.00, 5.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.66, 0.95, 0.66)),
+        ),
+        (
+            model: "Barrel",
+            at: (
+                at: (-52.50, 0.00, 3.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.66, 0.95, 0.66)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (70.00, 0.00, 3.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (52.00, 0.00, 3.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.10, 0.98, 0.75)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-46.50, 0.00, 39.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-41.50, 0.00, 39.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bench",
+            at: (
+                at: (-43.50, 0.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.85, 0.90)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (48.50, 0.00, 37.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Tub",
+            at: (
+                at: (45.50, 0.00, 40.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.82, 0.72, 1.74)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (48.00, 0.00, 50.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((2.02, 1.04, 0.58)),
+        ),
+        (
+            model: "Trolley",
+            at: (
+                at: (28.00, 4.00, 44.00),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 0.97, 0.53)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-48.00, 4.00, 17.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((0.90, 1.10, 2.00)),
+        ),
+        (
+            model: "Bed",
+            at: (
+                at: (-27.50, 4.00, 46.50),
+                yaw: 0.0,
+            ),
+            scale: 1.0,
+            collider: Some("box"),
+            size: Some((1.25, 0.85, 0.65)),
+        ),
     ],
     lamps: [
         (
