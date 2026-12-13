@@ -277,6 +277,17 @@ pub struct ZoneDressing {
     /// Its lamps never give the flicker's bursts.
     #[serde(default)]
     pub steady_lamps: bool,
+    /// Its windows are culvert grates, with iron bars behind their boards (needs the Map's
+    /// `iron_windows`).
+    #[serde(default)]
+    pub grated_windows: bool,
+    /// The material its Raised Floors are made of, a name in the catalogue, if not the Zone
+    /// floor's own.
+    #[serde(default)]
+    pub raised_material: Option<String>,
+    /// How far under its ceiling its pendants' globes hang, if lower than just under it.
+    #[serde(default)]
+    pub pendant_drop: Option<f32>,
     /// Which of the Map's `ground` floors (by index) are Sunken areas of this Zone whose bed
     /// stands outside its volume: a canal's bed, a stairwell's. They are the Zone's in what the
     /// Map keeps of them, and are built as its Sunken areas, not as ground.
@@ -643,6 +654,15 @@ pub struct Look {
     /// What the lamps of a roofed Map look like: `tube` for fluorescent tubes; `None` for bulbs.
     #[serde(default)]
     pub lamp_style: Option<String>,
+    /// Window frames are iron, painted dark, not weathered boards in the Zone's trim.
+    #[serde(default)]
+    pub iron_windows: bool,
+    /// How a Door that is a gate looks: `grille` for a brass one; `None` for boards.
+    #[serde(default)]
+    pub gate_doors: Option<String>,
+    /// Whether the indoor light probes reach down into the stairwells below their Zones' floors.
+    #[serde(default)]
+    pub probes_reach_stairwells: bool,
     /// Its trees are dead: bare branches, no crown.
     #[serde(default)]
     pub bare_trees: bool,

@@ -9,21 +9,16 @@
 
 use bevy::prelude::*;
 
-use crate::audio::ambience::{BedRule, Soundscape};
-use crate::audio::cues::Cue;
 use crate::maps::map::build::Builder;
-use crate::maps::map::door_look::DoorLook;
-use crate::maps::map::textures::Material;
 use crate::maps::map::{
     BLOCK_COLUMN, BOOK_PILE, BOOK_PRESS, BOOK_TROLLEY, BRICK_PIER, BUCKET, CARD_CATALOGUE, CHALKBOARD, DEED_BOXES, DINING_TABLE, DISPLAY_CASE, Dressing, GLOBE, GOTHIC_CABINET, GRANDFATHER_CLOCK, GUILLOTINE,
-    ISSUE_DESK, Infill, LECTERN, LampStyle, Layout, MapId, PANEL_BOX, PROJECTOR, PUMP_ENGINE, PropVariant, SAFE, THEATRE_TIERS, WOODEN_LADDER,
+    ISSUE_DESK, Infill, LECTERN, Layout, MapId, PANEL_BOX, PROJECTOR, PUMP_ENGINE, PropVariant, SAFE, THEATRE_TIERS, WOODEN_LADDER,
 };
 use crate::maps::shifting::Motion;
 use crate::maps::stacks_look;
-use crate::maps::zone::ZoneId;
 use crate::tuning::{AISLE_WIDTH, BOOKCASE_DEPTH, BOOKCASE_HEIGHT, BOOKCASE_LENGTH};
 
-use super::{flood, setup, zones};
+use super::{flood, setup};
 
 /// The Prop variants the Archive's file names, besides the shared ones.
 pub(crate) const VARIANTS: [(&str, PropVariant); 23] = [
@@ -229,44 +224,11 @@ fn page_keep_out(height: f32) -> Vec<(Vec2, Vec2)> {
     Rail::of(MapId::Archive.layout()).iter().filter(|range| (range.floor - height).abs() < 1.0).flat_map(|range| [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]]).collect()
 }
 
-/// The five Zones below the stacks: the cellar, where the bed plays in place of the tone.
-pub(crate) const CELLAR_ZONES: &[ZoneId] = &[zones::WELL_STAIR, zones::FLOODED_CELLAR, zones::UNDERCROFT, zones::STRONG_ROOM, zones::PUMP_ROOM];
-/// The Zones a phantom page turn sounds in: the four stack halls and the Reading Room.
-const STACK_HALLS: &[ZoneId] = &[zones::OLD_STACKS, zones::FOLIO_STACKS, zones::PERIODICAL_STACKS, zones::NEW_STACKS, zones::READING_ROOM];
-
-/// A tone above and a bed in the cellar, the cellar's drips, the Pump Room's engines, and pages and books that move on their own (#542).
-pub(super) const SOUND: Soundscape = Soundscape {
-    beds: &[(Cue::ArchiveTone, BedRule::NotIn(CELLAR_ZONES)), (Cue::CellarBed, BedRule::In(CELLAR_ZONES))],
-    engines: Some(zones::PUMP_ROOM),
-    rustles: STACK_HALLS,
-    stack_creaks: true,
-    drips: &flood::DRIPS,
-    ..Soundscape::SILENT
-};
-
-/// Puts on the Archive's file, as the game resolved it, what only the game's code can say.
+/// Puts on the Archive's file, as the game resolved it, what only the game's code can say: the
+/// dressing that is drawn by code, and the drips whose ripples the flood draws. Its sounds, lamps,
+/// windows, gates, raised floors and pendants are the file's.
 pub(crate) fn dress(layout: &mut Layout) {
-    layout.dressing = Dressing {
-        // The Causeway is a stone path over the Cellar's brick bed.
-        raised_materials: &[(zones::FLOODED_CELLAR, Material::MonasteryStoneFloor)],
-        iron_windows: true,
-        grated_windows: &[zones::FLOODED_CELLAR],
-        // A Range's gate is a brass grille (#537).
-        gate_doors: DoorLook::Grille,
-        garnish: setup::garnish,
-        page_keep_out,
-        // The Reading Room is 6 m high.
-        pendant_drops: &[(zones::READING_ROOM, 2.5)],
-        // The stairwells run below their Zone's floor (the Map Room's, the Theatre's).
-        probes_reach_stairwells: true,
-        // A small cool one under the Reading Room's lantern.
-        extra_probe: Some(setup::lantern),
-        scenery: Some(setup::scenery),
-        ..layout.dressing
-    };
-    layout.sound = SOUND;
-    // Brass pendants with opal globes; the five cellar Zones keep caged bulbs, which run at half until the Power.
-    layout.lamp_style = LampStyle::Pendant;
-    layout.bulb_zones = CELLAR_ZONES;
+    layout.dressing = Dressing { garnish: setup::garnish, page_keep_out, extra_probe: Some(setup::lantern), scenery: Some(setup::scenery), ..layout.dressing };
+    layout.sound.drips = &flood::DRIPS;
     layout.build = build;
 }

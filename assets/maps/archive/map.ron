@@ -146,6 +146,7 @@
             indoor: true,
             material: Some("herringbone_parquet"),
             dressing: Some((
+                pendant_drop: Some(2.5),
                 paint: (
                     floor: (0.41, 0.2, 0.09),
                     wall: (0.23, 0.33, 0.22),
@@ -937,6 +938,7 @@
             indoor: true,
             material: Some("monastery_stone_floor"),
             dressing: Some((
+                bulb_lamps: true,
                 paint: (
                     floor: (0.37, 0.42, 0.41),
                     wall: (0.36, 0.3, 0.29),
@@ -1050,6 +1052,9 @@
             indoor: true,
             material: Some("worn_brick_floor"),
             dressing: Some((
+                bulb_lamps: true,
+                grated_windows: true,
+                raised_material: Some("monastery_stone_floor"),
                 paint: (
                     floor: (0.09, 0.21, 0.22),
                     wall: (0.15, 0.22, 0.34),
@@ -1122,6 +1127,7 @@
             indoor: true,
             material: Some("slate_floor_02"),
             dressing: Some((
+                bulb_lamps: true,
                 paint: (
                     floor: (0.3, 0.28, 0.14),
                     wall: (0.45, 0.51, 0.29),
@@ -1204,6 +1210,7 @@
             indoor: true,
             material: Some("smooth_concrete_floor"),
             dressing: Some((
+                bulb_lamps: true,
                 paint: (
                     floor: (0.37, 0.37, 0.21),
                     wall: (0.32, 0.2, 0.4),
@@ -1277,6 +1284,7 @@
             indoor: true,
             material: Some("hangar_concrete_floor"),
             dressing: Some((
+                bulb_lamps: true,
                 paint: (
                     floor: (0.25, 0.26, 0.11),
                     wall: (0.27, 0.38, 0.21),
@@ -5724,10 +5732,21 @@
         sun: Some((0.3, -1.0, 0.5)),
         roofed: true,
         outside: None,
+        lamp_style: Some("pendant"),
+        iron_windows: true,
+        gate_doors: Some("grille"),
+        probes_reach_stairwells: true,
     ),
     ambient: (
         bed: None,
         stings: [],
+        scape: [
+            "bed ArchiveTone NotIn 9 10 11 12 13",
+            "bed CellarBed In 9 10 11 12 13",
+            "engines 13",
+            "rustles 4 5 6 7 1",
+            "stack_creaks",
+        ],
     ),
     mechanics: (
         darkness: None,
