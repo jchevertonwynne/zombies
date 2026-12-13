@@ -31,15 +31,27 @@ fn main() -> AppExit {
     let mut app = App::new();
     // A Map's own models, textures and sounds (`map://`), before the asset plugin is built.
     maps::custom_assets::register_source(&mut app);
+    let plugins = DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Zombies".into(),
+            // The web build draws into the page's canvas, sized to it (see `web/index.html`).
+            #[cfg(target_arch = "wasm32")]
+            canvas: Some("#zombies".into()),
+            #[cfg(target_arch = "wasm32")]
+            fit_canvas_to_parent: true,
+            ..default()
+        }),
+        ..default()
+    });
+    // The web build fetches each asset over HTTP, and there are no `.meta` files to ask for first.
+    #[cfg(target_arch = "wasm32")]
+    let plugins = plugins.set(bevy::asset::AssetPlugin {
+        meta_check: bevy::asset::AssetMetaCheck::Never,
+        ..default()
+    });
     app
         .add_plugins((
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Zombies".into(),
-                    ..default()
-                }),
-                ..default()
-            }),
+            plugins,
             PhysicsPlugins::default(),
         ))
         .add_plugins((
@@ -48,6 +60,7 @@ fn main() -> AppExit {
             run::leave_run::LeaveRunPlugin,
             run::party::PartyPlugin,
             run::dev::DevPlugin,
+            ui::gui::GuiPlugin,
             ui::cheat_panel::CheatPanelPlugin,
             storage::settings::SettingsPlugin,
             ui::menu::MenuPlugin,

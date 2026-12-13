@@ -16,7 +16,6 @@ pub mod slots;
 
 use std::collections::HashMap;
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 
@@ -176,11 +175,9 @@ pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
-        let dir = FileAssetReader::get_base_path()
-            .join("assets")
-            .join(AUDIO_DIR);
+        let dir = crate::storage::assets::root().join(AUDIO_DIR);
         let stems: Vec<String> = Cue::ALL.iter().map(|cue| cue.stem()).collect();
-        let files = slots::list_files(&dir);
+        let files = crate::storage::assets::files_under(AUDIO_DIR);
         let check = slots::check_slots(stems.iter().map(String::as_str), &files);
         if !check.errors.is_empty() {
             error!(
