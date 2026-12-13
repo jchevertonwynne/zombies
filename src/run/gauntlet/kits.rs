@@ -6,9 +6,8 @@
 //! Like their Tracks, a Player's Kit helps only that Player, so in Co-op each machine's own Kit
 //! applies to its own `LocalPlayer`.
 
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
+use bevy_egui::egui;
 
 use super::boon::Family;
 use super::commendations::find as find_commendation;
@@ -18,8 +17,7 @@ use crate::economy::buy::Purchased;
 use crate::modifier::{Effect, Modifier, Source, Stat};
 use crate::players::player::Player;
 use crate::tuning::*;
-use crate::ui::hud::{ROUND_RED, text};
-use crate::ui::menu::{HINT_GREY, MenuButtonLook};
+use crate::ui::gui;
 use crate::weapons::mystery_box::MysteryBox;
 use crate::weapons::pack_a_punch::PackAPunch;
 use crate::weapons::weapon::StartingLoadout;
@@ -248,47 +246,31 @@ pub fn spend_first_buys(
     }
 }
 
-/// A Kit picker button on the Mode screen.
-#[derive(Component, Clone, Copy)]
-pub struct KitButton(Kit);
-
-const KIT_BUTTON_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
-
 /// The Kit picker, shown on the Mode screen beside the Armory button while Gauntlet is highlighted:
 /// a button per Kit with the picked one in red, a locked Kit greyed out, and a line saying what the
-/// picked Kit gives, or which Commendation earns a locked one.
-pub fn kit_picker(board: &mut ChildSpawnerCommands, file: &GauntletFile) {
+/// picked Kit gives, or which Commendation earns a locked one. Returns the Kit clicked.
+pub fn kit_picker(ui: &mut egui::Ui, file: &GauntletFile) -> Option<Kit> {
     let picked = chosen_kit(file);
-    board.spawn(text("KIT", 22.0, Color::WHITE));
-    board
-        .spawn(Node { column_gap: px(8.0), ..default() })
-        .with_children(|row| {
-            for kit in Kit::ALL {
-                let colour = if kit == picked {
-                    ROUND_RED
-                } else if kit.is_earned(file) {
-                    Color::WHITE
-                } else {
-                    HINT_GREY
-                };
-                row.spawn((
-                    Button,
-                    Hovered::default(),
-                    MenuButtonLook,
-                    KitButton(kit),
-                    Node {
-                        width: px(124.0),
-                        height: px(36.0),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                    BackgroundColor(KIT_BUTTON_IDLE),
-                ))
-                .with_child(text(kit.name(), 20.0, colour));
+    gui::label(ui, "KIT", 22.0, gui::TEXT_WHITE);
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for kit in Kit::ALL {
+            let colour = if kit == picked {
+                gui::ROUND_RED
+            } else if kit.is_earned(file) {
+                gui::TEXT_WHITE
+            } else {
+                gui::HINT_GREY
+            };
+            let words = egui::RichText::new(kit.name()).size(20.0).color(colour);
+            if ui.add(egui::Button::new(words).min_size(egui::vec2(124.0, 36.0))).clicked() {
+                clicked = Some(kit);
             }
-        });
-    board.spawn(text(kit_line(picked, file), 18.0, HINT_GREY));
+        }
+    });
+    gui::label(ui, &kit_line(picked, file), 18.0, gui::HINT_GREY);
+    clicked
 }
 
 /// What the line under the picker says: the picked Kit's gift.
@@ -309,11 +291,8 @@ fn kit_line(picked: Kit, file: &GauntletFile) -> String {
 }
 
 /// A click on a Kit button picks it for the next Run, if it's earned, and saves it with the file.
-pub fn pick_kit(activate: On<Activate>, buttons: Query<&KitButton>, mut file: ResMut<GauntletFile>) {
-    let Ok(&KitButton(kit)) = buttons.get(activate.entity) else {
-        return;
-    };
-    if !kit.is_earned(&file) || chosen_kit(&file) == kit {
+pub fn pick_kit(file: &mut GauntletFile, kit: Kit) {
+    if !kit.is_earned(file) || chosen_kit(file) == kit {
         return;
     }
     file.kit = Some(kit.id().to_string());
