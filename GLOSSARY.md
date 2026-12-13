@@ -430,7 +430,7 @@ _Avoid_: round vote, modifier pick
 
 **Twist**: What the Round Choice's second option does to its Round: Fog, Stampede, Swarm, Low Gravity or Drought. Surviving it (clearing the Round) raises the Rarity of the next Offer. No Twist repeats within an Act.
 
-**Challenge**: An optional goal on a Round, tied to a Family (Cold Steel, Clean Shots, Full Mag, Hold the Line, Tight Fist, Blitz). Only Player kills count toward one or break it. It fails the moment it's broken, never on a Down, and failing costs only the reward; meeting it raises the Rarity of the next Offer and guarantees a card of its Family. Meeting a Challenge and surviving a Twist in the same Round also gives an extra pick.
+**Challenge**: An optional goal on a Round, tied to a Family (Cold Steel, Clean Shots, Full Mag, Hold the Line, Tight Fist, Blitz). From Act 2 the Round Choice may also draw a hard Challenge (Bare Hands, Ghost Mag, Standstill, Lightning): each combines two rules or tightens a clock, and a met one pays an extra pick on its own. Only Player kills count toward one or break it. It fails the moment it's broken, never on a Down, and failing costs only the reward; meeting it raises the Rarity of the next Offer and guarantees a card of its Family. Meeting a Challenge and surviving a Twist in the same Round also gives an extra pick.
 
 **Reroll**: Paying Points to swap all 3 cards of a Boon Offer or Boss Offer for a fresh draw. Each Reroll in the same Offer costs double the one before, and the price starts over at the next Offer. A Pact Offer can't be Rerolled.
 

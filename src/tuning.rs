@@ -2582,6 +2582,13 @@ pub const GAUNTLET_BOTH_EXTRA_PICKS: u32 = 1;
 /// Blitz: seconds allowed per Zombie of the Horde, and the least it allows, from the first spawn.
 pub const GAUNTLET_BLITZ_SECS_PER_ZOMBIE: f32 = 1.5;
 pub const GAUNTLET_BLITZ_MIN_SECS: f32 = 45.0;
+/// Lightning (the hard Blitz): seconds allowed per Zombie, and the least it allows.
+pub const GAUNTLET_LIGHTNING_SECS_PER_ZOMBIE: f32 = 0.9;
+pub const GAUNTLET_LIGHTNING_MIN_SECS: f32 = 30.0;
+/// The first Act whose Round Choices may draw a hard Challenge.
+pub const GAUNTLET_HARD_CHALLENGE_FIRST_ACT: u32 = 2;
+/// Extra picks from the next Offer a met hard Challenge pays on its own.
+pub const GAUNTLET_HARD_EXTRA_PICKS: u32 = 1;
 /// Fog: how far the Player can see through it, in metres.
 pub const GAUNTLET_FOG_DISTANCE: f32 = 12.0;
 /// Swarm: the Horde's factor and the Alive Cap's addition.

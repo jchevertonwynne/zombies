@@ -133,16 +133,29 @@ pub enum ChallengeKind {
     HoldTheLine,
     TightFist,
     Blitz,
+    // The hard tiers (issue #591), appended so the wire's places in `ALL` hold.
+    /// Cold Steel and Tight Fist at once.
+    BareHands,
+    /// Clean Shots and Full Mag at once.
+    GhostMag,
+    /// Clean Shots and Hold the Line at once.
+    Standstill,
+    /// Blitz on a much shorter clock.
+    Lightning,
 }
 
 impl ChallengeKind {
-    pub const ALL: [ChallengeKind; 6] = [
+    pub const ALL: [ChallengeKind; 10] = [
         ChallengeKind::ColdSteel,
         ChallengeKind::CleanShots,
         ChallengeKind::FullMag,
         ChallengeKind::HoldTheLine,
         ChallengeKind::TightFist,
         ChallengeKind::Blitz,
+        ChallengeKind::BareHands,
+        ChallengeKind::GhostMag,
+        ChallengeKind::Standstill,
+        ChallengeKind::Lightning,
     ];
 
     /// This Challenge's place in `ALL`, which is what it is called on the wire.
@@ -162,6 +175,10 @@ impl ChallengeKind {
             ChallengeKind::HoldTheLine => "Hold the Line",
             ChallengeKind::TightFist => "Tight Fist",
             ChallengeKind::Blitz => "Blitz",
+            ChallengeKind::BareHands => "Bare Hands",
+            ChallengeKind::GhostMag => "Ghost Mag",
+            ChallengeKind::Standstill => "Standstill",
+            ChallengeKind::Lightning => "Lightning",
         }
     }
 
@@ -174,6 +191,10 @@ impl ChallengeKind {
             ChallengeKind::HoldTheLine => "Hold your Zone",
             ChallengeKind::TightFist => "Spend no Points",
             ChallengeKind::Blitz => "Clear it fast",
+            ChallengeKind::BareHands => "Knife only, spend no Points",
+            ChallengeKind::GhostMag => "Headshots only, never reload",
+            ChallengeKind::Standstill => "Headshots only, hold your Zone",
+            ChallengeKind::Lightning => "Clear it very fast",
         }
     }
 
@@ -186,6 +207,50 @@ impl ChallengeKind {
             ChallengeKind::HoldTheLine => Family::Grit,
             ChallengeKind::TightFist => Family::Gold,
             ChallengeKind::Blitz => Family::Ember,
+            ChallengeKind::BareHands => Family::Blade,
+            ChallengeKind::GhostMag => Family::Spark,
+            ChallengeKind::Standstill => Family::Grit,
+            ChallengeKind::Lightning => Family::Ember,
+        }
+    }
+
+    /// Whether this is a hard tier: it is drawn only from Act `GAUNTLET_HARD_CHALLENGE_FIRST_ACT`
+    /// on, and pays an extra pick on its own.
+    pub fn is_hard(self) -> bool {
+        matches!(self, ChallengeKind::BareHands | ChallengeKind::GhostMag | ChallengeKind::Standstill | ChallengeKind::Lightning)
+    }
+
+    /// Only knife kills are allowed.
+    fn knife_only(self) -> bool {
+        matches!(self, ChallengeKind::ColdSteel | ChallengeKind::BareHands)
+    }
+
+    /// Only headshot kills are allowed.
+    fn headshots_only(self) -> bool {
+        matches!(self, ChallengeKind::CleanShots | ChallengeKind::GhostMag | ChallengeKind::Standstill)
+    }
+
+    /// Any Reload breaks it.
+    fn no_reload(self) -> bool {
+        matches!(self, ChallengeKind::FullMag | ChallengeKind::GhostMag)
+    }
+
+    /// Any purchase breaks it.
+    fn no_spend(self) -> bool {
+        matches!(self, ChallengeKind::TightFist | ChallengeKind::BareHands)
+    }
+
+    /// Leaving the Zone the Round started in breaks it.
+    fn holds_zone(self) -> bool {
+        matches!(self, ChallengeKind::HoldTheLine | ChallengeKind::Standstill)
+    }
+
+    /// The clock it runs against: seconds allowed per Zombie, and the least it allows.
+    fn clock(self) -> Option<(f32, f32)> {
+        match self {
+            ChallengeKind::Blitz => Some((GAUNTLET_BLITZ_SECS_PER_ZOMBIE, GAUNTLET_BLITZ_MIN_SECS)),
+            ChallengeKind::Lightning => Some((GAUNTLET_LIGHTNING_SECS_PER_ZOMBIE, GAUNTLET_LIGHTNING_MIN_SECS)),
+            _ => None,
         }
     }
 }
@@ -194,27 +259,27 @@ impl ChallengeKind {
 /// `Attack::Bullet` (Weapons and Lethals) and `Attack::Knife`, count toward a Challenge or break
 /// it: every other kill is neutral.
 pub fn kill_breaks(kind: ChallengeKind, attack: Attack, headshot: bool) -> bool {
-    match (kind, attack) {
-        (ChallengeKind::ColdSteel, Attack::Bullet) => true,
-        (ChallengeKind::CleanShots, Attack::Knife) => true,
-        (ChallengeKind::CleanShots, Attack::Bullet) => !headshot,
+    match attack {
+        Attack::Bullet => kind.knife_only() || (kind.headshots_only() && !headshot),
+        Attack::Knife => kind.headshots_only(),
         _ => false,
     }
 }
 
 /// Whether a kill by `attack` counts toward `kind`'s progress against the Horde.
 pub fn kill_counts(kind: ChallengeKind, attack: Attack, headshot: bool) -> bool {
-    match (kind, attack) {
-        (_, Attack::Bullet | Attack::Knife) if kill_breaks(kind, attack, headshot) => false,
-        (ChallengeKind::ColdSteel, attack) => attack == Attack::Knife,
-        (ChallengeKind::CleanShots, attack) => attack == Attack::Bullet && headshot,
-        (_, attack) => matches!(attack, Attack::Bullet | Attack::Knife),
-    }
+    matches!(attack, Attack::Bullet | Attack::Knife) && !kill_breaks(kind, attack, headshot)
 }
 
 /// Blitz's allowance, in seconds from the Round's first spawn, for a Horde of `horde`.
 pub fn blitz_limit_secs(horde: u32) -> f32 {
-    (GAUNTLET_BLITZ_SECS_PER_ZOMBIE * horde as f32).max(GAUNTLET_BLITZ_MIN_SECS)
+    clock_limit_secs(ChallengeKind::Blitz, horde)
+}
+
+/// The allowance of a Challenge with a clock (Blitz, Lightning), for a Horde of `horde`.
+pub fn clock_limit_secs(kind: ChallengeKind, horde: u32) -> f32 {
+    let (per_zombie, least) = kind.clock().unwrap_or((GAUNTLET_BLITZ_SECS_PER_ZOMBIE, GAUNTLET_BLITZ_MIN_SECS));
+    (per_zombie * horde as f32).max(least)
 }
 
 /// Whether a Challenge is still on, broken, or met.
@@ -288,12 +353,12 @@ impl ChallengeRun {
 
     /// A Reload finished, the automatic one included. Returns whether it just broke.
     pub fn reloaded(&mut self) -> bool {
-        self.kind == ChallengeKind::FullMag && self.breach()
+        self.kind.no_reload() && self.breach()
     }
 
     /// Points spent on something with a price. Returns whether it just broke.
     pub fn spent(&mut self, price: u64) -> bool {
-        self.kind == ChallengeKind::TightFist && price > 0 && self.breach()
+        self.kind.no_spend() && price > 0 && self.breach()
     }
 
     /// The Player's Zone now. Returns whether it just broke.
@@ -305,7 +370,7 @@ impl ChallengeRun {
     /// `player`'s Zone now: any Player leaving the Zone they started in breaks it. Returns whether
     /// it just broke.
     pub fn in_zone_of(&mut self, player: Entity, zone: ZoneId) -> bool {
-        if self.kind != ChallengeKind::HoldTheLine {
+        if !self.kind.holds_zone() {
             return false;
         }
         match self.zones.iter().find(|(held, _)| *held == player) {
@@ -320,19 +385,20 @@ impl ChallengeRun {
     /// `dt` seconds pass in a Round with `horde` Zombies, whose first has spawned or not. Returns
     /// whether it just broke.
     pub fn tick(&mut self, dt: f32, horde: u32, spawned: bool) -> bool {
-        if self.kind != ChallengeKind::Blitz || !spawned {
+        if self.kind.clock().is_none() || !spawned {
             return false;
         }
         let clock = self.clock.get_or_insert(0.0);
         *clock += dt;
-        *clock > blitz_limit_secs(horde) && self.breach()
+        *clock > clock_limit_secs(self.kind, horde) && self.breach()
     }
 
     /// The seconds Blitz has left, once it's started.
     pub fn time_left(&self, horde: u32) -> Option<f32> {
         let horde = self.told_horde.unwrap_or(horde);
-        (self.kind == ChallengeKind::Blitz)
-            .then(|| self.told_left.unwrap_or_else(|| (blitz_limit_secs(horde) - self.clock.unwrap_or(0.0)).max(0.0)))
+        self.kind
+            .clock()
+            .map(|_| self.told_left.unwrap_or_else(|| (clock_limit_secs(self.kind, horde) - self.clock.unwrap_or(0.0)).max(0.0)))
     }
 
     /// The Host's Blitz seconds left in tenths, once the clock has started: what clients are told.
@@ -421,6 +487,12 @@ impl ActHistory {
 
 /// One of `all` not in `used` and not `skip`, uniformly. If all of them are used, the pool starts
 /// over: the Act has more Rounds than Twists and Challenges.
+/// The Challenges an Act's Round Choice may draw: the hard tiers join from
+/// `GAUNTLET_HARD_CHALLENGE_FIRST_ACT`.
+fn challenge_pool(act: u32) -> Vec<ChallengeKind> {
+    ChallengeKind::ALL.into_iter().filter(|kind| !kind.is_hard() || act >= GAUNTLET_HARD_CHALLENGE_FIRST_ACT).collect()
+}
+
 fn pick<T: Copy + PartialEq>(all: &[T], used: &[T], skip: Option<T>, roll: &mut impl FnMut(f64) -> f64) -> T {
     let fresh: Vec<T> = all.iter().copied().filter(|x| !used.contains(x) && Some(*x) != skip).collect();
     let pool = if fresh.is_empty() { all.iter().copied().filter(|x| Some(*x) != skip).collect() } else { fresh };
@@ -432,11 +504,12 @@ fn pick<T: Copy + PartialEq>(all: &[T], used: &[T], skip: Option<T>, roll: &mut 
 /// a Challenge `GAUNTLET_TWIST_CHALLENGE_CHANCE` of the time). No Twist or Challenge repeats
 /// within the Act, and the two never share a Challenge.
 pub fn draw_round_choice(history: &ActHistory, mut roll: impl FnMut(f64) -> f64) -> [RoundOption; 2] {
+    let pool = challenge_pool(history.act);
     let safe = (roll(1.0) < GAUNTLET_SAFE_CHALLENGE_CHANCE)
-        .then(|| pick(&ChallengeKind::ALL, &history.challenges, None, &mut roll));
+        .then(|| pick(&pool, &history.challenges, None, &mut roll));
     let twist = pick(&Twist::ALL, &history.twists, None, &mut roll);
     let twisted =
-        (roll(1.0) < GAUNTLET_TWIST_CHALLENGE_CHANCE).then(|| pick(&ChallengeKind::ALL, &history.challenges, safe, &mut roll));
+        (roll(1.0) < GAUNTLET_TWIST_CHALLENGE_CHANCE).then(|| pick(&pool, &history.challenges, safe, &mut roll));
     [RoundOption { twist: None, challenge: safe }, RoundOption { twist: Some(twist), challenge: twisted }]
 }
 
@@ -474,15 +547,19 @@ impl Boost {
 pub fn reward(survived_twist: bool, met: Option<ChallengeKind>) -> Boost {
     Boost {
         rarity_bump: survived_twist || met.is_some(),
-        extra_picks: if survived_twist && met.is_some() { GAUNTLET_BOTH_EXTRA_PICKS } else { 0 },
+        extra_picks: if survived_twist && met.is_some() { GAUNTLET_BOTH_EXTRA_PICKS } else { 0 }
+            + u32::from(met.is_some_and(ChallengeKind::is_hard)) * GAUNTLET_HARD_EXTRA_PICKS,
         families: met.map(ChallengeKind::family).into_iter().collect(),
     }
 }
 
 /// What a Round Choice panel promises for `option`.
 pub fn reward_line(option: RoundOption) -> &'static str {
+    let hard = option.challenge.is_some_and(ChallengeKind::is_hard);
     match (option.twist.is_some(), option.challenge.is_some()) {
+        (true, true) if hard => "+1 Rarity next Offer, and two extra picks",
         (true, true) => "+1 Rarity next Offer, and an extra pick for both",
+        (false, true) if hard => "+1 Rarity next Offer, and an extra pick (hard)",
         (false, false) => "No reward",
         _ => "+1 Rarity next Offer",
     }
@@ -1619,6 +1696,60 @@ mod tests {
                 assert!(!kill_counts(kind, neutral, true), "{kind:?} {neutral:?}");
             }
         }
+    }
+
+    #[test]
+    fn hard_challenges_combine_their_parts_rules() {
+        use ChallengeKind::*;
+        assert!(kill_breaks(BareHands, Attack::Bullet, true) && !kill_breaks(BareHands, Attack::Knife, false));
+        assert!(kill_breaks(GhostMag, Attack::Knife, true) && kill_breaks(GhostMag, Attack::Bullet, false));
+        assert!(kill_counts(GhostMag, Attack::Bullet, true));
+        assert!(kill_breaks(Standstill, Attack::Bullet, false) && kill_counts(Standstill, Attack::Bullet, true));
+        let mut run = ChallengeRun::new(BareHands);
+        assert!(run.spent(100) && run.standing == Standing::Broken);
+        let mut run = ChallengeRun::new(GhostMag);
+        assert!(run.reloaded());
+        let mut run = ChallengeRun::new(Standstill);
+        assert!(!run.in_zone(ZoneId(1)) && run.in_zone(ZoneId(2)));
+    }
+
+    #[test]
+    fn lightning_runs_a_shorter_clock_than_blitz() {
+        assert!(clock_limit_secs(ChallengeKind::Lightning, 40) < blitz_limit_secs(40));
+        assert_eq!(clock_limit_secs(ChallengeKind::Lightning, 5), GAUNTLET_LIGHTNING_MIN_SECS);
+        let mut run = ChallengeRun::new(ChallengeKind::Lightning);
+        assert!(!run.tick(clock_limit_secs(ChallengeKind::Lightning, 40) - 1.0, 40, true));
+        assert!(run.tick(2.0, 40, true), "Lightning breaks before Blitz would");
+        assert!(run.time_left(40).is_some());
+    }
+
+    #[test]
+    fn hard_challenges_come_from_the_second_act_and_pay_an_extra_pick() {
+        for seed in 0..300 {
+            for act in [0, 1] {
+                let history = ActHistory { act, ..ActHistory::default() };
+                for option in draw_round_choice(&history, seeded(seed)) {
+                    assert!(!option.challenge.is_some_and(ChallengeKind::is_hard), "act {act} seed {seed}");
+                }
+            }
+        }
+        let history = ActHistory { act: GAUNTLET_HARD_CHALLENGE_FIRST_ACT, ..ActHistory::default() };
+        let drawn_hard = (0..300)
+            .flat_map(|seed| draw_round_choice(&history, seeded(seed)))
+            .any(|option| option.challenge.is_some_and(ChallengeKind::is_hard));
+        assert!(drawn_hard);
+        assert_eq!(reward(false, Some(ChallengeKind::Blitz)).extra_picks, 0);
+        assert_eq!(reward(false, Some(ChallengeKind::Lightning)).extra_picks, GAUNTLET_HARD_EXTRA_PICKS);
+        assert_eq!(reward(true, Some(ChallengeKind::GhostMag)).extra_picks, GAUNTLET_BOTH_EXTRA_PICKS + GAUNTLET_HARD_EXTRA_PICKS);
+    }
+
+    #[test]
+    fn challenges_keep_their_wire_places() {
+        for (index, kind) in ChallengeKind::ALL.into_iter().enumerate() {
+            assert_eq!(usize::from(kind.index()), index);
+            assert_eq!(ChallengeKind::from_index(kind.index()), Some(kind));
+        }
+        assert_eq!(ChallengeKind::from_index(5), Some(ChallengeKind::Blitz));
     }
 
     #[test]
