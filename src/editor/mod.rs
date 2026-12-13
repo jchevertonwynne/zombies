@@ -36,6 +36,7 @@ mod ops;
 mod panels;
 mod parts_view;
 mod paths;
+mod pieces;
 mod preview;
 mod settings_panel;
 mod tools;
@@ -587,5 +588,7 @@ fn camera_orders(mut editor: ResMut<Editor>, mut cameras: Query<&mut Fly>) {
 
 #[cfg(test)]
 mod mechanics_tests;
+#[cfg(test)]
+mod pieces_tests;
 #[cfg(test)]
 mod tests;

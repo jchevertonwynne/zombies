@@ -11,6 +11,7 @@ use crate::storage::map_file::model::MapFile;
 
 use super::mapwide::{self, Coat};
 use super::mechanics::{self, Kind};
+use super::pieces;
 use super::{Editor, benching, capture};
 
 const ERROR: egui::Color32 = egui::Color32::from_rgb(255, 110, 90);
@@ -302,51 +303,315 @@ fn wing_parts(ui: &mut egui::Ui, map: &mut MapFile, geometry: &crate::maps::geom
     said
 }
 
-fn piece_parts(ui: &mut egui::Ui, map: &mut MapFile) -> Option<String> {
-    let mut said = None;
-    let mut remove = None;
-    let zones = zone_names(map);
-    for (n, piece) in map.mechanics.pieces.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            ui.label(format!("Piece {} in {}", n + 1, zones.get(usize::from(piece.zone)).map_or("?", |(_, name)| name.as_str())));
-            if ui.small_button("Remove").clicked() {
-                remove = Some(n);
+type Edit = Box<dyn FnOnce(&mut MapFile) -> Result<(), String>>;
+
+fn number(ui: &mut egui::Ui, value: &mut f32) -> bool {
+    ui.add(
+        egui::DragValue::new(value)
+            .speed(0.05)
+            .range(-FAR..=FAR)
+            .max_decimals(3),
+    )
+    .changed()
+}
+
+fn numbers(ui: &mut egui::Ui, label: &str, values: &mut [f32]) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        for v in values {
+            number(ui, v);
+        }
+    });
+}
+
+/// A drop-down of `0..count` numbers, each named by `name`, that changes `value`.
+fn index_box(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut u8,
+    count: usize,
+    name: impl Fn(usize) -> String,
+) -> bool {
+    let before = *value;
+    egui::ComboBox::from_label(label)
+        .selected_text(name(usize::from(*value)))
+        .show_ui(ui, |ui| {
+            for n in 0..count.min(256) {
+                ui.selectable_value(value, n as u8, name(n));
             }
         });
+    *value != before
+}
+
+fn piece_parts(ui: &mut egui::Ui, map: &mut MapFile) -> Option<String> {
+    let mut said = None;
+    let mut edits: Vec<Edit> = Vec::new();
+    let zones = zone_names(map);
+    let zone_name = |n: usize| {
+        zones
+            .get(n)
+            .map_or_else(|| "?".to_string(), |(_, name)| name.clone())
+    };
+    for n in 0..map.mechanics.pieces.len() {
+        let mut piece = map.mechanics.pieces[n].clone();
+        let rests = piece.rests.len();
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.strong(format!("Piece {}", n + 1));
+            if ui.small_button("Remove").clicked() {
+                edits.push(Box::new(move |map| {
+                    mechanics::remove_piece(map, n);
+                    Ok(())
+                }));
+            }
+        });
+        index_box(
+            ui,
+            &format!("Piece {} Zone", n + 1),
+            &mut piece.zone,
+            zones.len(),
+            zone_name,
+        );
+        let mut driven = pieces::driver(&piece);
+        egui::ComboBox::from_label(format!("Piece {} driver", n + 1))
+            .selected_text(driven.label())
+            .show_ui(ui, |ui| {
+                for d in pieces::Driver::ALL {
+                    ui.selectable_value(&mut driven, d, d.label());
+                }
+            });
+        if driven != pieces::driver(&piece) {
+            edits.push(Box::new(move |map| pieces::set_driver(map, n, driven)));
+        }
+        index_box(
+            ui,
+            &format!("Piece {} starts at Rest", n + 1),
+            &mut piece.start,
+            rests,
+            |r| format!("Rest {}", r + 1),
+        );
+        let mut gated = piece.door.is_some();
+        if ui
+            .checkbox(
+                &mut gated,
+                "Joins only while a gate Door between two Zones is open",
+            )
+            .changed()
+        {
+            piece.door = gated.then(|| (0, 1.min(zones.len().saturating_sub(1)) as u8));
+        }
+        if let Some((a, b)) = &mut piece.door {
+            ui.horizontal(|ui| {
+                index_box(ui, "gate Zone", a, zones.len(), zone_name);
+                index_box(ui, "and Zone", b, zones.len(), zone_name);
+            });
+        }
+        ui.label("Leaves");
         for (l, leaf) in piece.leaves.iter_mut().enumerate() {
-            for (label, value) in [("Leaf hinge", &mut leaf.hinge), ("Leaf size", &mut leaf.size)] {
+            ui.horizontal(|ui| {
+                ui.label(format!("Leaf {}", l + 1));
+                ui.checkbox(&mut leaf.hinged, "hinged (turns about its hinge)");
+                if ui.small_button("Remove").clicked() {
+                    edits.push(Box::new(move |map| pieces::remove_leaf(map, n, l)));
+                }
+            });
+            numbers(ui, "  hinge", &mut leaf.hinge);
+            numbers(ui, "  size", &mut leaf.size);
+            numbers(ui, "  centre from hinge", &mut leaf.offset);
+            if !leaf.hinged {
+                let mut rail = leaf.rail;
                 ui.horizontal(|ui| {
-                    ui.label(format!("{label} {}", l + 1));
-                    for v in value.iter_mut() {
-                        ui.add(egui::DragValue::new(v).speed(0.05).range(-FAR..=FAR).max_decimals(3));
+                    ui.label("  rail direction x, z");
+                    let moved = number(ui, &mut rail[0]) | number(ui, &mut rail[1]);
+                    if moved {
+                        edits.push(Box::new(move |map| {
+                            pieces::set_rail(map, n, l, rail);
+                            Ok(())
+                        }));
                     }
                 });
             }
         }
+        if ui.button("Add a Leaf").clicked() {
+            edits.push(Box::new(move |map| pieces::add_leaf(map, n)));
+        }
+        ui.label(
+            "Rests: how far each Leaf slides (or its yaw, if hinged), and the Zones it joins there",
+        );
         for (r, rest) in piece.rests.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(format!("Rest {} slides each Leaf to", r + 1));
+                ui.label(format!("Rest {}", r + 1));
                 for v in &mut rest.at {
-                    ui.add(egui::DragValue::new(v).speed(0.05).range(-FAR..=FAR).max_decimals(3));
+                    number(ui, v);
+                }
+                if ui.small_button("Remove").clicked() {
+                    edits.push(Box::new(move |map| pieces::remove_rest(map, n, r)));
                 }
             });
-        }
-        for (v, lever) in piece.levers.iter_mut().enumerate() {
+            for (j, (a, b)) in rest.joins.clone().into_iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "  joins {} and {}",
+                        zone_name(usize::from(a)),
+                        zone_name(usize::from(b))
+                    ));
+                    if ui.small_button("Remove join").clicked() {
+                        edits.push(Box::new(move |map| {
+                            pieces::remove_join(map, n, r, j);
+                            Ok(())
+                        }));
+                    }
+                });
+            }
+            let draft_id = ui.id().with(("join", n, r));
+            let mut draft: (u8, u8) = ui
+                .data(|data| data.get_temp(draft_id))
+                .unwrap_or((0, 1.min(zones.len().saturating_sub(1)) as u8));
             ui.horizontal(|ui| {
-                ui.label(format!("Lever {} at", v + 1));
-                for c in &mut lever.at {
-                    ui.add(egui::DragValue::new(c).speed(0.05).range(-FAR..=FAR).max_decimals(3));
+                index_box(
+                    ui,
+                    &format!("join {} / {} A", n + 1, r + 1),
+                    &mut draft.0,
+                    zones.len(),
+                    zone_name,
+                );
+                index_box(ui, "B", &mut draft.1, zones.len(), zone_name);
+                if ui.small_button("Add join").clicked() {
+                    let (a, b) = draft;
+                    edits.push(Box::new(move |map| pieces::add_join(map, n, r, a, b)));
                 }
             });
+            ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        }
+        if ui.button("Add a Rest").clicked() {
+            edits.push(Box::new(move |map| pieces::add_rest(map, n)));
+        }
+        match driven {
+            pieces::Driver::Levers => {
+                for (v, lever) in piece.levers.iter_mut().enumerate() {
+                    numbers(ui, &format!("Lever {} at", v + 1), &mut lever.at);
+                    ui.horizontal(|ui| {
+                        index_box(
+                            ui,
+                            &format!("Lever {} Zone", v + 1),
+                            &mut lever.zone,
+                            zones.len(),
+                            zone_name,
+                        );
+                        if ui.small_button("Remove").clicked() {
+                            edits.push(Box::new(move |map| pieces::remove_lever(map, n, v)));
+                        }
+                    });
+                }
+                if ui.button("Add a Lever").clicked() {
+                    edits.push(Box::new(move |map| pieces::add_lever(map, n)));
+                }
+            }
+            pieces::Driver::Wheels => {
+                for (w, wheel) in piece.wheels.iter_mut().enumerate() {
+                    numbers(ui, &format!("Wheel {} at", w + 1), &mut wheel.at);
+                    ui.horizontal(|ui| {
+                        index_box(
+                            ui,
+                            &format!("Wheel {} Zone", w + 1),
+                            &mut wheel.zone,
+                            zones.len(),
+                            zone_name,
+                        );
+                        index_box(
+                            ui,
+                            &format!("Wheel {} rolls to", w + 1),
+                            &mut wheel.rest,
+                            rests,
+                            |r| format!("Rest {}", r + 1),
+                        );
+                        if ui.small_button("Remove").clicked() {
+                            edits.push(Box::new(move |map| pieces::remove_wheel(map, n, w)));
+                        }
+                    });
+                }
+                if ui.button("Add a Wheel at Rest 1").clicked() {
+                    edits.push(Box::new(move |map| pieces::add_wheel(map, n, 0)));
+                }
+            }
+            pieces::Driver::Tide => {
+                if let Some(by_phase) = &mut piece.tide {
+                    for (phase, name) in
+                        ["Low", "Rising", "High", "Falling"].into_iter().enumerate()
+                    {
+                        index_box(
+                            ui,
+                            &format!("at {name} Tide"),
+                            &mut by_phase[phase],
+                            rests,
+                            |r| format!("Rest {}", r + 1),
+                        );
+                    }
+                }
+            }
+        }
+        ui.label("Path edges open only at a Rest");
+        for (e, edge) in map
+            .nav
+            .rest_edges
+            .iter()
+            .enumerate()
+            .filter(|(_, edge)| usize::from(edge.piece) == n)
+        {
+            let mut edge = edge.clone();
+            let before = edge.clone();
+            ui.horizontal(|ui| {
+                ui.label(format!("Edge {}", e + 1));
+                if ui.small_button("Remove").clicked() {
+                    edits.push(Box::new(move |map| {
+                        pieces::remove_rest_edge(map, e);
+                        Ok(())
+                    }));
+                }
+            });
+            numbers(ui, "  from", &mut edge.a);
+            numbers(ui, "  to", &mut edge.b);
+            index_box(
+                ui,
+                &format!("  edge {} open at", e + 1),
+                &mut edge.rest,
+                rests,
+                |r| format!("Rest {}", r + 1),
+            );
+            if edge != before {
+                edits.push(Box::new(move |map| {
+                    if let Some(slot) = map.nav.rest_edges.get_mut(e) {
+                        *slot = edge;
+                    }
+                    Ok(())
+                }));
+            }
+        }
+        ui.horizontal(|ui| {
+            for r in 0..rests {
+                if ui
+                    .small_button(format!("Add an edge at Rest {}", r + 1))
+                    .clicked()
+                {
+                    edits.push(Box::new(move |map| pieces::add_rest_edge(map, n, r)));
+                }
+            }
+        });
+        // Direct edits go in first, then the structural ones in the order they were asked.
+        if piece != map.mechanics.pieces[n] {
+            map.mechanics.pieces[n] = piece;
         }
     }
-    if let Some(n) = remove {
-        mechanics::remove_piece(map, n);
+    for edit in edits {
+        if let Err(why) = edit(map) {
+            said = Some(why);
+        }
     }
+    ui.separator();
     if ui.button("Add a Piece in the first Zone").clicked() {
         said = mechanics::add_piece(map, 0).err();
     }
-    ui.weak("Pieces are drawn in the world in orange, a sphere at each Lever.");
+    ui.weak("Pieces are drawn in the world in orange (hinged Leaves at Rest 1's yaw), a sphere at each Lever. Zone joins and path edges are the Zones and spots the Piece opens while it stands at that Rest.");
     said
 }
 
