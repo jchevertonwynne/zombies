@@ -634,6 +634,27 @@ fn catalogue_list(ui: &mut egui::Ui, editor: &mut Editor) {
             }
         });
     }
+    let models: Vec<(usize, String)> = editor
+        .doc
+        .map()
+        .assets
+        .iter()
+        .enumerate()
+        .filter(|(_, asset)| asset.kind == crate::storage::map_file::model::AssetKind::Model)
+        .map(|(n, asset)| (n, format!("Your model {}", asset.hash.get(..8).unwrap_or(&asset.hash))))
+        .collect();
+    if !models.is_empty() {
+        egui::CollapsingHeader::new("Your models").id_salt(("catalogue", "models")).show(ui, |ui| {
+            for (n, name) in models {
+                if ui.selectable_label(editor.placing == Some(catalogue::Entry::Model(n)), name).clicked() {
+                    editor.placing = Some(catalogue::Entry::Model(n));
+                    editor.sketch = None;
+                    editor.path_tool = None;
+                    editor.edge_from = None;
+                }
+            }
+        });
+    }
     ui.weak("Jump Pads and Ziplines can't yet be played from a Map File.");
 }
 

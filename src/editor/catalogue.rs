@@ -36,6 +36,8 @@ const SWITCH_UP: f32 = 1.3;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Entry {
     Prop(PropKind),
+    /// The Player's own model: the `n`th of the Map's assets, which is a model.
+    Model(usize),
     Infill,
     Lamp,
     Spawn(SpawnKind),
@@ -97,6 +99,7 @@ pub fn all_sections() -> Vec<(&'static str, Vec<Entry>)> {
 pub fn label(entry: Entry) -> String {
     match entry {
         Entry::Prop(kind) => format!("{kind:?}"),
+        Entry::Model(_) => "Your model".into(),
         Entry::Infill => "Infill".into(),
         Entry::Lamp => "Lamp".into(),
         Entry::Spawn(kind) => format!("{kind:?} Spawn Point"),
@@ -208,6 +211,9 @@ pub fn place(map: &mut MapFile, geometry: &Geometry, entry: Entry, point: Vec3, 
     if let Entry::Cut(gap) = entry {
         return cuts::place(map, geometry, gap, point, wall, grid);
     }
+    if let Entry::Model(_) = entry {
+        return Err("a model of your own is placed by the editor, which knows where its files are".into());
+    }
     if let Entry::WallWeapon(_) | Entry::EquipmentWall(_) = entry {
         return hang(map, entry, point, wall, grid);
     }
@@ -309,7 +315,7 @@ pub fn place(map: &mut MapFile, geometry: &Geometry, entry: Entry, point: Vec3, 
             map.machines.mainframe = Some(Mainframe { at: Placement { at: point.to_array(), yaw }, arrival, hounds: arrival, holding });
             Item::Mainframe
         }
-        Entry::WallWeapon(_) | Entry::EquipmentWall(_) | Entry::Cut(_) => unreachable!("hung or cut above"),
+        Entry::WallWeapon(_) | Entry::EquipmentWall(_) | Entry::Cut(_) | Entry::Model(_) => unreachable!("hung, cut or a model, above"),
     })
 }
 
