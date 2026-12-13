@@ -14,7 +14,6 @@ use crate::maps::map::zones;
 use std::collections::HashMap;
 
 use bevy::asset::LoadState;
-use bevy::asset::io::file::FileAssetReader;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
@@ -616,7 +615,7 @@ pub(crate) fn on_disk(path: &str) -> bool {
     if path.starts_with("map://") {
         return crate::maps::custom_assets::is_registered(path);
     }
-    FileAssetReader::get_base_path().join("assets").join(path).is_file()
+    crate::storage::assets::has(path)
 }
 
 /// An image that repeats across the piece, sharp at a glancing angle.

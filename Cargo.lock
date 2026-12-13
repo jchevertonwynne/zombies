@@ -9866,6 +9866,7 @@ dependencies = [
  "bevy_egui",
  "bevy_transform_interpolation",
  "bytes",
+ "getrandom 0.4.3",
  "iroh",
  "libm",
  "pathfinding",
@@ -9880,6 +9881,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "web-time",
 ]
 
 [[package]]

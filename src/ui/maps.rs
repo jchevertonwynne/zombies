@@ -7,7 +7,6 @@
 
 use std::path::PathBuf;
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
@@ -113,7 +112,7 @@ impl Plugin for MapMenusPlugin {
 }
 
 fn read(settings: &Settings, save_dir: &SaveDir) -> Library {
-    Library::load(save_dir.0.as_deref(), &FileAssetReader::get_base_path().join("assets"), &settings.name)
+    Library::load(save_dir.0.as_deref(), &crate::storage::assets::root(), &settings.name)
 }
 
 /// Before the Mode screen is built: reads the Maps and starts checking the Custom Map picked, if

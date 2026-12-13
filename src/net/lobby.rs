@@ -4,7 +4,7 @@
 //! A Host puts its Room on the list and says every few seconds that it is still there; a
 //! Player reads the list, or finds a Room by its code, and dials the Host it picks.
 //! Nothing of a Run goes by way of the lobby. Asking it anything waits on the network,
-//! so it is done on `transport::runtime` and the answers are picked up here a frame or
+//! so it is done on `transport::runtime` (the browser's event loop in the web build) and the answers are picked up here a frame or
 //! more later. What is asked sits behind `LobbyApi`, so tests use a stand-in.
 //!
 //! The request and answer types are copied from Block Racers' `lobby-api` crate (0.1.0),
@@ -19,6 +19,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::protocol::PROTOCOL;
+#[cfg(not(target_arch = "wasm32"))]
 use super::transport::runtime;
 use crate::run::mode::Mode;
 use crate::tuning::*;
@@ -170,12 +171,68 @@ pub trait LobbyApi: Send + Sync + 'static {
     fn close(&self, listed: &Registered) -> Reply<()>;
 }
 
+/// Waits on `ask` off the frame: on the network's threads natively, and on the browser's event
+/// loop in the web build.
+fn spawn(ask: impl Future<Output = ()> + Send + 'static) {
+    #[cfg(not(target_arch = "wasm32"))]
+    runtime().spawn(ask);
+    #[cfg(target_arch = "wasm32")]
+    bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
+        .spawn(ask)
+        .detach();
+}
+
+/// The web build's lobby, which has no Co-op to list (see ADR 0012): every ask fails at once, so
+/// the Room list says why rather than standing empty.
+#[cfg(target_arch = "wasm32")]
+pub struct Http;
+
+#[cfg(target_arch = "wasm32")]
+impl Http {
+    pub fn new() -> Self {
+        Http
+    }
+
+    fn refused<T: Send + 'static>() -> Reply<T> {
+        Box::pin(async {
+            Err(LobbyError::Unreached(
+                super::transport::NO_COOP.to_string(),
+            ))
+        })
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl LobbyApi for Http {
+    fn list(&self) -> Reply<Vec<Listed>> {
+        Self::refused()
+    }
+
+    fn find(&self, _code: &str) -> Reply<Option<Listed>> {
+        Self::refused()
+    }
+
+    fn register(&self, _ask: Register) -> Reply<Registered> {
+        Self::refused()
+    }
+
+    fn beat(&self, _listed: &Registered, _status: Status) -> Reply<()> {
+        Self::refused()
+    }
+
+    fn close(&self, _listed: &Registered) -> Reply<()> {
+        Self::refused()
+    }
+}
+
 /// The lobby over HTTPS.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Http {
     url: String,
     client: reqwest::Client,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Http {
     pub fn new() -> Self {
         // The runtime's making is also what readies the client for HTTPS.
@@ -187,10 +244,12 @@ impl Http {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn unreached(error: reqwest::Error) -> LobbyError {
     LobbyError::Unreached(error.to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn answered(
     sent: Result<reqwest::Response, reqwest::Error>,
 ) -> Result<reqwest::Response, LobbyError> {
@@ -202,6 +261,7 @@ async fn answered(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl LobbyApi for Http {
     fn list(&self) -> Reply<Vec<Listed>> {
         let request = self.client.get(format!(
@@ -348,7 +408,7 @@ impl LobbyClient {
         heard: impl FnOnce(T) -> Heard + Send + 'static,
     ) {
         let tell = self.tell.clone();
-        runtime().spawn(async move {
+        spawn(async move {
             let _ = tell.send(match ask.await {
                 Ok(answer) => heard(answer),
                 Err(LobbyError::Refused(404)) => Heard::Forgotten,
@@ -387,7 +447,7 @@ impl LobbyClient {
         self.last_status = None;
         if let Some(listed) = self.listed.take() {
             let closing = self.api.close(&listed);
-            runtime().spawn(async move { drop(closing.await) });
+            spawn(async move { drop(closing.await) });
         }
     }
 
@@ -397,9 +457,13 @@ impl LobbyClient {
         self.told = None;
         if let Some(listed) = self.listed.take() {
             let closing = self.api.close(&listed);
+            #[cfg(not(target_arch = "wasm32"))]
             let _ = runtime().block_on(async {
                 tokio::time::timeout(std::time::Duration::from_secs(2), closing).await
             });
+            // A browser can't be held open to wait; a web build never lists a Room anyway.
+            #[cfg(target_arch = "wasm32")]
+            drop(closing);
         }
     }
 
