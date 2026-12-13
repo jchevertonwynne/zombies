@@ -28,7 +28,7 @@ pub const ROUND_RED: egui::Color32 = egui::Color32::from_rgb(179, 13, 5);
 pub const PANEL_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
 /// The menu buttons' idle, hovered and pressed fills (`menu::BUTTON_*`).
 const BUTTON_IDLE: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(38, 38, 38, 230);
-const BUTTON_HOVER: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(77, 20, 15, 242);
+pub const BUTTON_HOVER: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(77, 20, 15, 242);
 const BUTTON_PRESSED: egui::Color32 = egui::Color32::from_rgb(128, 26, 15);
 /// `menu::NEW_BEST_GOLD`.
 pub const NEW_BEST_GOLD: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);

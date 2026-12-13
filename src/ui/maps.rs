@@ -7,9 +7,8 @@
 
 use std::path::PathBuf;
 
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
+use bevy_egui::{EguiContext, egui};
 
 use crate::editor::doc::Document;
 use crate::editor::{EditorRequest, EditorTrouble};
@@ -24,22 +23,26 @@ use crate::storage::records::{
 };
 use crate::storage::settings::{SaveDir, Settings};
 use crate::ui::coop::CoopSession;
-use crate::ui::hud::{ROUND_RED, full_screen, text, with_commas};
-use crate::ui::menu::{
-    BackTo, HINT_GREY, MENU_BACKGROUND, MenuButton, MenuButtonLook, NEW_BEST_GOLD, Scrollable, button, colored_button, screen,
-};
+use crate::ui::gui::{self, GameUiCamera, GameUiPass};
+use crate::ui::hud::with_commas;
+use crate::ui::menu::{BackTo, MenuChoice};
 
-const ROW_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
 /// The most reasons a Map that can't be picked lists; the rest are counted.
 const MOST_REASONS: usize = 6;
 /// The most Run Records the picker shows of a Map.
 const BOARD_ROWS: usize = 5;
 /// What the picker says in a Room of Custom Maps, which the Host can't send yet.
 const ROOM_NOTE: &str = "A Custom Map can't be sent yet: a Player without your copy of it is turned away.";
+/// The Map Editor's question dims the menu under it.
+const QUESTION_BACKGROUND: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 235);
+const PANE_GAP: f32 = 32.0;
+const LIST_WIDTH: f32 = 440.0;
+const DETAIL_WIDTH: f32 = 640.0;
+const EDITOR_WIDTH: f32 = 980.0;
 
-/// What a button of these menus does when clicked.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MapsButton {
+/// What a button of these menus asks for. Drawn by the egui screens below, carried out by `act`.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapsChoice {
     /// From the Mode screen: opens the picker.
     Choose,
     /// Shows this entry of the picker's list beside it.
@@ -68,21 +71,15 @@ pub struct Picker {
     pub notice: String,
 }
 
-#[derive(Component)]
-struct PickerList;
+/// The question a Fork or a Delete asks first, over the Map Editor's menu.
+#[derive(Resource, Default)]
+struct Asking(Option<Question>);
 
-#[derive(Component)]
-struct PickerDetail;
-
-#[derive(Component)]
-struct EditorList;
-
-#[derive(Component)]
-struct Notice;
-
-/// The question a Fork or a Delete asks first.
-#[derive(Component)]
-struct Question;
+struct Question {
+    what: String,
+    note: String,
+    answers: Vec<(&'static str, MapsChoice)>,
+}
 
 pub struct MapMenusPlugin;
 
@@ -90,21 +87,20 @@ impl Plugin for MapMenusPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Library>()
             .init_resource::<Picker>()
+            .init_resource::<Asking>()
             .init_resource::<EditorRequest>()
             .init_resource::<EditorTrouble>()
-            .add_observer(act)
-            .add_systems(OnEnter(MainMenuScreen::Maps), spawn_picker)
-            .add_systems(OnEnter(MainMenuScreen::MapEditor), spawn_editor_menu)
+            .add_message::<MapsChoice>()
+            .add_systems(OnEnter(MainMenuScreen::Maps), enter_picker)
+            .add_systems(OnEnter(MainMenuScreen::MapEditor), enter_editor_menu)
+            .add_systems(OnExit(MainMenuScreen::MapEditor), |mut asking: ResMut<Asking>| asking.0 = None)
+            .add_systems(Update, (poll_checks, act).chain().run_if(in_state(GameState::MainMenu)))
             .add_systems(
-                Update,
+                GameUiPass,
                 (
-                    poll_checks,
-                    refresh_picker.run_if(in_state(MainMenuScreen::Maps)),
-                    refresh_editor_menu.run_if(in_state(MainMenuScreen::MapEditor)),
-                    say,
-                )
-                    .chain()
-                    .run_if(in_state(GameState::MainMenu)),
+                    show_picker.run_if(in_state(MainMenuScreen::Maps)),
+                    (show_editor_menu, show_question).chain().run_if(in_state(MainMenuScreen::MapEditor)),
+                ),
             );
     }
 }
@@ -143,9 +139,151 @@ pub fn chosen(settings: &mut Settings, library: &Library) -> Result<MapId, Strin
 
 // ---- shared pieces ----
 
+/// A run of words in one size and colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span(String, f32, egui::Color32);
+
+/// A line of these menus: spans that may differ in colour, drawn together.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Words(Vec<Span>);
+
+impl Words {
+    fn plain(value: impl Into<String>, size: f32, colour: egui::Color32) -> Self {
+        Self(vec![Span(value.into(), size, colour)])
+    }
+
+    /// What the line says.
+    pub fn string(&self) -> String {
+        self.0.iter().map(|span| span.0.as_str()).collect()
+    }
+
+    /// Lines drawn as one block, a new line between them.
+    fn job(lines: &[Words], width: f32) -> egui::text::LayoutJob {
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = width;
+        for (at, line) in lines.iter().enumerate() {
+            if at > 0 {
+                job.append("\n", 0.0, egui::TextFormat { font_id: egui::FontId::proportional(14.0), ..default() });
+            }
+            for Span(words, size, colour) in &line.0 {
+                job.append(words, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(*size), color: *colour, ..default() });
+            }
+        }
+        job
+    }
+
+    fn show(&self, ui: &mut egui::Ui) {
+        ui.label(Self::job(std::slice::from_ref(self), ui.available_width()));
+    }
+}
+
+fn heading(value: &str) -> Words {
+    Words::plain(value, 24.0, gui::NEW_BEST_GOLD)
+}
+
 /// A Map with its creator and Lineage, the names standing out: "**Fort** by Ana, from **Keep** by
 /// Bo", and past three ancestors "…and N more".
+fn credit_words(name: &str, creator: &str, lineage: &[LineageEntry], size: f32) -> Words {
+    let by = |creator: &str| if creator.is_empty() { String::new() } else { format!(" by {creator}") };
+    let mut spans = vec![Span(name.into(), size, gui::TEXT_WHITE), Span(by(creator), size, gui::HINT_GREY)];
+    let (named, more) = ancestors(lineage);
+    for entry in named {
+        spans.push(Span(", from ".into(), size, gui::HINT_GREY));
+        spans.push(Span(entry.name.clone(), size, gui::TEXT_WHITE));
+        spans.push(Span(by(&entry.creator), size, gui::HINT_GREY));
+    }
+    if more > 0 {
+        spans.push(Span(format!(", {}", more_line(more)), size, gui::HINT_GREY));
+    }
+    Words(spans)
+}
+
+/// Why a Map can't be picked.
+fn reasons(why: &[String], size: f32) -> Vec<Words> {
+    let red = |value: String| Words::plain(value, size, gui::ROUND_RED);
+    let mut lines = vec![red("Can't be picked:".into())];
+    lines.extend(why.iter().take(MOST_REASONS).map(|reason| red(format!("- {reason}"))));
+    if why.len() > MOST_REASONS {
+        lines.push(red(more_line(why.len() - MOST_REASONS)));
+    }
+    lines
+}
+
+/// A Map's best Run Records on one board.
+fn board<'a>(runs: impl Iterator<Item = &'a RunRecord>, entry: &Entry) -> Vec<Words> {
+    let current = entry.hash();
+    let runs: Vec<_> = runs.take(BOARD_ROWS).collect();
+    if runs.is_empty() {
+        return vec![Words::plain("No Records yet.", 18.0, gui::HINT_GREY)];
+    }
+    runs.into_iter()
+        .enumerate()
+        .map(|(rank, run)| {
+            let earlier = if earlier_version(run, current) { "  (earlier version)" } else { "" };
+            let line = format!(
+                "{}. Round {}   {}   Kills {}   {}{earlier}",
+                rank + 1,
+                run.round,
+                format_time(run.survived_secs),
+                with_commas(run.kills.into()),
+                format_date(run.date)
+            );
+            Words::plain(line, 18.0, gui::TEXT_WHITE)
+        })
+        .collect()
+}
+
+fn players_line(mode: Mode, players: u8) -> String {
+    format!("Records: {mode:?}, {players} Player{}", if players == 1 { "" } else { "s" })
+}
+
+/// The Mode screen's lines on the Map picked.
+pub fn summary_lines(settings: &Settings, library: &Library, records: &RecordsFile) -> Vec<Words> {
+    let mut lines = Vec::new();
+    let key = match &settings.last_custom {
+        None => {
+            lines.push(Words::plain(format!("Map: {}", settings.last_map.name()), 28.0, gui::TEXT_WHITE));
+            lines.push(Words::plain(settings.last_map.blurb(), 22.0, gui::HINT_GREY));
+            Some(MapKey::shipped(settings.last_map))
+        }
+        Some(pick) => match library.find(pick).map(|at| &library.entries[at]) {
+            Some(entry) => {
+                lines.push(credit_words(&entry.name, &entry.creator, &entry.lineage, 28.0));
+                match entry.playable() {
+                    Playable::Yes if !entry.description.is_empty() => lines.push(Words::plain(&entry.description, 20.0, gui::HINT_GREY)),
+                    Playable::Yes => {}
+                    Playable::Checking => lines.push(Words::plain("Checking the Map...", 20.0, gui::HINT_GREY)),
+                    Playable::No(why) => lines.extend(reasons(&why[..why.len().min(2)], 18.0)),
+                }
+                entry.key()
+            }
+            None => {
+                lines.push(Words::plain("The Custom Map you picked is gone: choose another.", 22.0, gui::ROUND_RED));
+                None
+            }
+        },
+    };
+    if let Some(key) = key {
+        let best = records.records.board(&key, settings.last_mode, 1).next();
+        let line = best.map_or_else(|| "No Records yet".into(), |run| format!("Best: Round {} in {}", run.round, format_time(run.survived_secs)));
+        lines.push(Words::plain(line, 18.0, gui::HINT_GREY));
+    }
+    lines
+}
+
+/// The Mode screen's lines on the Map picked, and the way to the picker. True when "Change Map"
+/// was clicked.
+pub fn summary(ui: &mut egui::Ui, settings: &Settings, library: &Library, records: &RecordsFile) -> bool {
+    for line in summary_lines(settings, library, records) {
+        line.show(ui);
+    }
+    gui::button(ui, "Change Map", 280.0, gui::TEXT_WHITE, true).clicked()
+}
+
+/// A Map's name and credit in the Bevy UI, for the Co-op Room, which hasn't moved to egui yet.
 pub fn credit(parent: &mut ChildSpawnerCommands, name: &str, creator: &str, lineage: &[LineageEntry], size: f32) {
+    use crate::ui::hud::text;
+    use crate::ui::menu::HINT_GREY;
     let span = |value: String, color: Color| (TextSpan::new(value), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(color));
     let by = |creator: &str| if creator.is_empty() { String::new() } else { format!(" by {creator}") };
     parent
@@ -162,98 +300,6 @@ pub fn credit(parent: &mut ChildSpawnerCommands, name: &str, creator: &str, line
                 line.spawn(span(format!(", {}", more_line(more)), HINT_GREY));
             }
         });
-}
-
-/// A column of widgets that fills its parent's width.
-fn column(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Column, row_gap: px(gap), align_items: AlignItems::FlexStart, ..default() }
-}
-
-/// A list the wheel scrolls.
-fn list(width: f32) -> impl Bundle {
-    (
-        Scrollable,
-        ScrollPosition::default(),
-        Node { width: px(width), max_height: vh(64.0), max_width: percent(100.0), overflow: Overflow::scroll_y(), ..column(6.0) },
-    )
-}
-
-fn heading(parent: &mut ChildSpawnerCommands, value: &str) {
-    parent.spawn((text(value, 24.0, NEW_BEST_GOLD), Node { margin: UiRect::top(px(6.0)), ..default() }));
-}
-
-fn plain(parent: &mut ChildSpawnerCommands, value: impl Into<String>, size: f32, color: Color) {
-    parent.spawn((text(value, size, color), Node { max_width: percent(100.0), ..default() }));
-}
-
-/// Why a Map can't be picked.
-fn reasons(parent: &mut ChildSpawnerCommands, why: &[String], size: f32) {
-    plain(parent, "Can't be picked:", size, ROUND_RED);
-    for reason in why.iter().take(MOST_REASONS) {
-        plain(parent, format!("- {reason}"), size, ROUND_RED);
-    }
-    if why.len() > MOST_REASONS {
-        plain(parent, more_line(why.len() - MOST_REASONS), size, ROUND_RED);
-    }
-}
-
-/// A Map's best Run Records on one board.
-fn board<'a>(parent: &mut ChildSpawnerCommands, runs: impl Iterator<Item = &'a RunRecord>, entry: &Entry) {
-    let current = entry.hash();
-    let mut runs = runs.take(BOARD_ROWS).enumerate().peekable();
-    if runs.peek().is_none() {
-        plain(parent, "No Records yet.", 18.0, HINT_GREY);
-        return;
-    }
-    for (rank, run) in runs {
-        let earlier = if earlier_version(run, current) { "  (earlier version)" } else { "" };
-        let line = format!(
-            "{}. Round {}   {}   Kills {}   {}{earlier}",
-            rank + 1,
-            run.round,
-            format_time(run.survived_secs),
-            with_commas(run.kills.into()),
-            format_date(run.date)
-        );
-        plain(parent, line, 18.0, Color::WHITE);
-    }
-}
-
-fn players_line(mode: Mode, players: u8) -> String {
-    format!("Records: {mode:?}, {players} Player{}", if players == 1 { "" } else { "s" })
-}
-
-/// The Mode screen's lines on the Map picked, and the way to the picker.
-pub fn summary(board: &mut ChildSpawnerCommands, settings: &Settings, library: &Library, records: &RecordsFile) {
-    let key = match &settings.last_custom {
-        None => {
-            plain(board, format!("Map: {}", settings.last_map.name()), 28.0, Color::WHITE);
-            plain(board, settings.last_map.blurb(), 22.0, HINT_GREY);
-            Some(MapKey::shipped(settings.last_map))
-        }
-        Some(pick) => match library.find(pick).map(|at| &library.entries[at]) {
-            Some(entry) => {
-                credit(board, &entry.name, &entry.creator, &entry.lineage, 28.0);
-                match entry.playable() {
-                    Playable::Yes if !entry.description.is_empty() => plain(board, &entry.description, 20.0, HINT_GREY),
-                    Playable::Yes => {}
-                    Playable::Checking => plain(board, "Checking the Map...", 20.0, HINT_GREY),
-                    Playable::No(why) => reasons(board, &why[..why.len().min(2)], 18.0),
-                }
-                entry.key()
-            }
-            None => {
-                plain(board, "The Custom Map you picked is gone: choose another.", 22.0, ROUND_RED);
-                None
-            }
-        },
-    };
-    if let Some(key) = key {
-        let best = records.records.board(&key, settings.last_mode, 1).next();
-        let line = best.map_or_else(|| "No Records yet".into(), |run| format!("Best: Round {} in {}", run.round, format_time(run.survived_secs)));
-        plain(board, line, 18.0, HINT_GREY);
-    }
-    button(board, "Change Map", MapsButton::Choose, 280.0);
 }
 
 // ---- the picker ----
@@ -279,8 +325,8 @@ fn custom_pick(map: MapId) -> Option<CustomPick> {
     Some(CustomPick { key: MapKey::of(&file.map), hash: file.hash })
 }
 
-fn spawn_picker(
-    mut commands: Commands,
+/// Before the picker is shown: reads the Maps and starts checking them.
+fn enter_picker(
     settings: Res<Settings>,
     save_dir: Res<SaveDir>,
     session: Res<CoopSession>,
@@ -294,249 +340,388 @@ fn spawn_picker(
     let for_room = back_to.maps == MainMenuScreen::Room;
     *picker = Picker { shown: picked_now(&read, &settings, &session, for_room), notice: String::new() };
     *library = read;
-    let root = screen(&mut commands, MENU_BACKGROUND, |screen| {
-        screen.spawn(text("MAPS", 48.0, Color::WHITE));
-        screen.spawn((Notice, text("", 18.0, ROUND_RED)));
-        screen
-            .spawn(Node { column_gap: px(32.0), align_items: AlignItems::FlexStart, height: vh(64.0), max_width: percent(100.0), ..default() })
-            .with_children(|panes| {
-                panes.spawn((PickerList, list(440.0)));
-                panes.spawn((PickerDetail, Node { width: px(640.0), ..column(8.0) }));
-            });
-        if for_room {
-            screen.spawn(text(ROOM_NOTE, 16.0, HINT_GREY));
-        }
-        button(screen, "Back", MenuButton::Back, 280.0);
-    });
-    commands.entity(root).insert(DespawnOnExit(MainMenuScreen::Maps));
 }
 
-fn refresh_picker(
-    mut commands: Commands,
-    lists: Query<(Entity, Ref<PickerList>)>,
-    details: Query<Entity, With<PickerDetail>>,
+/// One thing in the picker's list.
+#[derive(Debug, PartialEq)]
+enum ListItem {
+    Heading(Words),
+    Note(Words),
+    /// A Map: its lines, drawn as one button.
+    Row { at: usize, lines: Vec<Words>, shown: bool },
+}
+
+impl ListItem {
+    /// What the item says, line by line.
+    fn strings(&self) -> Vec<String> {
+        match self {
+            Self::Heading(words) | Self::Note(words) => vec![words.string()],
+            Self::Row { lines, .. } => lines.iter().map(Words::string).collect(),
+        }
+    }
+}
+
+fn picker_list(library: &Library, picker: &Picker, picked: Option<usize>) -> Vec<ListItem> {
+    let mut items = Vec::new();
+    for section in Section::ALL {
+        items.push(ListItem::Heading(heading(section.heading())));
+        let mut any = false;
+        for (at, entry) in library.entries.iter().enumerate().filter(|(_, entry)| entry.section == section) {
+            any = true;
+            items.push(ListItem::Row { at, lines: picker_row(entry, picked == Some(at)), shown: picker.shown == Some(at) });
+        }
+        if !any {
+            items.push(ListItem::Note(Words::plain("None yet.", 16.0, gui::HINT_GREY)));
+        }
+    }
+    items
+}
+
+/// One Map in the picker's list: its name, then for a Custom Map its creator and Lineage, and why
+/// it can't be picked.
+fn picker_row(entry: &Entry, picked: bool) -> Vec<Words> {
+    let colour = match entry.playable() {
+        Playable::No(_) => gui::HINT_GREY,
+        _ => gui::TEXT_WHITE,
+    };
+    let mut lines = Vec::new();
+    // A Custom Map's name comes with its credit; one that can't be read has only its folder's.
+    if entry.shipped.is_none() && !entry.creator.is_empty() {
+        lines.push(credit_words(&entry.name, &entry.creator, &entry.lineage, 18.0));
+    } else {
+        lines.push(Words::plain(&entry.name, 20.0, colour));
+    }
+    if picked {
+        lines.push(Words::plain("(picked)", 14.0, gui::NEW_BEST_GOLD));
+    }
+    if entry.shipped.is_none() {
+        match entry.playable() {
+            Playable::Yes => {}
+            Playable::Checking => lines.push(Words::plain("Checking...", 14.0, gui::HINT_GREY)),
+            Playable::No(why) => {
+                let more = if why.len() > 1 { format!(" ({})", more_line(why.len() - 1)) } else { String::new() };
+                lines.push(Words::plain(format!("Can't be picked: {}{more}", why.first().map_or("", String::as_str)), 14.0, gui::ROUND_RED));
+            }
+        }
+    }
+    lines
+}
+
+/// The picker's pane on the entry shown: its lines, and the buttons under them.
+#[derive(Debug, PartialEq, Default)]
+struct Detail {
+    lines: Vec<Words>,
+    buttons: Vec<(&'static str, MapsChoice, egui::Color32)>,
+}
+
+fn picker_detail(shown: Option<(usize, &Entry)>, mode: Mode, players: u8, records: &RecordsFile) -> Detail {
+    let Some((at, entry)) = shown else {
+        return Detail { lines: vec![Words::plain("Click a Map to see it.", 20.0, gui::HINT_GREY)], buttons: Vec::new() };
+    };
+    let mut lines = Vec::new();
+    if entry.shipped.is_some() {
+        lines.push(Words::plain(&entry.name, 30.0, gui::TEXT_WHITE));
+    } else {
+        lines.push(credit_words(&entry.name, &entry.creator, &entry.lineage, 26.0));
+    }
+    if !entry.description.is_empty() {
+        lines.push(Words::plain(&entry.description, 18.0, gui::HINT_GREY));
+    }
+    if entry.only_received() {
+        lines.push(Words::plain("Received, and not saved to your Maps.", 18.0, gui::HINT_GREY));
+    }
+    match entry.playable() {
+        Playable::Yes => {}
+        Playable::Checking => lines.push(Words::plain("Checking the Map...", 18.0, gui::HINT_GREY)),
+        Playable::No(why) => lines.extend(reasons(&why, 16.0)),
+    }
+    if let Some(key) = entry.key() {
+        lines.push(heading(&players_line(mode, players)));
+        lines.extend(board(records.records.board(&key, mode, players), entry));
+    }
+    let mut buttons = Vec::new();
+    if entry.playable() == Playable::Yes {
+        buttons.push(("Use this Map", MapsChoice::Use, gui::NEW_BEST_GOLD));
+    }
+    if entry.only_received() && entry.file.is_some() {
+        buttons.push(("Save to my Maps", MapsChoice::Keep(at), gui::TEXT_WHITE));
+    }
+    Detail { lines, buttons }
+}
+
+/// What the picker shows now: the list, and the pane on the entry shown.
+fn picker_view(
+    library: &Library,
+    picker: &Picker,
+    settings: &Settings,
+    session: &CoopSession,
+    for_room: bool,
+    records: &RecordsFile,
+) -> (Vec<ListItem>, Detail) {
+    let picked = picked_now(library, settings, session, for_room);
+    let (mode, players) = match session {
+        CoopSession::Host(hosting) if for_room => (hosting.room.mode(), hosting.room.players().max(1) as u8),
+        _ => (settings.last_mode, 1),
+    };
+    let shown = picker.shown.and_then(|at| Some((at, library.entries.get(at)?)));
+    (picker_list(library, picker, picked), picker_detail(shown, mode, players, records))
+}
+
+/// The notice at the top of the Maps menus: what these menus last had to say.
+fn notice<'a>(picker: &'a Picker, trouble: &'a EditorTrouble) -> &'a str {
+    if trouble.0.is_empty() { &picker.notice } else { &trouble.0 }
+}
+
+fn show_picker(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
     library: Res<Library>,
     picker: Res<Picker>,
     settings: Res<Settings>,
     session: Res<CoopSession>,
     back_to: Res<BackTo>,
     records: Res<RecordsFile>,
+    trouble: Res<EditorTrouble>,
+    mut choices: (MessageWriter<MapsChoice>, MessageWriter<MenuChoice>),
 ) {
-    let (Ok((list, added)), Ok(detail)) = (lists.single(), details.single()) else { return };
-    if !(added.is_added() || library.is_changed() || picker.is_changed()) {
-        return;
-    }
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
     let for_room = back_to.maps == MainMenuScreen::Room;
-    let picked = picked_now(&library, &settings, &session, for_room);
-    commands.entity(list).despawn_children().with_children(|list| {
-        for section in Section::ALL {
-            heading(list, section.heading());
-            let mut any = false;
-            for (at, entry) in library.entries.iter().enumerate().filter(|(_, entry)| entry.section == section) {
-                any = true;
-                picker_row(list, at, entry, picker.shown == Some(at), picked == Some(at));
-            }
-            if !any {
-                plain(list, "None yet.", 16.0, HINT_GREY);
-            }
+    let (list, detail) = picker_view(&library, &picker, &settings, &session, for_room, &records);
+    let height = ctx.content_rect().height() * 0.64;
+    let shown_notice = notice(&picker, &trouble);
+    gui::screen(&ctx, "maps", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "MAPS", 48.0, gui::TEXT_WHITE);
+        if !shown_notice.is_empty() {
+            gui::label(ui, shown_notice, 18.0, gui::ROUND_RED);
         }
-    });
-    let (mode, players) = match &*session {
-        CoopSession::Host(hosting) if for_room => (hosting.room.mode(), hosting.room.players().max(1) as u8),
-        _ => (settings.last_mode, 1),
-    };
-    commands.entity(detail).despawn_children().with_children(|detail| {
-        let Some((at, entry)) = picker.shown.and_then(|at| Some((at, library.entries.get(at)?))) else {
-            plain(detail, "Click a Map to see it.", 20.0, HINT_GREY);
-            return;
-        };
-        if entry.shipped.is_some() {
-            plain(detail, &entry.name, 30.0, Color::WHITE);
-        } else {
-            credit(detail, &entry.name, &entry.creator, &entry.lineage, 26.0);
-        }
-        if !entry.description.is_empty() {
-            plain(detail, &entry.description, 18.0, HINT_GREY);
-        }
-        if entry.only_received() {
-            plain(detail, "Received, and not saved to your Maps.", 18.0, HINT_GREY);
-        }
-        match entry.playable() {
-            Playable::Yes => {}
-            Playable::Checking => plain(detail, "Checking the Map...", 18.0, HINT_GREY),
-            Playable::No(why) => reasons(detail, &why, 16.0),
-        }
-        if let Some(key) = entry.key() {
-            heading(detail, &players_line(mode, players));
-            board(detail, records.records.board(&key, mode, players), entry);
-        }
-        detail.spawn(Node { column_gap: px(12.0), margin: UiRect::top(px(8.0)), ..default() }).with_children(|row| {
-            if entry.playable() == Playable::Yes {
-                colored_button(row, "Use this Map", MapsButton::Use, 240.0, NEW_BEST_GOLD);
-            }
-            if entry.only_received() && entry.file.is_some() {
-                button(row, "Save to my Maps", MapsButton::Keep(at), 240.0);
-            }
-        });
-    });
-}
-
-/// One Map in the picker's list: its name, then for a Custom Map its creator and Lineage, and why
-/// it can't be picked.
-fn picker_row(list: &mut ChildSpawnerCommands, at: usize, entry: &Entry, shown: bool, picked: bool) {
-    let background = if shown { Color::srgba(0.3, 0.08, 0.06, 0.95) } else { ROW_IDLE };
-    let mut row = list.spawn((
-        Button,
-        Hovered::default(),
-        MapsButton::Show(at),
-        Node { width: percent(100.0), flex_shrink: 0.0, padding: UiRect::axes(px(12.0), px(6.0)), ..column(2.0) },
-        BackgroundColor(background),
-    ));
-    // The row shown keeps its colour; the others answer the pointer.
-    if !shown {
-        row.insert(MenuButtonLook);
-    }
-    row.with_children(|row| {
-        let color = match entry.playable() {
-            Playable::No(_) => HINT_GREY,
-            _ => Color::WHITE,
-        };
-        // A Custom Map's name comes with its credit; one that can't be read has only its folder's.
-        if entry.shipped.is_none() && !entry.creator.is_empty() {
-            credit(row, &entry.name, &entry.creator, &entry.lineage, 18.0);
-        } else {
-            plain(row, &entry.name, 20.0, color);
-        }
-        if picked {
-            plain(row, "(picked)", 14.0, NEW_BEST_GOLD);
-        }
-        if entry.shipped.is_none() {
-            match entry.playable() {
-                Playable::Yes => {}
-                Playable::Checking => plain(row, "Checking...", 14.0, HINT_GREY),
-                Playable::No(why) => {
-                    let more = if why.len() > 1 { format!(" ({})", more_line(why.len() - 1)) } else { String::new() };
-                    plain(row, format!("Can't be picked: {}{more}", why.first().map_or("", String::as_str)), 14.0, ROUND_RED);
+        ui.allocate_ui_with_layout(egui::vec2(LIST_WIDTH + PANE_GAP + DETAIL_WIDTH, height), egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = PANE_GAP;
+            ui.allocate_ui_with_layout(egui::vec2(LIST_WIDTH, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::vertical().id_salt("maps-list").max_height(height).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for item in &list {
+                        match item {
+                            ListItem::Heading(words) | ListItem::Note(words) => words.show(ui),
+                            ListItem::Row { at, lines, shown } => {
+                                let job = Words::job(lines, ui.available_width() - 24.0);
+                                let mut row = egui::Button::new(job).min_size(egui::vec2(ui.available_width(), 0.0));
+                                // The row shown keeps its colour; the others answer the pointer.
+                                if *shown {
+                                    row = row.fill(gui::BUTTON_HOVER);
+                                }
+                                if ui.add(row).clicked() {
+                                    choices.0.write(MapsChoice::Show(*at));
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+            ui.allocate_ui_with_layout(egui::vec2(DETAIL_WIDTH, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                for line in &detail.lines {
+                    line.show(ui);
                 }
-            }
+                ui.horizontal(|ui| {
+                    for (label, choice, colour) in &detail.buttons {
+                        if gui::button(ui, label, 240.0, *colour, true).clicked() {
+                            choices.0.write(*choice);
+                        }
+                    }
+                });
+            });
+        });
+        if for_room {
+            gui::label(ui, ROOM_NOTE, 16.0, gui::HINT_GREY);
+        }
+        if gui::button(ui, "Back", 280.0, gui::TEXT_WHITE, true).clicked() {
+            choices.1.write(MenuChoice::Back);
         }
     });
 }
 
 // ---- the Map Editor's menu ----
 
-fn spawn_editor_menu(
-    mut commands: Commands,
+fn enter_editor_menu(
     settings: Res<Settings>,
     save_dir: Res<SaveDir>,
     mut library: ResMut<Library>,
-    (mut picker, mut trouble): (ResMut<Picker>, ResMut<EditorTrouble>),
+    (mut picker, mut trouble, mut asking): (ResMut<Picker>, ResMut<EditorTrouble>, ResMut<Asking>),
 ) {
     trouble.0.clear();
     *library = read(&settings, &save_dir);
     *picker = Picker::default();
-    let root = screen(&mut commands, MENU_BACKGROUND, |screen| {
-        screen.spawn(text("MAP EDITOR", 48.0, Color::WHITE));
-        screen.spawn((Notice, text("", 18.0, ROUND_RED)));
-        screen.spawn((EditorList, list(980.0)));
-        screen.spawn(Node { column_gap: px(16.0), ..default() }).with_children(|row| {
-            colored_button(row, "New Map", MapsButton::New, 240.0, NEW_BEST_GOLD);
-            button(row, "Back", MenuButton::Back, 240.0);
-        });
-    });
-    commands.entity(root).insert(DespawnOnExit(MainMenuScreen::MapEditor));
+    asking.0 = None;
 }
 
-fn refresh_editor_menu(mut commands: Commands, lists: Query<(Entity, Ref<EditorList>)>, library: Res<Library>, settings: Res<Settings>) {
-    let Ok((list, added)) = lists.single() else { return };
-    if !(added.is_added() || library.is_changed()) {
-        return;
+/// One thing in the Map Editor's list.
+#[derive(Debug, PartialEq)]
+enum EditorItem {
+    Heading(Words),
+    Note(Words),
+    /// A Map's name and credit, with its buttons to the right (or a note in their place).
+    Row { about: Vec<Words>, buttons: Vec<(&'static str, f32, MapsChoice)>, aside: Option<Words> },
+}
+
+impl EditorItem {
+    fn strings(&self) -> Vec<String> {
+        match self {
+            Self::Heading(words) | Self::Note(words) => vec![words.string()],
+            Self::Row { about, aside, .. } => about.iter().chain(aside).map(Words::string).collect(),
+        }
     }
-    commands.entity(list).despawn_children().with_children(|list| {
-        let entries = || library.entries.iter().enumerate();
-        heading(list, "Your Maps");
-        let mut any = false;
-        for (at, entry) in entries().filter(|(_, entry)| entry.in_my_maps()) {
-            any = true;
-            editor_row(list, entry, |buttons| {
-                if entry.file.is_some() {
-                    button(buttons, "Open", MapsButton::Open(at), 100.0);
-                    if entry.creator != settings.name {
-                        button(buttons, "Fork", MapsButton::Fork(at), 100.0);
-                    }
-                }
-                button(buttons, "Delete", MapsButton::Delete(at), 100.0);
-            });
-        }
-        if !any {
-            plain(list, "None yet: make a New Map, or Fork one of ours.", 18.0, HINT_GREY);
-        }
-        if entries().any(|(_, entry)| entry.only_received()) {
-            heading(list, "Received Maps");
-            for (at, entry) in entries().filter(|(_, entry)| entry.only_received()) {
-                editor_row(list, entry, |buttons| {
-                    if entry.file.is_some() {
-                        button(buttons, "Fork", MapsButton::Fork(at), 100.0);
-                        button(buttons, "Save to my Maps", MapsButton::Keep(at), 220.0);
-                    }
-                });
+}
+
+fn editor_items(library: &Library, settings: &Settings) -> Vec<EditorItem> {
+    let entries = || library.entries.iter().enumerate();
+    let mut items = vec![EditorItem::Heading(heading("Your Maps"))];
+    let mut any = false;
+    for (at, entry) in entries().filter(|(_, entry)| entry.in_my_maps()) {
+        any = true;
+        let mut buttons = Vec::new();
+        if entry.file.is_some() {
+            buttons.push(("Open", 100.0, MapsChoice::Open(at)));
+            if entry.creator != settings.name {
+                buttons.push(("Fork", 100.0, MapsChoice::Fork(at)));
             }
         }
-        heading(list, "Shipped Maps: Fork one to change it");
-        for (at, entry) in entries().filter(|(_, entry)| entry.shipped.is_some()) {
-            editor_row(list, entry, |buttons| {
-                if entry.file.is_some() {
-                    button(buttons, "Fork", MapsButton::Fork(at), 100.0);
-                } else {
-                    plain(buttons, "not a Map File yet", 16.0, HINT_GREY);
-                }
-            });
+        buttons.push(("Delete", 100.0, MapsChoice::Delete(at)));
+        items.push(editor_row(entry, buttons, None));
+    }
+    if !any {
+        items.push(EditorItem::Note(Words::plain("None yet: make a New Map, or Fork one of ours.", 18.0, gui::HINT_GREY)));
+    }
+    if entries().any(|(_, entry)| entry.only_received()) {
+        items.push(EditorItem::Heading(heading("Received Maps")));
+        for (at, entry) in entries().filter(|(_, entry)| entry.only_received()) {
+            let mut buttons = Vec::new();
+            if entry.file.is_some() {
+                buttons.push(("Fork", 100.0, MapsChoice::Fork(at)));
+                buttons.push(("Save to my Maps", 220.0, MapsChoice::Keep(at)));
+            }
+            items.push(editor_row(entry, buttons, None));
         }
-    });
+    }
+    items.push(EditorItem::Heading(heading("Shipped Maps: Fork one to change it")));
+    for (at, entry) in entries().filter(|(_, entry)| entry.shipped.is_some()) {
+        if entry.file.is_some() {
+            items.push(editor_row(entry, vec![("Fork", 100.0, MapsChoice::Fork(at))], None));
+        } else {
+            items.push(editor_row(entry, Vec::new(), Some(Words::plain("not a Map File yet", 16.0, gui::HINT_GREY))));
+        }
+    }
+    items
 }
 
 /// A Map's name and credit, with its buttons to the right.
-fn editor_row(list: &mut ChildSpawnerCommands, entry: &Entry, buttons: impl FnOnce(&mut ChildSpawnerCommands)) {
-    list.spawn((
-        Node { width: percent(100.0), flex_shrink: 0.0, column_gap: px(12.0), align_items: AlignItems::Center, padding: UiRect::axes(px(12.0), px(4.0)), ..default() },
-        BackgroundColor(Color::srgba(0.1, 0.1, 0.1, 0.6)),
-    ))
-    .with_children(|row| {
-        row.spawn(Node { flex_grow: 1.0, flex_shrink: 1.0, flex_basis: px(0.0), ..column(2.0) }).with_children(|about| {
-            if entry.shipped.is_some() {
-                plain(about, &entry.name, 20.0, Color::WHITE);
-            } else {
-                credit(about, &entry.name, &entry.creator, &entry.lineage, 20.0);
+fn editor_row(entry: &Entry, buttons: Vec<(&'static str, f32, MapsChoice)>, aside: Option<Words>) -> EditorItem {
+    let mut about = Vec::new();
+    if entry.shipped.is_some() {
+        about.push(Words::plain(&entry.name, 20.0, gui::TEXT_WHITE));
+    } else {
+        about.push(credit_words(&entry.name, &entry.creator, &entry.lineage, 20.0));
+    }
+    if entry.file.is_none()
+        && entry.shipped.is_none()
+        && let Playable::No(why) = entry.playable()
+    {
+        about.push(Words::plain(why.join("; "), 14.0, gui::ROUND_RED));
+    }
+    EditorItem::Row { about, buttons, aside }
+}
+
+fn show_editor_menu(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    library: Res<Library>,
+    picker: Res<Picker>,
+    settings: Res<Settings>,
+    trouble: Res<EditorTrouble>,
+    mut choices: (MessageWriter<MapsChoice>, MessageWriter<MenuChoice>),
+) {
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    let items = editor_items(&library, &settings);
+    let height = ctx.content_rect().height() * 0.64;
+    let shown_notice = notice(&picker, &trouble);
+    gui::screen(&ctx, "map-editor-menu", egui::Order::Middle, gui::MENU_BACKGROUND, |ui| {
+        gui::label(ui, "MAP EDITOR", 48.0, gui::TEXT_WHITE);
+        if !shown_notice.is_empty() {
+            gui::label(ui, shown_notice, 18.0, gui::ROUND_RED);
+        }
+        ui.allocate_ui_with_layout(egui::vec2(EDITOR_WIDTH, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+            egui::ScrollArea::vertical().id_salt("map-editor-list").max_height(height).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for item in &items {
+                    match item {
+                        EditorItem::Heading(words) | EditorItem::Note(words) => words.show(ui),
+                        EditorItem::Row { about, buttons, aside } => {
+                            egui::Frame::new()
+                                .fill(egui::Color32::from_rgba_unmultiplied(26, 26, 26, 153))
+                                .inner_margin(egui::Margin::symmetric(12, 4))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
+                                        let used: f32 = buttons.iter().map(|(_, width, _)| width + 8.0).sum::<f32>() + if aside.is_some() { 160.0 } else { 0.0 };
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2((ui.available_width() - used - 8.0).max(120.0), 0.0),
+                                            egui::Layout::top_down(egui::Align::Min),
+                                            |ui| {
+                                                ui.spacing_mut().item_spacing.y = 2.0;
+                                                for line in about {
+                                                    line.show(ui);
+                                                }
+                                            },
+                                        );
+                                        for (label, width, choice) in buttons {
+                                            if gui::button(ui, label, *width, gui::TEXT_WHITE, true).clicked() {
+                                                choices.0.write(*choice);
+                                            }
+                                        }
+                                        if let Some(aside) = aside {
+                                            aside.show(ui);
+                                        }
+                                    });
+                                });
+                        }
+                    }
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            // The two buttons side by side, centred.
+            ui.add_space(((ui.available_width() - 2.0 * 240.0 - 16.0) / 2.0).max(0.0));
+            if gui::button(ui, "New Map", 240.0, gui::NEW_BEST_GOLD, true).clicked() {
+                choices.0.write(MapsChoice::New);
             }
-            if entry.file.is_none()
-                && entry.shipped.is_none()
-                && let Playable::No(why) = entry.playable()
-            {
-                plain(about, why.join("; "), 14.0, ROUND_RED);
+            if gui::button(ui, "Back", 240.0, gui::TEXT_WHITE, true).clicked() {
+                choices.1.write(MenuChoice::Back);
             }
         });
-        row.spawn(Node { column_gap: px(8.0), align_items: AlignItems::Center, ..default() }).with_children(buttons);
     });
 }
 
 /// Asks a question over the menu, with a button for each answer.
-fn ask(commands: &mut Commands, what: String, note: &str, answers: &[(&str, MapsButton)]) {
-    commands
-        .spawn((
-            Question,
-            Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: px(14.0), ..full_screen() },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.92)),
-            GlobalZIndex(20),
-            DespawnOnExit(MainMenuScreen::MapEditor),
-        ))
-        .with_children(|question| {
-            question.spawn(text(what, 28.0, Color::WHITE));
-            question.spawn((text(note, 20.0, HINT_GREY), Node { margin: UiRect::bottom(px(16.0)), ..default() }));
-            for &(label, answer) in answers {
-                button(question, label, answer, 420.0);
+fn ask(asking: &mut Asking, what: String, note: &str, answers: &[(&'static str, MapsChoice)]) {
+    asking.0 = Some(Question { what, note: note.into(), answers: answers.to_vec() });
+}
+
+fn show_question(mut contexts: Query<&mut EguiContext, With<GameUiCamera>>, asking: Res<Asking>, mut choices: MessageWriter<MapsChoice>) {
+    let (Ok(mut context), Some(question)) = (contexts.single_mut(), &asking.0) else { return };
+    let ctx = context.get_mut().clone();
+    gui::screen(&ctx, "map-editor-question", egui::Order::Foreground, QUESTION_BACKGROUND, |ui| {
+        gui::label(ui, &question.what, 28.0, gui::TEXT_WHITE);
+        gui::label(ui, &question.note, 20.0, gui::HINT_GREY);
+        ui.add_space(6.0);
+        for &(label, answer) in &question.answers {
+            if gui::button(ui, label, 420.0, gui::TEXT_WHITE, true).clicked() {
+                choices.write(answer);
             }
-            button(question, "Cancel", MapsButton::Cancel, 420.0);
-        });
+        }
+        if gui::button(ui, "Cancel", 420.0, gui::TEXT_WHITE, true).clicked() {
+            choices.write(MapsChoice::Cancel);
+        }
+    });
 }
 
 /// The Map already in the Player's Maps under `entry`'s Map id, if there is one, credited.
@@ -558,12 +743,10 @@ fn fork(entry: &Entry, name: &str, save_dir: &SaveDir) -> Result<PathBuf, String
     doc.fork(name, save_dir.0.as_deref()).map(|saved| saved.dir).map_err(|error| error.to_string())
 }
 
-/// A button of these menus was clicked.
+/// Carries out what a button of these menus asked for.
 fn act(
-    activate: On<Activate>,
-    mut commands: Commands,
-    buttons: Query<&MapsButton>,
-    questions: Query<Entity, With<Question>>,
+    mut choices: MessageReader<MapsChoice>,
+    mut asking: ResMut<Asking>,
     mut settings: ResMut<Settings>,
     save_dir: Res<SaveDir>,
     mut library: ResMut<Library>,
@@ -573,37 +756,65 @@ fn act(
     mut back_to: ResMut<BackTo>,
     (screen, mut next): (Option<Res<State<MainMenuScreen>>>, ResMut<NextState<MainMenuScreen>>),
 ) {
-    let Ok(&action) = buttons.get(activate.entity) else { return };
+    for &action in choices.read() {
+        carry_out(
+            action,
+            &mut asking,
+            &mut settings,
+            &save_dir,
+            &mut library,
+            &mut picker,
+            &mut request,
+            &mut session,
+            &mut back_to,
+            screen.as_deref().map(|screen| *screen.get()),
+            &mut next,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn carry_out(
+    action: MapsChoice,
+    asking: &mut Asking,
+    settings: &mut Settings,
+    save_dir: &SaveDir,
+    library: &mut Library,
+    picker: &mut Picker,
+    request: &mut EditorRequest,
+    session: &mut CoopSession,
+    back_to: &mut BackTo,
+    screen: Option<MainMenuScreen>,
+    next: &mut NextState<MainMenuScreen>,
+) {
     // The Editor and what it saves need a Name: it is who a Map is by.
-    let editing = !matches!(action, MapsButton::Choose | MapsButton::Show(_) | MapsButton::Use | MapsButton::Keep(_) | MapsButton::Cancel);
+    let editing = !matches!(action, MapsChoice::Choose | MapsChoice::Show(_) | MapsChoice::Use | MapsChoice::Keep(_) | MapsChoice::Cancel);
     if editing && settings.name.trim().is_empty() {
         back_to.name = MainMenuScreen::MapEditor;
         next.set(MainMenuScreen::Name);
         return;
     }
-    if !matches!(action, MapsButton::Show(_) | MapsButton::Choose) {
-        for question in &questions {
-            commands.entity(question).despawn();
-        }
+    if !matches!(action, MapsChoice::Show(_) | MapsChoice::Choose) {
+        asking.0 = None;
     }
     let entry = |at: usize| library.entries.get(at).cloned();
     // Set when something changed on disk, so the lists are read again, with the Map then to show.
     let mut changed: Option<Option<CustomPick>> = None;
     match action {
-        MapsButton::Choose => {
+        MapsChoice::Choose => {
             back_to.maps = MainMenuScreen::Mode;
             next.set(MainMenuScreen::Maps);
         }
-        MapsButton::Show(at) => {
+        MapsChoice::Show(at) => {
             picker.shown = Some(at);
             picker.notice.clear();
         }
-        MapsButton::Use => {
+        MapsChoice::Use => {
             let Some(chosen) = picker.shown.and_then(entry) else { return };
             match chosen.map_id() {
                 Ok(map) => {
                     if back_to.maps == MainMenuScreen::Room {
-                        if let CoopSession::Host(hosting) = &mut *session {
+                        if let CoopSession::Host(hosting) = session {
                             hosting.edit(|room| room.set_map(map));
                         }
                     } else if let Some(pick) = chosen.pick() {
@@ -617,7 +828,7 @@ fn act(
                 Err(why) => picker.notice = why,
             }
         }
-        MapsButton::Keep(at) => {
+        MapsChoice::Keep(at) => {
             let Some(kept) = entry(at) else { return };
             let (pick, Some(file)) = (kept.pick(), kept.file) else { return };
             match library::keep(&file, save_dir.0.as_deref()) {
@@ -628,52 +839,52 @@ fn act(
                 Err(why) => picker.notice = why,
             }
         }
-        MapsButton::New => match library::create(&settings.name, save_dir.0.as_deref()) {
+        MapsChoice::New => match library::create(&settings.name, save_dir.0.as_deref()) {
             Ok(dir) => request.0 = Some((dir, MapSource::Player)),
             Err(why) => picker.notice = why,
         },
-        MapsButton::Open(at) => {
+        MapsChoice::Open(at) => {
             if let Some(entry) = entry(at)
                 && let Some(dir) = entry.dir
             {
                 request.0 = Some((dir, entry.source));
             }
         }
-        MapsButton::Fork(at) => {
+        MapsChoice::Fork(at) => {
             let Some(entry) = entry(at) else { return };
-            if let Some(there) = already_there(&entry, &save_dir) {
+            if let Some(there) = already_there(&entry, save_dir) {
                 ask(
-                    &mut commands,
+                    asking,
                     format!("Your Maps already hold {there}"),
                     "A new Fork takes its place there. A copy of it is kept as a backup file.",
-                    &[("Open the one there", MapsButton::OpenThere(at)), ("Replace it with a new Fork", MapsButton::ForkOver(at))],
+                    &[("Open the one there", MapsChoice::OpenThere(at)), ("Replace it with a new Fork", MapsChoice::ForkOver(at))],
                 );
             } else {
-                match fork(&entry, &settings.name, &save_dir) {
+                match fork(&entry, &settings.name, save_dir) {
                     Ok(dir) => request.0 = Some((dir, MapSource::Player)),
                     Err(why) => picker.notice = why,
                 }
             }
         }
-        MapsButton::OpenThere(at) => {
+        MapsChoice::OpenThere(at) => {
             if let (Some(key), Some(save)) = (entry(at).and_then(|entry| entry.key()), &save_dir.0) {
                 request.0 = Some((load::player_map_dir(save, key.id), MapSource::Player));
             }
         }
-        MapsButton::ForkOver(at) => match entry(at).ok_or_else(|| "the Map is gone".to_string()).and_then(|entry| fork(&entry, &settings.name, &save_dir)) {
+        MapsChoice::ForkOver(at) => match entry(at).ok_or_else(|| "the Map is gone".to_string()).and_then(|entry| fork(&entry, &settings.name, save_dir)) {
             Ok(dir) => request.0 = Some((dir, MapSource::Player)),
             Err(why) => picker.notice = why,
         },
-        MapsButton::Delete(at) => {
+        MapsChoice::Delete(at) => {
             let Some(entry) = entry(at) else { return };
             ask(
-                &mut commands,
+                asking,
                 format!("Delete {}?", map_heading(&entry.name, &entry.creator)),
                 "The Map File is removed from your Maps for good. Its Records are kept.",
-                &[("Delete", MapsButton::ConfirmDelete(at))],
+                &[("Delete", MapsChoice::ConfirmDelete(at))],
             );
         }
-        MapsButton::ConfirmDelete(at) => {
+        MapsChoice::ConfirmDelete(at) => {
             let Some(dir) = entry(at).and_then(|entry| entry.dir) else { return };
             match library::delete(&dir, save_dir.0.as_deref()) {
                 Ok(()) => {
@@ -683,24 +894,15 @@ fn act(
                 Err(why) => picker.notice = why,
             }
         }
-        MapsButton::Cancel => {}
+        MapsChoice::Cancel => {}
     }
     if let Some(show) = changed {
-        let mut read = read(&settings, &save_dir);
-        if screen.is_some_and(|screen| *screen.get() == MainMenuScreen::Maps) {
+        let mut read = read(settings, save_dir);
+        if screen == Some(MainMenuScreen::Maps) {
             read.start_checks(|_, _| true);
         }
         picker.shown = show.and_then(|pick| read.find(&pick));
         *library = read;
-    }
-}
-
-fn say(picker: Res<Picker>, trouble: Res<EditorTrouble>, mut texts: Query<&mut Text, With<Notice>>) {
-    let shown = if trouble.0.is_empty() { &picker.notice } else { &trouble.0 };
-    for mut text in &mut texts {
-        if text.0 != *shown {
-            text.0.clone_from(shown);
-        }
     }
 }
 

@@ -7,12 +7,12 @@ use bevy_egui::EguiSchedule;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
-use crate::ui::hud::{ROUND_RED, full_screen, text};
+use crate::ui::hud::{full_screen, text};
 use crate::ui::gui::{GameUiCamera, GameUiPass};
 use crate::maps::library::Library;
 use crate::maps::map::MapId;
 use crate::ui::maps;
-use crate::run::gauntlet::kits::kit_picker;
+use crate::run::gauntlet::kits::{Kit, pick_kit};
 use crate::run::gauntlet::progress::GauntletFile;
 use crate::run::mode::Mode;
 use crate::storage::records::{KnownMaps, RecordsFile};
@@ -27,14 +27,9 @@ pub const HINT_GREY: Color = Color::srgb(0.7, 0.7, 0.7);
 pub const NEW_BEST_GOLD: Color = Color::srgb(1.0, 0.85, 0.2);
 pub const MENU_BACKGROUND: Color = Color::srgb(0.02, 0.02, 0.04);
 
-/// What a menu button does when clicked.
+/// What a button still in Bevy UI does when clicked.
 #[derive(Component, Debug, Clone, Copy)]
 pub enum MenuButton {
-    /// Highlights a Mode on the Mode screen, remembering it as the last Mode.
-    PickMode(Mode),
-    /// Starts a Run in the highlighted Mode on the Map picked.
-    Start,
-    Armory,
     /// Back to the menu the current screen was opened from.
     Back,
 }
@@ -64,6 +59,14 @@ pub enum MenuChoice {
     MainMenu,
     /// From a Co-op Game Over: the party returns to the Room it started from.
     BackToRoom,
+    /// From the Mode screen: highlights a Mode, remembering it as the last Mode.
+    PickMode(Mode),
+    /// From the Mode screen: starts a Run in the highlighted Mode on the Map picked.
+    Start,
+    /// From the Mode screen.
+    Armory,
+    /// From the Mode screen: picks a Kit for the next Run, if it's earned.
+    PickKit(Kit),
 }
 
 /// Sent when the Player confirms "Reset Gauntlet Progress". Gauntlet owns that progress and wipes
@@ -115,10 +118,6 @@ impl Default for RecordsPlayers {
     }
 }
 
-/// The part of the Mode screen rebuilt when the highlighted Mode changes.
-#[derive(Component)]
-struct ModeBoard;
-
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -136,20 +135,12 @@ impl Plugin for MenuPlugin {
                 |mut lines: ResMut<GameOverLines>| lines.0.clear(),
             )
             .add_systems(OnEnter(GameState::MainMenu), spawn_menu_camera)
-            .add_systems(OnEnter(MainMenuScreen::Mode), (maps::read_chosen, spawn_mode_screen).chain())
+            .add_systems(OnEnter(MainMenuScreen::Mode), maps::read_chosen)
             .add_systems(OnEnter(MainMenuScreen::Records), load_known_maps)
             .add_message::<MenuChoice>()
             .add_systems(Update, act_on_choice)
             .add_observer(activate_button)
             .add_systems(Update, highlight_buttons)
-            .add_systems(
-                Update,
-                refresh_mode_screen
-                    .run_if(in_state(MainMenuScreen::Mode))
-                    .run_if(|settings: Res<Settings>, file: Res<GauntletFile>, library: Res<Library>| {
-                        settings.is_changed() || file.is_changed() || library.is_changed()
-                    }),
-            )
             .add_systems(
                 Update,
                 play_again_key.run_if(in_state(GameState::GameOver)).run_if(crate::state::solo),
@@ -247,82 +238,6 @@ pub fn colored_button(
         .with_child((text(label, 26.0, color), TextLayout::default().with_no_wrap()));
 }
 
-fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<GauntletFile>, library: Res<Library>, records: Res<RecordsFile>) {
-    let screen = screen(&mut commands, MENU_BACKGROUND, |screen| {
-        screen.spawn((
-            text("MODE", 64.0, Color::WHITE),
-            Node {
-                margin: UiRect::bottom(px(24.0)),
-                ..default()
-            },
-        ));
-        screen
-            .spawn((
-                ModeBoard,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(14.0),
-                    max_width: percent(90.0),
-                    ..default()
-                },
-            ))
-            .with_children(|board| mode_board(board, &settings, &file, &library, &records));
-        button(screen, "Back", MenuButton::Back, 280.0);
-    });
-    commands
-        .entity(screen)
-        .insert(DespawnOnExit(MainMenuScreen::Mode));
-}
-
-/// The Mode buttons, with the highlighted one in red and a line on what it's like, the Map picked
-/// with the way to the picker, the Armory while Gauntlet is highlighted, and Start.
-fn mode_board(board: &mut ChildSpawnerCommands, settings: &Settings, file: &GauntletFile, library: &Library, records: &RecordsFile) {
-    let highlighted = settings.last_mode;
-    board
-        .spawn(Node {
-            column_gap: px(16.0),
-            ..default()
-        })
-        .with_children(|row| {
-            for (label, mode) in [("Classic", Mode::Classic), ("Gauntlet", Mode::Gauntlet)] {
-                let color = if mode == highlighted {
-                    ROUND_RED
-                } else {
-                    Color::WHITE
-                };
-                colored_button(row, label, MenuButton::PickMode(mode), 240.0, color);
-            }
-        });
-    let blurb = match highlighted {
-        Mode::Classic => "The original: survive as many Rounds as you can.",
-        Mode::Gauntlet => "Classic, with a build that grows Round by Round.",
-    };
-    board.spawn(text(blurb, 22.0, HINT_GREY));
-    maps::summary(board, settings, library, records);
-    if highlighted == Mode::Gauntlet {
-        button(board, "Armory", MenuButton::Armory, 280.0);
-        kit_picker(board, file);
-    }
-    colored_button(board, "Start", MenuButton::Start, 280.0, NEW_BEST_GOLD);
-}
-
-fn refresh_mode_screen(
-    mut commands: Commands,
-    board: Query<Entity, With<ModeBoard>>,
-    settings: Res<Settings>,
-    file: Res<GauntletFile>,
-    library: Res<Library>,
-    records: Res<RecordsFile>,
-) {
-    for board in &board {
-        commands
-            .entity(board)
-            .despawn_children()
-            .with_children(|board| mode_board(board, &settings, &file, &library, &records));
-    }
-}
-
 /// Enter plays again from Game Over, as it always has.
 fn play_again_key(input: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<GameState>>) {
     if input.just_pressed(KeyCode::Enter) {
@@ -344,11 +259,13 @@ fn load_known_maps(mut commands: Commands, mode: Res<Mode>, mut tab: ResMut<Reco
 fn act_on_choice(
     mut choices: MessageReader<MenuChoice>,
     (mut tab, mut records_players): (ResMut<RecordsTab>, ResMut<RecordsPlayers>),
-    settings: Res<Settings>,
     mut next_game: ResMut<NextState<GameState>>,
     mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
     mut exit: MessageWriter<AppExit>,
     (mut back_to, mut party): (ResMut<BackTo>, Option<ResMut<Party>>),
+    (mut mode, mut map, mut file, library): (ResMut<Mode>, ResMut<MapId>, ResMut<GauntletFile>, Res<Library>),
+    mut settings: ResMut<Settings>,
+    screen: Option<Res<State<MainMenuScreen>>>,
 ) {
     for choice in choices.read() {
         match *choice {
@@ -368,7 +285,7 @@ fn act_on_choice(
             }
             MenuChoice::Records => next_main_menu.set(MainMenuScreen::Records),
             MenuChoice::Settings => next_main_menu.set(MainMenuScreen::Settings),
-            MenuChoice::Back => next_main_menu.set(back_from(Some(MainMenuScreen::Records), &back_to)),
+            MenuChoice::Back => next_main_menu.set(back_from(screen.as_ref().map(|screen| *screen.get()), &back_to)),
             MenuChoice::Quit => {
                 exit.write(AppExit::Success);
             }
@@ -388,46 +305,42 @@ fn act_on_choice(
                     party.back_to_room();
                 }
             }
+            MenuChoice::PickMode(picked) => {
+                if settings.last_mode != picked {
+                    settings.last_mode = picked;
+                }
+            }
+            // A Custom Map that can't be played (yet) starts nothing: the screen says why.
+            MenuChoice::Start => match maps::chosen(&mut settings, &library) {
+                Ok(chosen) => {
+                    *mode = settings.last_mode;
+                    *map = chosen;
+                    next_game.set(GameState::Playing);
+                }
+                Err(why) => info!("Can't start: {why}"),
+            },
+            MenuChoice::Armory => {
+                back_to.armory = MainMenuScreen::Mode;
+                next_main_menu.set(MainMenuScreen::Armory);
+            }
+            MenuChoice::PickKit(kit) => pick_kit(&mut file, kit),
         }
     }
 }
 
-/// A button was clicked (pressed and released over it).
+/// A button still in Bevy UI was clicked (pressed and released over it).
 fn activate_button(
     activate: On<Activate>,
     buttons: Query<&MenuButton>,
-    (mut mode, mut map): (ResMut<Mode>, ResMut<MapId>),
     main_menu: Option<Res<State<MainMenuScreen>>>,
-    mut settings: ResMut<Settings>,
-    mut next_game: ResMut<NextState<GameState>>,
     mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
-    (mut back_to, library): (ResMut<BackTo>, Res<Library>),
+    back_to: Res<BackTo>,
 ) {
     let main_menu = main_menu.map(|screen| *screen.get());
-    let Ok(action) = buttons.get(activate.entity) else {
+    let Ok(MenuButton::Back) = buttons.get(activate.entity) else {
         return;
     };
-    match *action {
-        MenuButton::PickMode(picked) => {
-            if settings.last_mode != picked {
-                settings.last_mode = picked;
-            }
-        }
-        // A Custom Map that can't be played (yet) starts nothing: the screen says why.
-        MenuButton::Start => match maps::chosen(&mut settings, &library) {
-            Ok(chosen) => {
-                *mode = settings.last_mode;
-                *map = chosen;
-                next_game.set(GameState::Playing);
-            }
-            Err(why) => info!("Can't start: {why}"),
-        },
-        MenuButton::Armory => {
-            back_to.armory = MainMenuScreen::Mode;
-            next_main_menu.set(MainMenuScreen::Armory);
-        }
-        MenuButton::Back => next_main_menu.set(back_from(main_menu, &back_to)),
-    }
+    next_main_menu.set(back_from(main_menu, &back_to));
 }
 
 fn highlight_buttons(
@@ -506,6 +419,9 @@ mod choice_tests {
             .init_resource::<Mode>()
             .init_resource::<RecordsTab>()
             .init_resource::<RecordsPlayers>()
+            .init_resource::<MapId>()
+            .init_resource::<GauntletFile>()
+            .init_resource::<Library>()
             .add_message::<MenuChoice>()
             .add_systems(Update, act_on_choice);
         app.update();
@@ -582,5 +498,25 @@ mod choice_tests {
         choose(&mut app, MenuChoice::MainMenu);
         assert_eq!(*app.world().resource::<State<GameState>>().get(), GameState::MainMenu);
         assert_eq!(screen(&app), MainMenuScreen::Root, "solo has no party to return to");
+    }
+
+    #[test]
+    fn the_mode_screens_buttons_pick_a_mode_and_a_kit_and_open_the_armory() {
+        let mut app = app();
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::MainMenu);
+        app.update();
+        choose(&mut app, MenuChoice::Play);
+        choose(&mut app, MenuChoice::PickMode(Mode::Gauntlet));
+        assert_eq!(app.world().resource::<Settings>().last_mode, Mode::Gauntlet);
+        choose(&mut app, MenuChoice::PickKit(Kit::Standard));
+        assert_eq!(app.world().resource::<GauntletFile>().kit, None, "the Kit picked already changes nothing");
+        choose(&mut app, MenuChoice::Armory);
+        assert_eq!(screen(&app), MainMenuScreen::Armory);
+        assert_eq!(app.world().resource::<BackTo>().armory, MainMenuScreen::Mode);
+        choose(&mut app, MenuChoice::Back);
+        assert_eq!(screen(&app), MainMenuScreen::Mode);
+        choose(&mut app, MenuChoice::Start);
+        assert_eq!(*app.world().resource::<State<GameState>>().get(), GameState::Playing);
+        assert_eq!(*app.world().resource::<Mode>(), Mode::Gauntlet);
     }
 }
