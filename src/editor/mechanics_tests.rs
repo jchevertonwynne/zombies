@@ -191,3 +191,51 @@ fn a_wing_needs_two_doors_that_are_bought() {
     assert!(add_wing(&mut bare, &geometry, doors[0].0, 9999, "Ghost", false).is_err());
     assert!(!is_on(&bare, Kind::Quarantine));
 }
+
+/// The Greybox with a Crate at `yaw` beside its first Seat and its Pack-a-Punch turned `pap_yaw`, built for play.
+fn turned(yaw: f32, pap_yaw: f32) -> &'static crate::maps::map::Layout {
+    let mut map = greybox_mine();
+    let seat = map.seats[0].at;
+    map.props.push(crate::storage::map_file::model::Prop { model: "Crate".into(), at: Placement { at: [seat[0] + 2.0, seat[1], seat[2]], yaw }, scale: 1.0, collider: Some("box".into()), size: Some([1.0, 1.0, 2.0]) });
+    map.machines.pack_a_punch[0].at.yaw = pap_yaw;
+    trial::build(&map, &greybox_dir()).unwrap_or_else(|why| panic!("{why:?}")).layout()
+}
+
+#[test]
+fn a_prop_at_a_quarter_turn_loads_as_it_always_did_and_one_off_the_quarters_keeps_what_is_left() {
+    let quarter = turned(std::f32::consts::FRAC_PI_2 * 3.0, 0.0);
+    let prop = quarter.props.last().unwrap();
+    assert_eq!((prop.turn, prop.skew), (3, 0.0));
+    // The Greybox's shipped Pack-a-Punch faces +Z.
+    assert_eq!(quarter.machines.pack_a_punch_yaw, 0.0);
+
+    let slant = turned(0.5, std::f32::consts::FRAC_PI_2);
+    let prop = slant.props.last().unwrap();
+    assert_eq!(prop.turn, 0);
+    assert!((prop.skew - 0.5).abs() < 1e-6);
+    // Its box is the one it was drawn with, to be turned about its foot.
+    assert_eq!(prop.size, Vec3::new(1.0, 1.0, 2.0));
+    assert!((slant.machines.pack_a_punch_yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+}
+
+#[test]
+fn a_prop_turned_a_free_angle_in_the_editor_keeps_its_box_and_a_quarter_still_swaps_its_sides() {
+    use super::item::Item;
+    let mut map = greybox_mine();
+    map.props.push(crate::storage::map_file::model::Prop { model: "Crate".into(), at: Placement { at: [0.0; 3], yaw: 0.0 }, scale: 1.0, collider: Some("box".into()), size: Some([1.0, 1.0, 2.0]) });
+    let last = map.props.len() - 1;
+    super::ops::rotate(&mut map, Item::Prop(last), 0.3);
+    assert!((map.props[last].at.yaw - 0.3).abs() < 1e-6);
+    assert_eq!(map.props[last].size, Some([1.0, 1.0, 2.0]));
+    // Turned on past an eighth of a turn, the nearest quarter changes and its sides swap, so the box keeps turning with the yaw.
+    super::ops::rotate(&mut map, Item::Prop(last), 0.5);
+    assert!((map.props[last].at.yaw - 0.8).abs() < 1e-6);
+    assert_eq!(map.props[last].size, Some([2.0, 1.0, 1.0]));
+    super::ops::rotate(&mut map, Item::Prop(last), -0.5);
+    assert_eq!(map.props[last].size, Some([1.0, 1.0, 2.0]));
+    assert_eq!(super::ops::turning(&map, Item::Prop(last)), super::ops::Turning::Free);
+    let pap = Item::Machine(crate::maps::validate::MachineList::PackAPunch, 0);
+    assert_eq!(super::ops::turning(&map, pap), super::ops::Turning::Free);
+    super::ops::rotate(&mut map, pap, 1.0);
+    assert!((map.machines.pack_a_punch[0].at.yaw - 1.0).abs() < 1e-6);
+}

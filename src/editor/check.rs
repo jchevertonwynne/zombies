@@ -2,7 +2,6 @@
 //! since they take a second or so on a big Map, and what the game can't yet play from a Map File
 //! that an edit can bring about.
 
-use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -27,9 +26,8 @@ pub fn unplayable(map: &MapFile, geometry: &Geometry) -> Vec<(Item, String)> {
         if prop.collider.as_deref() != Some("box") || prop.size.is_none() {
             out.push((Item::Prop(i), format!("the {} needs a box collider and its size", prop.model)));
         }
-        let quarters = prop.at.yaw / FRAC_PI_2;
-        if (quarters - quarters.round()).abs() > 1e-3 {
-            out.push((Item::Prop(i), format!("the {} is turned by other than quarter turns", prop.model)));
+        if !prop.at.yaw.is_finite() {
+            out.push((Item::Prop(i), format!("the {} has no sensible turn", prop.model)));
         }
     }
     for (i, lamp) in map.lamps.iter().enumerate() {

@@ -606,7 +606,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
 
     /// Just a Prop's collider, with nothing drawn: its look is built by hand (the Refinery's plant).
     pub fn solid_prop(&mut self, prop: &Prop) -> Entity {
-        self.bare(Self::prop_collider(prop), prop.at + Vec3::Y * prop.size.y / 2.0, Quat::IDENTITY)
+        self.bare(Self::prop_collider(prop), prop.at + Vec3::Y * prop.size.y / 2.0, Quat::from_rotation_y(prop.skew))
     }
 
     /// A Player's own model (see `maps::custom_assets`): solid as they chose (a box, a convex hull
@@ -622,9 +622,10 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     }
 
     pub fn prop(&mut self, prop: &Prop, nth: usize) {
-        let Prop { kind, zone, at, size, turn } = *prop;
+        let Prop { kind, zone, at, size, turn, skew } = *prop;
         let middle = at + Vec3::Y * size.y / 2.0;
-        let solid = self.bare(Self::prop_collider(prop), middle, Quat::IDENTITY);
+        let spin = Quat::from_rotation_y(skew);
+        let solid = self.bare(Self::prop_collider(prop), middle, spin);
         self.drawn.clear();
         // What a unit model covers: all of the Prop, but a Counter's top slab, which stays code-built.
         let covered = if kind == PropKind::Counter { Vec3::new(size.x, size.y - COUNTER_SLAB, size.z) } else { size };
@@ -860,15 +861,30 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         if let Some((path, unit)) = variant.and_then(|variant| variant.model) {
             let mut pieces = std::mem::take(&mut self.drawn);
             pieces.retain(|piece| Some(*piece) != kept);
-            self.commands.entity(solid).insert(FittedModel { path, unit, at, size: covered, turn, pieces });
+            self.commands.entity(solid).insert(FittedModel { path, unit, at, size: covered, turn, skew, pieces });
+        }
+        // A Prop turned off the quarters has its box pieces turned about its foot, the way its collider is.
+        // (Done once they exist: what a fitted model replaces is still turned, for the box it falls back to.)
+        if skew != 0.0 {
+            let drawn = self.drawn.clone();
+            self.commands.queue(move |world: &mut World| {
+                for piece in drawn {
+                    if let Some(mut transform) = world.get_mut::<Transform>(piece) {
+                        transform.translation = at + spin * (transform.translation - at);
+                        transform.rotation = spin * transform.rotation;
+                    }
+                }
+            });
         }
         for thing in garnish(self.map, prop) {
+            // What stands on it turns with it.
+            let turned = |point: Vec3| at + spin * (point - at);
             match thing {
-                Garnished::Model { path, at, yaw } => {
-                    self.commands.spawn((InRun, Garnish { path }, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), Visibility::default()));
+                Garnished::Model { path, at: put, yaw } => {
+                    self.commands.spawn((InRun, Garnish { path }, Transform::from_translation(turned(put)).with_rotation(Quat::from_rotation_y(yaw + skew)), Visibility::default()));
                 }
-                Garnished::Pool { at } => self.light_pool(at),
-                Garnished::Flame { at } => self.flame(at),
+                Garnished::Pool { at: put } => self.light_pool(turned(put)),
+                Garnished::Flame { at: put } => self.flame(turned(put)),
             }
         }
     }

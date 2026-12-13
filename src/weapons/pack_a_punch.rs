@@ -288,9 +288,14 @@ impl PackAPunch {
     }
 }
 
-/// The machine's spot on `map`, on the floor. It always faces +Z.
+/// The machine's spot on `map`, on the floor.
 pub(crate) fn machine_at(map: MapId) -> Vec3 {
     map.layout().machines.pack_a_punch
+}
+
+/// The way the machine on `map` is turned about the vertical: its front, slot and tray face `facing(yaw)` (+Z at 0).
+pub(crate) fn machine_turn(map: MapId) -> Quat {
+    Quat::from_rotation_y(map.layout().machines.pack_a_punch_yaw)
 }
 
 /// Where the Weapon on the machine's tray rests when it's out, and where it is when fully inside,
@@ -350,7 +355,7 @@ fn spawn_machine(
         Offers::default(),
         Mesh3d(meshes.add(body)),
         MeshMaterial3d(materials.add(Color::srgb(0.25, 0.18, 0.3))),
-        Transform::from_translation(centre),
+        Transform::from_translation(centre).with_rotation(machine_turn(*map)),
         RigidBody::Static,
         Collider::from(body),
         CollisionLayers::new(GameLayer::World, LayerMask::ALL),
@@ -447,9 +452,9 @@ fn run_machine(mut machines: Query<&mut PackAPunch>, time: Res<Time>) {
     }
 }
 
-/// Where the machine standing at `at` is used from, in front of it.
-pub fn use_point(at: Vec3) -> Vec3 {
-    at + Vec3::Z * (PACK_A_PUNCH_SIZE.z / 2.0 + 0.1)
+/// Where the machine standing at `at`, turned by `turn`, is used from, in front of it.
+pub fn use_point(at: Vec3, turn: Quat) -> Vec3 {
+    at + turn * Vec3::Z * (PACK_A_PUNCH_SIZE.z / 2.0 + 0.1)
 }
 
 /// The machine owns its Buyable, so it keeps the Prompt, price and refusal current, and the hold
@@ -600,7 +605,7 @@ fn prompt_machine(
                 // teammate to use, who is judged by the Host's Offers.
                 if buyable.is_none() {
                     commands.entity(entity).insert(Buyable {
-                        use_point: use_point(transform.translation),
+                        use_point: use_point(transform.translation, transform.rotation),
                         prompt: String::new(),
                         price: None,
                         range: USE_RANGE,
@@ -649,7 +654,7 @@ fn prompt_machine(
             }
             None => {
                 commands.entity(entity).insert(Buyable {
-                    use_point: use_point(transform.translation),
+                    use_point: use_point(transform.translation, transform.rotation),
                     prompt,
                     price,
                     range: USE_RANGE,
@@ -712,6 +717,18 @@ fn show_machine(
 mod tests {
     use super::*;
     use crate::tuning::UPGRADED_WEAPONS;
+
+    #[test]
+    fn a_turned_machine_is_used_from_in_front_of_where_it_faces() {
+        let at = Vec3::new(3.0, 0.0, 4.0);
+        let reach = PACK_A_PUNCH_SIZE.z / 2.0 + 0.1;
+        assert!((use_point(at, Quat::IDENTITY) - (at + Vec3::Z * reach)).length() < 1e-5);
+        for yaw in [std::f32::consts::FRAC_PI_2, std::f32::consts::PI, 0.7] {
+            let turn = Quat::from_rotation_y(yaw);
+            let facing = crate::maps::map::file::facing(yaw);
+            assert!((use_point(at, turn) - (at + facing * reach)).length() < 1e-4, "{yaw}");
+        }
+    }
 
     #[test]
     fn a_weapon_slides_in_stays_inside_then_slides_out_and_waits() {

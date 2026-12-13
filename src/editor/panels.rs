@@ -283,6 +283,7 @@ fn shared(ui: &mut egui::Ui, editor: &mut Editor, map: &mut MapFile, item: Item)
             let yaw = match item {
                 Item::SpawnPoint(i) => map.spawn_points.get(i).map(|spawn| spawn.at.yaw),
                 Item::Seat(i) => map.seats.get(i).map(|seat| seat.yaw),
+                Item::Prop(i) => map.props.get(i).map(|prop| prop.at.yaw),
                 Item::Machine(list, i) => item::machine(map, list, i).map(|machine| machine.at.yaw),
                 Item::Mainframe => map.machines.mainframe.as_ref().map(|mainframe| mainframe.at.yaw),
                 _ => None,
@@ -404,13 +405,13 @@ fn own(ui: &mut egui::Ui, map: &mut MapFile, item: Item) {
             let custom = map.props.get(i).is_some_and(|prop| crate::maps::custom_assets::is_custom_model(&map.assets, &prop.model));
             let Some(prop) = map.props.get_mut(i) else { return };
             if custom {
-                ui.label(format!("Your model {}. It turns in quarters, and is solid as its collider says (see Assets).", prop.model.get(..8).unwrap_or(&prop.model)));
+                ui.label(format!("Your model {}. It turns freely, and is solid as its collider says (see Assets).", prop.model.get(..8).unwrap_or(&prop.model)));
                 return;
             }
             choice(ui, "Kind", &mut prop.model, PropKind::ALL.into_iter().map(|kind| format!("{kind:?}")));
             let facing = ops::prop_facing(prop);
             let way = if facing.y > 0.5 { "south" } else if facing.y < -0.5 { "north" } else if facing.x > 0.5 { "east" } else { "west" };
-            ui.label(format!("Faces {way}. A Prop turns in quarters: the game keeps its box square."));
+            ui.label(format!("Faces {way}, or the nearest quarter to it. A turn off the quarters turns its box too."));
         }
         Item::Lamp(i) => {
             if let Some(lamp) = map.lamps.get_mut(i) {

@@ -244,9 +244,9 @@ impl Scene {
         let scale = if prop.scale > 0.0 { prop.scale } else { 1.0 };
         let (at, size) = (Vec3::from(prop.at.at), Vec3::from(size) * scale);
         if !custom {
-            // Its box is square to the world whatever way the model faces: a Prop is turned in quarters,
-            // and the box already says which way it is long.
-            self.standing(at, size, 0.0);
+            // Its box is square to the world at a quarter turn, whatever way the model faces (the box already says
+            // which way it is long); turned off the quarters, the box is turned by what is left, as the game builds it.
+            self.standing(at, size, crate::maps::map::file::prop_turn(prop.at.yaw).1);
         } else if prop.collider.as_deref() == Some("hull") {
             // A Player's own model has the box round it before it is turned, and a hull turns
             // with it: stand the box at the Prop's yaw, not square to the world.
