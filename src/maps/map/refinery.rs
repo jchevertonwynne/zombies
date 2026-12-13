@@ -63,7 +63,7 @@ mod tests {
         MapId::Refinery.layout()
     }
 
-    /// The Props the plant doesn't dress: the 72 of the Tanker Dock, the sheds and the yards.
+    /// The Props the plant doesn't dress: the 119 of the Tanker Dock, the sheds and the yards.
     fn props() -> &'static [crate::maps::map::Prop] {
         &refinery().props[plant::PLANT.len()..]
     }
@@ -826,29 +826,29 @@ mod tests {
         }
     }
 
-    /// The Refinery's 72 Props (#574, #510 section 8's table): so many of each kind in each Zone after the plant structures, every one fitting a
+    /// The Refinery's 119 Props (#574, #510 section 8's table, then the 47 more of #656's richer rooms): so many of each kind in each Zone after the plant structures, every one fitting a
     /// unit model of its Zone's set within 15% on every axis (so none stays a box), and the pump sets, tankers and transformers among them where the
     /// look decision puts them.
     #[test]
-    fn refinery_has_72_props() {
+    fn refinery_has_119_props() {
         use crate::maps::map::{PropKind::*, fitting, prop_variant};
         let layout = refinery();
-        assert_eq!(props().len(), 72);
-        // The plant (25 structures) first, then the 72, all in the one Layout.
-        assert_eq!(layout.props.len(), plant::PLANT.len() + 72);
+        assert_eq!(props().len(), 119);
+        // The plant (25 structures) first, then the 119, all in the one Layout.
+        assert_eq!(layout.props.len(), plant::PLANT.len() + 119);
         assert_eq!(&layout.props[..plant::PLANT.len()], &plant::PLANT[..]);
         assert_eq!(&layout.props[plant::PLANT.len()..], props());
         let table = [
-            (zones::GATEHOUSE, vec![(Sandbags, 4), (Machine, 1), (Barrel, 2)]),
-            (zones::TANKER_DOCK, vec![(Vehicle, 2), (Machine, 2), (Barrel, 6), (Crate, 2)]),
-            (zones::FITTING_SHOP, vec![(Machine, 2), (Shelf, 2), (Table, 2), (Crate, 1)]),
-            (zones::TANK_FARM, vec![(Ladder, 2), (Barrel, 4), (Machine, 1)]),
-            (zones::RACK_ROAD, vec![(Pipe, 3), (Barrel, 3), (Machine, 2)]),
-            (zones::COMPRESSOR_HOUSE, vec![(Machine, 4), (Pipe, 2), (Shelf, 1)]),
-            (zones::FLARE_YARD, vec![(Barrel, 3), (Sandbags, 2), (Pipe, 1)]),
-            (zones::COLUMN_YARD, vec![(Pipe, 2), (Machine, 2), (Barrel, 2)]),
+            (zones::GATEHOUSE, vec![(Sandbags, 7), (Machine, 1), (Barrel, 3)]),
+            (zones::TANKER_DOCK, vec![(Vehicle, 2), (Machine, 2), (Barrel, 10), (Crate, 2)]),
+            (zones::FITTING_SHOP, vec![(Machine, 2), (Shelf, 3), (Table, 3), (Crate, 3)]),
+            (zones::TANK_FARM, vec![(Ladder, 2), (Barrel, 8), (Machine, 1)]),
+            (zones::RACK_ROAD, vec![(Pipe, 7), (Barrel, 7), (Machine, 2)]),
+            (zones::COMPRESSOR_HOUSE, vec![(Machine, 4), (Pipe, 6), (Shelf, 5)]),
+            (zones::FLARE_YARD, vec![(Barrel, 6), (Sandbags, 5), (Pipe, 1)]),
+            (zones::COLUMN_YARD, vec![(Pipe, 3), (Machine, 2), (Barrel, 6)]),
             (zones::SUBSTATION, vec![(Machine, 5)]),
-            (zones::CONTROL_HOUSE, vec![(Table, 3), (Machine, 3)]),
+            (zones::CONTROL_HOUSE, vec![(Table, 7), (Machine, 3)]),
             (zones::COLUMN_PLATFORM, vec![(Machine, 1)]),
         ];
         let mut total = 0;
@@ -860,7 +860,7 @@ mod tests {
             assert_eq!(all, listed, "the {}'s Props", crate::maps::map::MapId::Refinery.layout().zone_name(*zone));
             total += all;
         }
-        assert_eq!(total, 72);
+        assert_eq!(total, 119);
         let (mut fitted, mut models) = (0, std::collections::BTreeSet::new());
         for (nth, prop) in layout.props.iter().enumerate().skip(plant::PLANT.len()) {
             let variant = prop_variant(crate::maps::map::MapId::Refinery, prop.zone, prop.kind, nth, prop.size).unwrap_or_else(|| panic!("the {:?} at {} has no look", prop.kind, prop.at));
@@ -870,7 +870,7 @@ mod tests {
             models.insert(path);
             fitted += 1;
         }
-        assert_eq!(fitted, 72);
+        assert_eq!(fitted, 119);
         // Every unit of the Props ticket is worn by some Prop: the 8 Poly Haven models' nine units (the flood lights are the masts', not a Prop's) and the
         // four Prop kitbashes (the flood mast is the floods').
         for unit in ["models/concrete_road_barrier", "models/utility_box_01", "models/portable_welding_cart", "models/old_military_compressor", "models/metal_jerrycan", "models/pipe_manifold", "models/pipe_run", "models/fire_escape", "props/tanker", "props/transformer", "props/pump_set", "props/loading_arm"] {
@@ -884,7 +884,7 @@ mod tests {
 
     /// Every machine builds the same Props from the Layout, and nothing about them is on the wire: two separately built Refineries (a Host's and a client's
     /// are each built by `spawn_map` from the `Layout` alone) hold the same colliders, and the same unit models in the same places and turns, and the same
-    /// 72 + 25 Props' worth of both.
+    /// 119 + 25 Props' worth of both.
     #[test]
     fn every_machine_builds_the_same_refinery_props() {
         use avian3d::prelude::*;
@@ -906,7 +906,7 @@ mod tests {
         };
         use bevy::ecs::system::RunSystemOnce;
         let (host, client) = (built(), built());
-        assert_eq!(host.0.len(), 72, "every Prop of the 72 wears a unit model");
+        assert_eq!(host.0.len(), 119, "every Prop of the 119 wears a unit model");
         assert_eq!(host, client);
         // Each Prop's collider is in the build, at its middle.
         for prop in refinery().props {

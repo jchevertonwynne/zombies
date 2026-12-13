@@ -1561,15 +1561,15 @@ pub(crate) mod tests {
         assert_eq!(prop_variant(MapId::Greybox, zones::greybox::WEST_HALL, PropKind::Shelf, 1, Vec3::splat(0.3)).unwrap(), CABINET);
     }
 
-    /// The Sanatorium's 68 Props (#505 §7's table): so many in each Zone, and every one either fits a variant
+    /// The Sanatorium's 142 Props (#505 §7's table): so many in each Zone, and every one either fits a variant
     /// its Zone's set names, scaled within 15% on every axis, or has none and stays a textured box.
     #[test]
-    fn the_sanatorium_has_68_props_each_fitting_a_variant_within_15_percent_or_staying_a_textured_box() {
+    fn the_sanatorium_has_142_props_each_fitting_a_variant_within_15_percent_or_staying_a_textured_box() {
         let layout = MapId::Sanatorium.layout();
-        assert_eq!(layout.props.len(), 68);
+        assert_eq!(layout.props.len(), 142);
         let table = [
-            (zones::sanatorium::FORECOURT, 6), (zones::sanatorium::ENTRANCE_HALL, 4), (zones::sanatorium::WEST_CORRIDOR, 3), (zones::sanatorium::EAST_CORRIDOR, 3), (zones::sanatorium::GARDEN_COURT, 7), (zones::sanatorium::REFECTORY, 5), (zones::sanatorium::BOILER_HOUSE, 6), (zones::sanatorium::MORTUARY, 4), (zones::sanatorium::LONG_WARD, 7),
-            (zones::sanatorium::DAY_ROOM, 3), (zones::sanatorium::BATH_HALL, 4), (zones::sanatorium::TREATMENT_ROOM, 2), (zones::sanatorium::ISOLATION_WARD, 4), (zones::sanatorium::CHILDRENS_WARD, 4), (zones::sanatorium::UPPER_LANDING, 2), (zones::sanatorium::OPERATING_THEATRE, 1), (zones::sanatorium::SUN_ROOF, 3),
+            (zones::sanatorium::FORECOURT, 14), (zones::sanatorium::ENTRANCE_HALL, 6), (zones::sanatorium::WEST_CORRIDOR, 6), (zones::sanatorium::EAST_CORRIDOR, 6), (zones::sanatorium::GARDEN_COURT, 15), (zones::sanatorium::REFECTORY, 11), (zones::sanatorium::BOILER_HOUSE, 12), (zones::sanatorium::MORTUARY, 10), (zones::sanatorium::LONG_WARD, 13),
+            (zones::sanatorium::DAY_ROOM, 6), (zones::sanatorium::BATH_HALL, 10), (zones::sanatorium::TREATMENT_ROOM, 5), (zones::sanatorium::ISOLATION_WARD, 5), (zones::sanatorium::CHILDRENS_WARD, 7), (zones::sanatorium::UPPER_LANDING, 4), (zones::sanatorium::OPERATING_THEATRE, 4), (zones::sanatorium::SUN_ROOF, 8),
         ];
         for (zone, count) in table {
             assert_eq!(layout.props.iter().filter(|prop| prop.zone == zone).count(), count, "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
@@ -1591,7 +1591,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        assert_eq!(fitted + boxes, 68);
+        assert_eq!(fitted + boxes, 142);
         assert!(fitted >= 44, "only {fitted} of the Sanatorium's Props are fitted ({boxes} boxes)");
     }
 
@@ -1605,15 +1605,15 @@ pub(crate) mod tests {
                 prop_variant(crate::maps::map::MapId::Sanatorium, zone, kind, nth, covered).unwrap().model.map_or("box", |(path, _)| path)
             }).collect()
         };
-        assert_eq!(wearing(zones::sanatorium::LONG_WARD, PropKind::Bed), ["models/old_bed_frame/model.gltf"; 6]);
-        assert_eq!(wearing(zones::sanatorium::CHILDRENS_WARD, PropKind::Bed), ["props/cot/cot.gltf"; 3]);
-        assert_eq!(wearing(zones::sanatorium::BATH_HALL, PropKind::Tub), ["props/bath_tub/bath_tub.gltf"; 4]);
-        assert_eq!(wearing(zones::sanatorium::MORTUARY, PropKind::Bed), ["props/mortuary_slab/mortuary_slab.gltf"; 3]);
+        assert_eq!(wearing(zones::sanatorium::LONG_WARD, PropKind::Bed), ["models/old_bed_frame/model.gltf"; 12]);
+        assert_eq!(wearing(zones::sanatorium::CHILDRENS_WARD, PropKind::Bed), ["props/cot/cot.gltf"; 6]);
+        assert_eq!(wearing(zones::sanatorium::BATH_HALL, PropKind::Tub), ["props/bath_tub/bath_tub.gltf"; 10]);
+        assert_eq!(wearing(zones::sanatorium::MORTUARY, PropKind::Bed), ["props/mortuary_slab/mortuary_slab.gltf"; 9]);
         assert_eq!(wearing(zones::sanatorium::MORTUARY, PropKind::Locker), ["models/drawer_cabinet/model.gltf"]);
         assert_eq!(wearing(zones::sanatorium::FORECOURT, PropKind::Machine), ["props/ambulance/ambulance.gltf"]);
         assert_eq!(wearing(zones::sanatorium::CHILDRENS_WARD, PropKind::Bench), ["props/rocking_horse/rocking_horse.gltf"]);
-        assert_eq!(wearing(zones::sanatorium::TREATMENT_ROOM, PropKind::Bed), ["props/gurney/gurney.gltf"]);
-        assert_eq!(wearing(zones::sanatorium::BOILER_HOUSE, PropKind::Trolley), ["models/tool_cart/model.gltf"]);
+        assert_eq!(wearing(zones::sanatorium::TREATMENT_ROOM, PropKind::Bed), ["props/gurney/gurney.gltf"; 4]);
+        assert_eq!(wearing(zones::sanatorium::BOILER_HOUSE, PropKind::Trolley), ["models/tool_cart/model.gltf"; 2]);
         // The drawer bank is three cabinets laid along its long axis.
         let bank = layout.props.iter().find(|prop| prop.kind == PropKind::Locker).unwrap();
         assert_eq!(fitting::fit(Vec3::new(1.076, 1.8, 0.5), bank.size).unwrap().copies, 3);
@@ -1621,6 +1621,7 @@ pub(crate) mod tests {
         for zone in [zones::sanatorium::WEST_CORRIDOR, zones::sanatorium::EAST_CORRIDOR] {
             let mut seen = wearing(zone, PropKind::Trolley);
             seen.sort_unstable();
+            seen.dedup();
             assert_eq!(seen, ["models/wheelchair_01/model.gltf", "props/dressing_trolley/dressing_trolley.gltf"], "{}", crate::maps::map::MapId::Sanatorium.layout().zone_name(zone));
             assert_eq!(wearing(zone, PropKind::Sign), ["models/WetFloorSign_01/model.gltf"]);
         }
@@ -1634,9 +1635,9 @@ pub(crate) mod tests {
         use PropKind::*;
         let layout = MapId::Archive.layout();
         let table: [(ZoneId, &[(PropKind, usize)]); 4] = [
-            (zones::archive::CATALOGUE_HALL, &[(Catalogue, 2), (Shelf, 1), (Trolley, 2), (Pillar, 1)]),
-            (zones::archive::READING_ROOM, &[(Table, 7), (Shelf, 1), (Pillar, 2), (Case, 2), (Ladder, 2)]),
-            (zones::archive::MAP_ROOM, &[(Counter, 4), (Globe, 1), (Table, 1), (Shelf, 3)]),
+            (zones::archive::CATALOGUE_HALL, &[(Catalogue, 2), (Shelf, 2), (Trolley, 3), (Pillar, 1)]),
+            (zones::archive::READING_ROOM, &[(Table, 7), (Shelf, 3), (Pillar, 2), (Case, 2), (Ladder, 2)]),
+            (zones::archive::MAP_ROOM, &[(Counter, 4), (Globe, 2), (Table, 1), (Shelf, 5)]),
             (zones::archive::LECTURE_THEATRE, &[(Bench, 1), (Table, 2), (Sign, 1)]),
         ];
         for (zone, kinds) in table {
@@ -1660,7 +1661,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        assert_eq!((fitted, boxes), (30, 3));
+        assert_eq!((fitted, boxes), (37, 3));
     }
 
     /// What each of the reading level's Props wears: the card catalogue banks laid four to a bank, the issue desk, the reading tables laid twice, and
@@ -1675,19 +1676,19 @@ pub(crate) mod tests {
             }).collect()
         };
         assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Catalogue), ["props/card_catalogue/card_catalogue.gltf"; 2]);
-        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Shelf), ["models/vintage_grandfather_clock_01/model.gltf"]);
-        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Shelf), ["models/vintage_grandfather_clock_01/model.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 3]);
         let mut tables = wearing(zones::archive::READING_ROOM, PropKind::Table);
         tables.sort_unstable();
         assert_eq!(tables, ["models/dining_table/model.gltf"; 6].into_iter().chain(["props/issue_desk/issue_desk.gltf"]).collect::<Vec<_>>());
         assert_eq!(wearing(zones::archive::READING_ROOM, PropKind::Case), ["props/display_case/display_case.gltf"; 2]);
         assert_eq!(wearing(zones::archive::READING_ROOM, PropKind::Ladder), ["models/wooden_ladder/model.gltf"; 2]);
         assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Counter), ["models/vintage_wooden_drawer_01/model.gltf"; 4]);
-        assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Globe), ["props/globe/globe.gltf"]);
+        assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Globe), ["props/globe/globe.gltf"; 2]);
         assert_eq!(wearing(zones::archive::MAP_ROOM, PropKind::Table), ["props/lectern/lectern.gltf"]);
         let mut shelves = wearing(zones::archive::MAP_ROOM, PropKind::Shelf);
         shelves.sort_unstable();
-        assert_eq!(shelves, ["models/GothicCabinet_01/model.gltf", "models/wooden_bookshelf_worn/model.gltf", "models/wooden_bookshelf_worn/model.gltf"]);
+        assert_eq!(shelves, ["models/GothicCabinet_01/model.gltf"].into_iter().chain(["models/wooden_bookshelf_worn/model.gltf"; 4]).collect::<Vec<_>>());
         assert_eq!(wearing(zones::archive::LECTURE_THEATRE, PropKind::Bench), ["props/theatre_bench/theatre_bench.gltf"]);
         let mut theatre_tables = wearing(zones::archive::LECTURE_THEATRE, PropKind::Table);
         theatre_tables.sort_unstable();
@@ -1710,13 +1711,13 @@ pub(crate) mod tests {
         let table: [(ZoneId, &[(PropKind, usize)]); 10] = [
             (zones::archive::OLD_STACKS, ring),
             (zones::archive::FOLIO_STACKS, ring),
-            (zones::archive::PERIODICAL_STACKS, ring),
-            (zones::archive::NEW_STACKS, ring),
+            (zones::archive::PERIODICAL_STACKS, &[(Ladder, 1), (Trolley, 2), (Crate, 1)]),
+            (zones::archive::NEW_STACKS, &[(Ladder, 1), (Trolley, 1), (Crate, 2)]),
             (zones::archive::BINDERY, &[(Machine, 3), (Bench, 2), (Shelf, 1)]),
-            (zones::archive::WELL_STAIR, &[(Crate, 1)]),
+            (zones::archive::WELL_STAIR, &[(Crate, 3)]),
             (zones::archive::FLOODED_CELLAR, &[(Crate, 3), (Barrel, 1)]),
             (zones::archive::UNDERCROFT, &[(Crate, 2)]),
-            (zones::archive::STRONG_ROOM, &[(Safe, 4), (Case, 1), (Crate, 3)]),
+            (zones::archive::STRONG_ROOM, &[(Safe, 8), (Case, 1), (Crate, 3)]),
             (zones::archive::PUMP_ROOM, &[(Machine, 2), (Barrel, 3), (Shelf, 1)]),
         ];
         let mut fitted = 0;
@@ -1736,7 +1737,7 @@ pub(crate) mod tests {
             assert!(fit.scale.to_array().into_iter().all(|s| (1.0 - fitting::MAX_STRETCH..=1.0 + fitting::MAX_STRETCH).contains(&s)), "{:?} at {}: {fit:?}", prop.kind, prop.at);
             fitted += 1;
         }
-        assert_eq!(fitted, 39);
+        assert_eq!(fitted, 47);
         // The cellar's 8 piers are castle brick and the Undercroft's 9 columns medieval blocks, even though the Pillar's own look names none.
         let wall = |zone: ZoneId, material: textures::Material| {
             let piers: Vec<_> = layout.props.iter().enumerate().filter(|(_, prop)| prop.zone == zone && prop.kind == Pillar).collect();
@@ -1763,17 +1764,18 @@ pub(crate) mod tests {
         };
         for zone in [zones::archive::OLD_STACKS, zones::archive::FOLIO_STACKS, zones::archive::PERIODICAL_STACKS, zones::archive::NEW_STACKS] {
             assert_eq!(wearing(zone, PropKind::Ladder), ["models/wooden_ladder/model.gltf"]);
-            assert_eq!(wearing(zone, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"]);
-            assert_eq!(wearing(zone, PropKind::Crate), ["props/book_pile/book_pile.gltf"]);
+            let (trolleys, piles) = (wearing(zone, PropKind::Trolley), wearing(zone, PropKind::Crate));
+            assert!(!trolleys.is_empty() && trolleys.iter().all(|path| *path == "props/book_trolley/book_trolley.gltf"), "{trolleys:?}");
+            assert!(!piles.is_empty() && piles.iter().all(|path| *path == "props/book_pile/book_pile.gltf"), "{piles:?}");
         }
-        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 2]);
+        assert_eq!(wearing(zones::archive::CATALOGUE_HALL, PropKind::Trolley), ["props/book_trolley/book_trolley.gltf"; 3]);
         assert_eq!(wearing(zones::archive::BINDERY, PropKind::Machine), ["props/book_press/book_press.gltf"; 2].into_iter().chain(["props/guillotine/guillotine.gltf"]).collect::<Vec<_>>());
         assert_eq!(wearing(zones::archive::BINDERY, PropKind::Bench), ["models/wooden_table_02/model.gltf"; 2]);
         assert_eq!(wearing(zones::archive::BINDERY, PropKind::Shelf), ["models/worn_metal_rack/model.gltf"]);
-        assert_eq!(wearing(zones::archive::WELL_STAIR, PropKind::Crate), ["props/book_pile/book_pile.gltf"]);
+        assert_eq!(wearing(zones::archive::WELL_STAIR, PropKind::Crate), ["props/book_pile/book_pile.gltf"; 3]);
         assert_eq!(wearing(zones::archive::FLOODED_CELLAR, PropKind::Barrel), ["props/bucket/bucket.gltf"]);
         assert_eq!(wearing(zones::archive::UNDERCROFT, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 2]);
-        assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Safe), ["props/safe/safe.gltf"; 4]);
+        assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Safe), ["props/safe/safe.gltf"; 8]);
         assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Crate), ["props/deed_boxes/deed_boxes.gltf"; 3]);
         assert_eq!(wearing(zones::archive::STRONG_ROOM, PropKind::Case), ["props/display_case/display_case.gltf"]);
         assert_eq!(wearing(zones::archive::PUMP_ROOM, PropKind::Machine), ["props/pump_engine/pump_engine.gltf"; 2]);
