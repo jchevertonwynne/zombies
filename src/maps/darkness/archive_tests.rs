@@ -4,7 +4,7 @@ use crate::maps::map::zones;
 use super::lamp_flicker::{self, LampFlicker};
 use super::tests::{playing, playing_with, run};
 use super::*;
-use crate::maps::map::archive::daylight::{MOTES, Mote};
+use crate::maps::map::archive::daylight::Mote;
 
 const CELLAR: [ZoneId; 5] = [zones::archive::FLOODED_CELLAR, zones::archive::UNDERCROFT, zones::archive::STRONG_ROOM, zones::archive::PUMP_ROOM, zones::archive::WELL_STAIR];
 
@@ -98,5 +98,5 @@ fn archive_has_four_unshadowed_daylight_spots_and_160_motes() {
     assert_eq!(spots.iter().filter(|spot| spot.intensity == 600_000.0).count(), 1);
     assert_eq!(spots.iter().filter(|spot| spot.intensity == 250_000.0).count(), 3);
     let motes = app.world_mut().query::<&Mote>().iter(app.world()).count();
-    assert_eq!(motes, 4 * MOTES as usize);
+    assert_eq!(motes, 4 * MapId::Archive.layout().file.map.look.daylight.as_ref().expect("daylight").motes as usize);
 }

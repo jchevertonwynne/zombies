@@ -211,6 +211,11 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
             .clone()
     }
 
+    /// The Map being built.
+    pub(in crate::maps::map) fn map(&self) -> MapId {
+        self.map
+    }
+
     /// A box drawn in `colour`, `size` across before `rotation`, centred on `at`. Not solid.
     pub fn shape(&mut self, size: Vec3, at: Vec3, rotation: Quat, colour: Color) -> Entity {
         self.shape_in(size, at, rotation, colour, None)

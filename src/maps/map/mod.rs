@@ -235,9 +235,7 @@ pub struct Dressing {
     /// How a Door that is a gate (one that Pieces open too) looks.
     pub gate_doors: door_look::DoorLook,
     /// What dresses a Prop without being one (see `garnish`).
-    pub garnish: fn(&Prop) -> Vec<garnish::Garnished>,
-    /// Where no loose page may lie on the floor at a height.
-    pub page_keep_out: fn(f32) -> Vec<(Vec2, Vec2)>,
+    pub garnish: &'static [garnish::GarnishRule],
     /// The rects (x, z) of the fires that soot the walls near them.
     pub soot: &'static [(Vec2, Vec2)],
     /// The Zones whose Blazes burn under a grating.
@@ -248,8 +246,8 @@ pub struct Dressing {
     pub pendant_drops: &'static [(ZoneId, f32)],
     /// Whether the indoor light probes reach down into the stairwells below their Zones' floors.
     pub probes_reach_stairwells: bool,
-    /// A light probe beside the indoor Zones' own.
-    pub extra_probe: Option<fn() -> ProbeSpec>,
+    /// Light probes beside the indoor Zones' own.
+    pub extra_probes: &'static [ProbeSpec],
     /// What the Map builds that is only its own: drawn, and nothing of it on the wire.
     pub scenery: Option<Scenery>,
 }
@@ -268,14 +266,13 @@ impl Dressing {
         iron_windows: false,
         grated_windows: &[],
         gate_doors: door_look::DoorLook::Boarded,
-        garnish: |_| Vec::new(),
-        page_keep_out: |_| Vec::new(),
+        garnish: &[],
         soot: &[],
         grated_fires: &[],
         steady_lamps: &[],
         pendant_drops: &[],
         probes_reach_stairwells: false,
-        extra_probe: None,
+        extra_probes: &[],
         scenery: None,
     };
 
@@ -795,9 +792,13 @@ const GRANDFATHER_CLOCK: PropVariant = model("models/vintage_grandfather_clock_0
 const CHALKBOARD: PropVariant = model("models/standing_chalkboard_01/model.gltf", (0.92, 1.51, 0.76), textures::Material::BlackPaintedPlanks);
 const GOTHIC_CABINET: PropVariant = model("models/GothicCabinet_01/model.gltf", (1.72, 2.36, 1.13), textures::Material::DarkPaneledWood);
 /// The chairs, the busts and the encyclopedias dress other Props (`garnish`): no Prop of their own, so no variant.
+#[cfg(test)]
 pub(crate) const SCHOOL_CHAIR: (&str, Vec3) = ("models/SchoolChair_01/model.gltf", Vec3::new(0.68, 1.0, 0.57));
+#[cfg(test)]
 pub(crate) const MARBLE_BUST: (&str, Vec3) = ("models/marble_bust_01/model.gltf", Vec3::new(0.3, 0.515, 0.27));
+#[cfg(test)]
 pub(crate) const ENCYCLOPEDIAS: (&str, Vec3) = ("models/book_encyclopedia_set_01/model.gltf", Vec3::new(0.55, 0.24, 0.16));
+#[cfg(test)]
 pub(crate) const READING_LAMP: (&str, Vec3) = ("props/reading_lamp/reading_lamp.gltf", Vec3::new(0.3, 0.431, 0.25));
 const CARD_CATALOGUE: PropVariant = kitbash("props/card_catalogue/card_catalogue.gltf", Vec3::new(2.0, 1.5, 1.2), textures::Material::WoodTableWorn);
 const ISSUE_DESK: PropVariant = kitbash("props/issue_desk/issue_desk.gltf", Vec3::new(6.141, 1.6, 6.141), textures::Material::DarkPaneledWood);
@@ -1093,7 +1094,7 @@ pub(crate) fn probes(map: MapId) -> Vec<ProbeSpec> {
             }
         })
         .collect();
-    out.extend(layout.dressing.extra_probe.map(|probe| probe()));
+    out.extend_from_slice(layout.dressing.extra_probes);
     out
 }
 

@@ -704,6 +704,144 @@ pub struct Look {
     /// Where the walls and roofs of the indoor Zones on the ground floor stop, if not at a storey.
     #[serde(default)]
     pub ground_roof: Option<f32>,
+    /// What dresses a Prop without being one: the first rule that fits a Prop lays its parts on it.
+    #[serde(default)]
+    pub garnish: Vec<GarnishRule>,
+    /// Daylight let in through lanterns and gratings: glowing panels, cool spots, additive shafts
+    /// and drifting dust motes. Drawn only.
+    #[serde(default)]
+    pub daylight: Option<Daylight>,
+    /// Light probes beside the indoor Zones' own.
+    #[serde(default)]
+    pub probes: Vec<ProbeDef>,
+    /// Every Piece that slides along a rail gets its iron rail in the floor and its brass letter
+    /// on both faces of the wall over its open Aisle.
+    #[serde(default)]
+    pub rail_lettering: bool,
+    /// Rects (min x, min z, max x, max z): every Infill inside one wears an iron lattice on its
+    /// faces that stand free of its Zone's walls.
+    #[serde(default)]
+    pub lattices: Vec<[f32; 4]>,
+    /// A darker band of wall at the water line.
+    #[serde(default)]
+    pub tide_mark: Option<TideMark>,
+    /// How many loose pages float on the first Pool, off its keep-out.
+    #[serde(default)]
+    pub floating_pages: u32,
+}
+
+/// A rule of `look.garnish`: it fits a Prop of `kind` in one of `zones` (any Zone if none is
+/// named), no wider than `narrower_than` if that is given.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct GarnishRule {
+    #[serde(default)]
+    pub zones: Vec<u8>,
+    /// A Prop's name in the catalogue (`Table`, `Pillar`, `Crate`, `Case`...).
+    pub kind: String,
+    #[serde(default)]
+    pub narrower_than: Option<f32>,
+    pub parts: Vec<GarnishPart>,
+}
+
+/// What a Garnish rule lays: its place is the Prop's foot (or, `on_top`, the middle of its top),
+/// moved by `size * frac + abs`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct GarnishPart {
+    pub item: GarnishItem,
+    #[serde(default)]
+    pub frac: Xyz,
+    #[serde(default)]
+    pub abs: Xyz,
+    #[serde(default)]
+    pub on_top: bool,
+    /// The Prop's quarter turns turn the offset and are added to `yaw`.
+    #[serde(default)]
+    pub turned: bool,
+    /// How it is turned about Y, in radians.
+    #[serde(default)]
+    pub yaw: f32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub enum GarnishItem {
+    /// A unit model, by its path under `assets/models` or `assets/props` (a glTF).
+    Model(String),
+    /// A warm pool of light on a table top.
+    Pool,
+    /// A candle cluster and its three flames.
+    #[default]
+    Candles,
+}
+
+/// Daylight: cool pale light through `lanterns` in the ceiling and `gratings` in the walls.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Daylight {
+    pub color: [f32; 3],
+    #[serde(default)]
+    pub lanterns: Vec<Lantern>,
+    #[serde(default)]
+    pub gratings: Vec<Grating>,
+    /// How many dust motes drift in each shaft.
+    #[serde(default)]
+    pub motes: u32,
+}
+
+/// A square glazing in the ceiling, its middle at `at` and `size` wide, with a spot and a
+/// shaft under it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Lantern {
+    pub at: Xyz,
+    pub size: f32,
+}
+
+/// A grating in a wall: where its spot hangs (in front of its window's middle), and the unit
+/// direction `[x, z]` the light falls into the room.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Grating {
+    pub at: Xyz,
+    pub into: Xz,
+}
+
+/// A light probe over a box, by its low and high corners, as bright as a Zone's own times
+/// `strength`, in `zone` (or everywhere for `None`).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct ProbeDef {
+    pub lo: Xyz,
+    pub hi: Xyz,
+    pub color: [f32; 3],
+    pub strength: f32,
+    #[serde(default)]
+    pub zone: Option<u8>,
+}
+
+/// The tide mark's look: its band's height range, the tint of the wall material it is cut from
+/// and the boxes of it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct TideMark {
+    /// The Zone whose wall paint (darkened by `tint`) the band wears.
+    pub zone: u8,
+    pub low: f32,
+    pub high: f32,
+    pub thickness: f32,
+    pub tint: f32,
+    pub bands: Vec<TideBand>,
+}
+
+/// One band of it: a thin box standing on `from` to `to` (one of the two axes the same), from
+/// `low` to `high` unless it says its own top.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct TideBand {
+    pub from: Xz,
+    pub to: Xz,
+    #[serde(default)]
+    pub high: Option<f32>,
+}
+
+/// A place the ceiling drips: a ripple spreads from `at` and a drip sounds there.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Drip {
+    pub zone: u8,
+    pub at: Xyz,
 }
 
 /// A Prop the Map dresses by hand: the Prop standing at `at` is drawn as the built-in structure
@@ -744,6 +882,9 @@ pub struct Ambient {
     /// (`boilers 6`, `squeaks 2 3 8`).
     #[serde(default)]
     pub scape: Vec<String>,
+    /// Where water drips from the ceiling.
+    #[serde(default)]
+    pub drips: Vec<Drip>,
 }
 
 /// One built-in mechanic: whether it's on, its numbers and its placed parts.

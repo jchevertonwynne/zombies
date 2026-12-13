@@ -20,12 +20,11 @@
 //! wall that stands `PEN` in from an outer wall of its Zone, with a walled pen of floor behind it where
 //! the Zombies gather (the back-of-house).
 //!
-//! What stays in Rust is what only draws or sounds (see `dress`): the Ranges' rails and lettering, the book-lift's
-//! lattice, the tide mark, the daylight, the flood's pages and drips, the table dressing and the sounds.
+//! Its dressing is in the file too (`look`: the table garnish, daylight, lattice, tide mark, rail lettering, flood pages and probe;
+//! `ambient`: the drips); the code that draws it is here (see `dress`, `daylight` and `flood`) and serves any Map File.
 
 #[allow(dead_code, reason = "every Zone is named, whether or not a test wants it")]
 pub mod zones;
-pub(crate) mod setup;
 pub(crate) mod dress;
 #[cfg(test)]
 use bevy::prelude::*;
@@ -74,7 +73,12 @@ mod tests {
     }
     use crate::maps::water::Level;
     use crate::maps::map::Infill;
-    use super::dress::is_core;
+    use super::dress::in_rect;
+
+    /// Whether an Infill is part of the book-lift core, the rect the file's lattice dresses.
+    fn is_core(infill: &Infill) -> bool {
+        archive().file.map.look.lattices.iter().any(|rect| in_rect(infill, rect))
+    }
 
     fn archive() -> &'static Layout {
         MapId::Archive.layout()

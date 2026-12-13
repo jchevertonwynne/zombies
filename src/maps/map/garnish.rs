@@ -10,7 +10,8 @@ use crate::maps::map::MapId;
 use bevy::prelude::*;
 
 use super::textures::on_disk;
-use super::{CANDLES, Prop};
+use super::{CANDLES, Prop, PropKind};
+use crate::maps::zone::ZoneId;
 
 /// Where each of a candle cluster's three flames burns over its foot (the unit's x, up and z), above its wicks.
 const FLAMES: [Vec3; 3] = [Vec3::new(-0.05, 0.184, -0.03), Vec3::new(0.06, 0.234, 0.02), Vec3::new(0.01, 0.144, -0.07)];
@@ -33,13 +34,63 @@ pub enum Garnished {
     Flame { at: Vec3 },
 }
 
-/// What dresses `prop` on `map`: nothing for most.
+/// What a Garnish rule lays, as the Map File resolved it: its place is the Prop's foot (or, `on_top`, the middle of its top), moved by
+/// `size * frac + abs`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GarnishPart {
+    pub item: GarnishItem,
+    pub frac: Vec3,
+    pub abs: Vec3,
+    pub on_top: bool,
+    /// The Prop's quarter turns turn the offset and are added to `yaw`.
+    pub turned: bool,
+    pub yaw: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GarnishItem {
+    Model(&'static str),
+    Pool,
+    Candles,
+}
+
+/// A rule of a Map's garnish: it fits a Prop of `kind` in one of `zones` (any if none) no wider than `narrower_than`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GarnishRule {
+    pub zones: &'static [ZoneId],
+    pub kind: PropKind,
+    pub narrower_than: Option<f32>,
+    pub parts: &'static [GarnishPart],
+}
+
+impl GarnishRule {
+    fn fits(&self, prop: &Prop) -> bool {
+        prop.kind == self.kind && (self.zones.is_empty() || self.zones.contains(&prop.zone)) && self.narrower_than.is_none_or(|width| prop.size.x < width)
+    }
+}
+
+/// What dresses `prop` on `map`: what the first rule of the Map's file that fits it lays, nothing for most.
 pub fn garnish(map: MapId, prop: &Prop) -> Vec<Garnished> {
-    (map.layout().dressing.garnish)(prop)
+    let Some(rule) = map.layout().dressing.garnish.iter().find(|rule| rule.fits(prop)) else { return Vec::new() };
+    let yaw = f32::from(prop.turn) * std::f32::consts::FRAC_PI_2;
+    let turn = Quat::from_rotation_y(yaw);
+    let mut out = Vec::new();
+    for part in rule.parts {
+        let base = if part.on_top { prop.at + Vec3::Y * prop.size.y } else { prop.at };
+        let offset = prop.size * part.frac + part.abs;
+        let at = base + if part.turned { turn * offset } else { offset };
+        let yaw = part.yaw + if part.turned { yaw } else { 0.0 };
+        match part.item {
+            GarnishItem::Model(path) => out.push(Garnished::Model { path, at, yaw }),
+            GarnishItem::Pool => out.push(Garnished::Pool { at }),
+            GarnishItem::Candles => out.extend(candles(at, yaw)),
+        }
+    }
+    out
 }
 
 /// A candle cluster standing at `at` turned `yaw`: its model and its three flames.
-pub(super) fn candles(at: Vec3, yaw: f32) -> Vec<Garnished> {
+pub(crate) fn candles(at: Vec3, yaw: f32) -> Vec<Garnished> {
     let turn = Quat::from_rotation_y(yaw);
     let mut out = vec![Garnished::Model { path: CANDLES.0, at, yaw }];
     out.extend(FLAMES.map(|flame| Garnished::Flame { at: at + turn * flame }));
@@ -105,7 +156,8 @@ mod tests {
     use crate::maps::map::zones;
     use crate::maps::map::{ENCYCLOPEDIAS, MARBLE_BUST, PropKind, READING_LAMP, SCHOOL_CHAIR};
     use std::f32::consts::FRAC_PI_2;
-    use crate::maps::map::archive::setup::READING_TABLE_MAX;
+    /// A reading table's length: the issue desk is longer and has no chairs, lamps or books of its own.
+    const READING_TABLE_MAX: f32 = 5.0;
     use super::*;
     use crate::maps::map::MapId;
 
