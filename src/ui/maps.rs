@@ -172,7 +172,7 @@ impl Words {
         job
     }
 
-    fn show(&self, ui: &mut egui::Ui) {
+    pub fn show(&self, ui: &mut egui::Ui) {
         ui.label(Self::job(std::slice::from_ref(self), ui.available_width()));
     }
 }
@@ -183,7 +183,7 @@ fn heading(value: &str) -> Words {
 
 /// A Map with its creator and Lineage, the names standing out: "**Fort** by Ana, from **Keep** by
 /// Bo", and past three ancestors "…and N more".
-fn credit_words(name: &str, creator: &str, lineage: &[LineageEntry], size: f32) -> Words {
+pub fn credit_words(name: &str, creator: &str, lineage: &[LineageEntry], size: f32) -> Words {
     let by = |creator: &str| if creator.is_empty() { String::new() } else { format!(" by {creator}") };
     let mut spans = vec![Span(name.into(), size, gui::TEXT_WHITE), Span(by(creator), size, gui::HINT_GREY)];
     let (named, more) = ancestors(lineage);
@@ -278,28 +278,6 @@ pub fn summary(ui: &mut egui::Ui, settings: &Settings, library: &Library, record
         line.show(ui);
     }
     gui::button(ui, "Change Map", 280.0, gui::TEXT_WHITE, true).clicked()
-}
-
-/// A Map's name and credit in the Bevy UI, for the Co-op Room, which hasn't moved to egui yet.
-pub fn credit(parent: &mut ChildSpawnerCommands, name: &str, creator: &str, lineage: &[LineageEntry], size: f32) {
-    use crate::ui::hud::text;
-    use crate::ui::menu::HINT_GREY;
-    let span = |value: String, color: Color| (TextSpan::new(value), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(color));
-    let by = |creator: &str| if creator.is_empty() { String::new() } else { format!(" by {creator}") };
-    parent
-        .spawn((text(name, size, Color::WHITE), Node { max_width: percent(100.0), ..default() }))
-        .with_children(|line| {
-            line.spawn(span(by(creator), HINT_GREY));
-            let (named, more) = ancestors(lineage);
-            for entry in named {
-                line.spawn(span(", from ".into(), HINT_GREY));
-                line.spawn(span(entry.name.clone(), Color::WHITE));
-                line.spawn(span(by(&entry.creator), HINT_GREY));
-            }
-            if more > 0 {
-                line.spawn(span(format!(", {}", more_line(more)), HINT_GREY));
-            }
-        });
 }
 
 // ---- the picker ----

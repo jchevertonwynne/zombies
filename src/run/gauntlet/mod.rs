@@ -57,7 +57,7 @@ use crate::storage::records::{RecordExtra, RecordExtras, RunHeatRecord, RunKit};
 use crate::run::round::{IntermissionHold, ReservedRounds, Round, RoundEnded, RoundPhase};
 use crate::storage::save;
 use crate::storage::settings::SaveDir;
-use crate::state::{Choosing, Freeze, GameState, MainMenuScreen, Pause, RunType, world_runs};
+use crate::state::{Choosing, Freeze, GameState, Pause, RunType, world_runs};
 use crate::tuning::*;
 use crate::weapons::ammo_mod::TurnedAllyCap;
 use crate::weapons::weapon::{Loadout, StartingLoadout};
@@ -356,8 +356,7 @@ impl Plugin for GauntletPlugin {
             .init_resource::<arc::BossPlan>()
             .add_message::<arc::SummonBoss>()
             .init_resource::<arc::BossView>()
-            .init_resource::<armory::ArmoryTab>()
-            .init_resource::<armory::ArmoryNote>()
+            .add_plugins(armory::ArmoryPlugin)
             .add_systems(Startup, load_progress)
             // Both run before the new Run's Player and Points are set up, after the Mode is picked.
             .add_systems(OnExit(GameState::MainMenu), set_run_modifiers)
@@ -379,14 +378,6 @@ impl Plugin for GauntletPlugin {
                 )
                     .chain(),
             )
-            .add_systems(OnEnter(MainMenuScreen::Armory), armory::spawn_armory)
-            .add_systems(
-                Update,
-                armory::refresh_armory
-                    .run_if(in_state(MainMenuScreen::Armory))
-                    .run_if(armory::armory_changed),
-            )
-            .add_observer(armory::armory_click)
             .add_systems(
                 OnEnter(GameState::Playing),
                 (

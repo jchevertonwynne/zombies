@@ -5,12 +5,11 @@
 //! game is closed. The Run's own world stands still for it meanwhile: its Player takes no input.
 
 use bevy::prelude::*;
-use bevy::ui_widgets::Activate;
+use bevy_egui::{EguiContext, egui};
 
 use super::play::Wire;
 use super::protocol::ToHost;
-use crate::ui::hud::text;
-use crate::ui::menu::{button, screen};
+use crate::ui::gui::{self, GameUiCamera, GameUiPass};
 use crate::players::player::LocalPlayer;
 use crate::storage::records::SaveRecord;
 use crate::state::{Choosing, GameState};
@@ -109,60 +108,74 @@ pub fn hold_local(
     }
 }
 
-#[derive(Component)]
-struct AwayScreen(bool);
+/// What the away screen says, and the buttons it has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Away {
+    /// "Reconnecting…", while the redialling lasts.
+    Reconnecting,
+    /// "Lost the connection to the Host", with Rejoin and Leave.
+    Offered,
+}
 
-#[derive(Component, Clone, Copy)]
-enum AwayButton {
+fn away_of(rejoin: Option<&Rejoin>) -> Option<Away> {
+    rejoin.and_then(|rejoin| match rejoin.reach {
+        Reach::Up => None,
+        Reach::Redialling { .. } => Some(Away::Reconnecting),
+        Reach::Offered => Some(Away::Offered),
+    })
+}
+
+/// What a button of the away screen asks for.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+enum AwayChoice {
     Rejoin,
     Leave,
 }
 
 /// Shows "Reconnecting…", then Rejoin and Leave.
-fn show_away(mut commands: Commands, rejoin: Option<Res<Rejoin>>, shown: Query<(Entity, &AwayScreen)>) {
-    let wanted = rejoin.and_then(|rejoin| match rejoin.reach {
-        Reach::Up => None,
-        Reach::Redialling { .. } => Some(false),
-        Reach::Offered => Some(true),
-    });
-    let current = shown.iter().next();
-    if current.map(|(_, kind)| kind.0) == wanted {
-        return;
-    }
-    if let Some((entity, _)) = current {
-        commands.entity(entity).despawn();
-    }
-    let Some(offered) = wanted else { return };
-    let away = screen(&mut commands, Color::srgba(0.0, 0.0, 0.0, 0.6), |menu| {
-        if offered {
-            menu.spawn(text("Lost the connection to the Host", 36.0, Color::WHITE));
-            button(menu, "Rejoin", AwayButton::Rejoin, 320.0);
-            button(menu, "Leave", AwayButton::Leave, 320.0);
-        } else {
-            menu.spawn(text("Reconnecting…", 48.0, Color::WHITE));
+fn show_away(
+    mut contexts: Query<&mut EguiContext, With<GameUiCamera>>,
+    rejoin: Option<Res<Rejoin>>,
+    mut choices: MessageWriter<AwayChoice>,
+) {
+    let Some(away) = away_of(rejoin.as_deref()) else { return };
+    let Ok(mut context) = contexts.single_mut() else { return };
+    let ctx = context.get_mut().clone();
+    gui::screen(&ctx, "away", egui::Order::Foreground, gui::DIM_BACKGROUND, |ui| match away {
+        Away::Reconnecting => {
+            gui::label(ui, "Reconnecting…", 48.0, gui::TEXT_WHITE);
+        }
+        Away::Offered => {
+            gui::label(ui, "Lost the connection to the Host", 36.0, gui::TEXT_WHITE);
+            if gui::button(ui, "Rejoin", 320.0, gui::TEXT_WHITE, true).clicked() {
+                choices.write(AwayChoice::Rejoin);
+            }
+            if gui::button(ui, "Leave", 320.0, gui::TEXT_WHITE, true).clicked() {
+                choices.write(AwayChoice::Leave);
+            }
         }
     });
-    commands.entity(away).insert((AwayScreen(offered), DespawnOnExit(GameState::Playing)));
 }
 
-fn away_click(
-    activate: On<Activate>,
-    buttons: Query<&AwayButton>,
+fn act_on_away(
+    mut choices: MessageReader<AwayChoice>,
     rejoin: Option<ResMut<Rejoin>>,
     mut saves: MessageWriter<SaveRecord>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    let Ok(button) = buttons.get(activate.entity) else { return };
-    match button {
-        AwayButton::Rejoin => {
-            if let Some(mut rejoin) = rejoin {
-                rejoin.start();
+    let mut rejoin = rejoin;
+    for choice in choices.read() {
+        match choice {
+            AwayChoice::Rejoin => {
+                if let Some(rejoin) = rejoin.as_mut() {
+                    rejoin.start();
+                }
             }
-        }
-        // The Run is over for this Player: their Record is saved as they go.
-        AwayButton::Leave => {
-            saves.write(SaveRecord);
-            next.set(GameState::MainMenu);
+            // The Run is over for this Player: their Record is saved as they go.
+            AwayChoice::Leave => {
+                saves.write(SaveRecord);
+                next.set(GameState::MainMenu);
+            }
         }
     }
 }
@@ -171,6 +184,48 @@ pub struct AwayPlugin;
 
 impl Plugin for AwayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(away_click).add_systems(Update, show_away.run_if(in_state(GameState::Playing)));
+        app.add_message::<AwayChoice>()
+            .add_systems(Update, act_on_away)
+            .add_systems(GameUiPass, show_away.run_if(in_state(GameState::Playing)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejoin() -> Rejoin {
+        Rejoin::new(7, ToHost::Ready(true))
+    }
+
+    #[test]
+    fn the_screen_says_reconnecting_then_offers_rejoin() {
+        assert_eq!(away_of(None), None);
+        let mut rejoin = rejoin();
+        assert_eq!(away_of(Some(&rejoin)), None);
+        rejoin.start();
+        assert_eq!(away_of(Some(&rejoin)), Some(Away::Reconnecting));
+        rejoin.reach = Reach::Offered;
+        assert_eq!(away_of(Some(&rejoin)), Some(Away::Offered));
+    }
+
+    #[test]
+    fn rejoin_redials_and_leave_goes_to_the_main_menu() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<GameState>()
+            .add_message::<SaveRecord>()
+            .add_message::<AwayChoice>()
+            .add_systems(Update, act_on_away);
+        let mut offered = rejoin();
+        offered.reach = Reach::Offered;
+        app.insert_resource(offered);
+        app.world_mut().write_message(AwayChoice::Rejoin);
+        app.update();
+        assert!(matches!(app.world().resource::<Rejoin>().reach, Reach::Redialling { .. }));
+        app.world_mut().write_message(AwayChoice::Leave);
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<GameState>>().get(), GameState::MainMenu);
     }
 }
