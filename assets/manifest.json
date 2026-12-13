@@ -1858,6 +1858,69 @@
       "fetched": "2026-11-20"
     },
     {
+      "path": "maps/archive",
+      "name": "The Archive's Map File",
+      "source": "made in this repo: converted from the Archive's former Rust Map data (#559)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-06"
+    },
+    {
+      "path": "maps/cove",
+      "name": "The Cove's Map File",
+      "source": "made in this repo: converted from the Cove's former Rust Map data (#555)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-06"
+    },
+    {
+      "path": "maps/dam",
+      "name": "The Dam's Map File",
+      "source": "made in this repo: converted from the Dam's former Rust Map data (#554)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/greybox",
+      "name": "The Greybox's Map File",
+      "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/polder",
+      "name": "The Polder's Map File",
+      "source": "made in this repo: converted from the Polder's former Rust Map data (#557)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-07"
+    },
+    {
+      "path": "maps/quarry",
+      "name": "The Quarry's Map File",
+      "source": "made in this repo: converted from the Quarry's former Rust Map data (#552)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
+    },
+    {
+      "path": "maps/refinery",
+      "name": "The Refinery's Map File",
+      "source": "made in this repo: converted from the Refinery's former Rust Map data (#644)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-07"
+    },
+    {
+      "path": "maps/sanatorium",
+      "name": "The Sanatorium's Map File",
+      "source": "made in this repo: converted from the Sanatorium's former Rust Map data (#558)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-06"
+    },
+    {
+      "path": "maps/village",
+      "name": "The Village's Map File",
+      "source": "made in this repo: converted from the Village's former Rust Map data (#553)",
+      "licence": "made in this repo",
+      "fetched": "2026-12-02"
+    },
+    {
       "path": "materials/asphalt_floor",
       "name": "Asphalt Floor",
       "source": "https://polyhaven.com/a/asphalt_floor",
@@ -3367,69 +3430,6 @@
       "licence": "CC0 (Poly Haven sets, recoloured and cropped; the camo is made in this repo)",
       "fetched": "2026-11-20",
       "notes": "1K atlas of the gun finishes, gloves and sleeves, plus the shared purple camo; layout in src/weapons/atlas.rs"
-    },
-    {
-      "path": "maps/archive",
-      "name": "The Archive's Map File",
-      "source": "made in this repo: converted from the Archive's former Rust Map data (#559)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-06"
-    },
-    {
-      "path": "maps/cove",
-      "name": "The Cove's Map File",
-      "source": "made in this repo: converted from the Cove's former Rust Map data (#555)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-06"
-    },
-    {
-      "path": "maps/quarry",
-      "name": "The Quarry's Map File",
-      "source": "made in this repo: converted from the Quarry's former Rust Map data (#552)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-02"
-    },
-    {
-      "path": "maps/greybox",
-      "name": "The Greybox's Map File",
-      "source": "made in this repo: converted from the Greybox's former Rust Map data (#551)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-02"
-    },
-    {
-      "path": "maps/village",
-      "name": "The Village's Map File",
-      "source": "made in this repo: converted from the Village's former Rust Map data (#553)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-02"
-    },
-    {
-      "path": "maps/dam",
-      "name": "The Dam's Map File",
-      "source": "made in this repo: converted from the Dam's former Rust Map data (#554)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-02"
-    },
-    {
-      "path": "maps/sanatorium",
-      "name": "The Sanatorium's Map File",
-      "source": "made in this repo: converted from the Sanatorium's former Rust Map data (#558)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-06"
-    },
-    {
-      "path": "maps/polder",
-      "name": "The Polder's Map File",
-      "source": "made in this repo: converted from the Polder's former Rust Map data (#557)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-07"
-    },
-    {
-      "path": "maps/refinery",
-      "name": "The Refinery's Map File",
-      "source": "made in this repo: converted from the Refinery's former Rust Map data (#644)",
-      "licence": "made in this repo",
-      "fetched": "2026-12-07"
     }
   ]
 }
