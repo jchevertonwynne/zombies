@@ -459,7 +459,6 @@ pub(super) fn drips(
 mod tests {
     use super::super::mix;
     use super::*;
-    use crate::maps::map::archive::flood::DRIPS;
     use crate::maps::map::zones;
 
     /// What `cue` wants in a Sanatorium Zone that is indoors, or isn't.
@@ -655,20 +654,21 @@ mod tests {
 
     #[test]
     fn only_the_four_nearest_drips_play() {
-        let points: Vec<Vec3> = DRIPS.iter().map(|drip| drip.at).collect();
+        let drips = MapId::Archive.layout().sound.drips;
+        let points: Vec<Vec3> = drips.iter().map(|drip| drip.at).collect();
         assert_eq!(points.len(), 6);
         // From each drip point, from the middle of the cellar and from far off: exactly four of the six play, the four nearest.
         let mut eyes: Vec<Vec3> = points.iter().map(|&at| at + Vec3::Y * 1.6).collect();
         eyes.extend([Vec3::new(0.0, 2.0, 10.0), Vec3::new(-30.0, 8.0, 2.0), Vec3::new(30.0, 8.0, 30.0), Vec3::new(-12.0, 1.6, 28.0)]);
         for eye in eyes {
-            let playing: Vec<usize> = (0..points.len()).filter(|&i| drip_plays(&DRIPS, eye, points[i])).collect();
+            let playing: Vec<usize> = (0..points.len()).filter(|&i| drip_plays(drips, eye, points[i])).collect();
             assert_eq!(playing.len(), DRIP_VOICES, "eye {eye}: {playing:?}");
             let reach = playing.iter().map(|&i| points[i].distance(eye)).fold(0.0, f32::max);
             assert!((0..points.len()).filter(|i| !playing.contains(i)).all(|i| points[i].distance(eye) >= reach), "eye {eye}: a nearer drip is silent");
         }
         // Standing at the foot of the Well Stair its own drip is heard, and the Pool's far one is not.
         let stair = Vec3::new(-22.5, 1.6, 1.0);
-        assert!(drip_plays(&DRIPS, stair, DRIPS[5].at) && !drip_plays(&DRIPS, stair, DRIPS[2].at));
+        assert!(drip_plays(drips, stair, drips[5].at) && !drip_plays(drips, stair, drips[2].at));
     }
 
     #[test]

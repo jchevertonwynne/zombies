@@ -283,7 +283,7 @@ pub fn page_transform(page: &Page, height: f32) -> Transform {
 
 /// Where no page may lie on `map`'s floor at `height`: wherever something would roll over it.
 pub fn page_keep_out(map: super::MapId, height: f32) -> Vec<(Vec2, Vec2)> {
-    (map.layout().dressing.page_keep_out)(height)
+    super::archive::dress::page_keep_out(map.layout(), height)
 }
 
 /// What soots a Map's walls: the rects (x, z) of its fires, which streak the wall faces within `SOOT_REACH` of them.

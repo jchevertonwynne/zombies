@@ -1,12 +1,11 @@
-//! The Archive's daylight (#535). Every Zone is underground, so the "sky" is four openings, all
-//! faked so no light leaks through a ceiling: the Reading Room's lantern over the issue desk and
-//! the three light-well gratings in its north wall. Each is an emissive cool panel, one unshadowed
+//! A Map's daylight (`look.daylight`, the Archive's #535). Every Zone is underground, so the "sky" is
+//! openings, all faked so no light leaks through a ceiling: lanterns over a room and gratings in its
+//! walls (the Archive has one lantern and three gratings). Each is an emissive cool panel, one unshadowed
 //! cool spot, an unlit additive shaft under it (alpha 0.05) and 40 dust motes drifting in the shaft
 //! on a deterministic hash. Everything is built from the Layout on every machine, so a client sees
 //! the same shafts; the motes' phase comes from the local clock and is no gameplay fact. None of
 //! it has a collider, and none of it needs an asset file.
 
-use crate::maps::map::archive::zones;
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -14,26 +13,17 @@ use bevy::prelude::*;
 
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::state::InRun;
+use crate::storage::map_file::model::{Daylight, Grating};
 
-/// The daylight's colour: a cool, pale blue.
-pub const DAYLIGHT: Color = Color::srgb(0.72, 0.8, 0.95);
 /// How strong the lantern's glazing and a grating's panel glow.
 const LANTERN_GLOW: f32 = 6.0;
 const WELL_GLOW: f32 = 4.0;
 /// The shaft's alpha.
 const SHAFT_ALPHA: f32 = 0.05;
-/// How many dust motes drift in each shaft, and how fast they sink along it, in m/s.
-pub const MOTES: u32 = 40;
+/// How fast the dust motes sink along their shaft, in m/s.
 const DRIFT: f32 = 0.08;
-/// The lantern's glazing is 6 x 6 m at this height, over the issue desk.
-const LANTERN_AT: Vec3 = Vec3::new(0.0, 14.0, 24.0);
-const LANTERN_SIZE: f32 = 6.0;
-/// The Reading Room's floor, and the light wells' windows' centre over it.
-const READING: f32 = 8.0;
-const WELL_HEIGHT: f32 = 2.0;
-/// How far in front of its window a well's spot hangs and how far behind it its panel stands.
-const WELL_SPOT_OFF: f32 = 0.2;
-const WELL_PANEL_OFF: f32 = 0.3;
+/// How far a grating's panel stands behind its spot (the spot hangs in front of the window).
+const WELL_PANEL_OFF: f32 = 0.5;
 
 /// A shaft of daylight: from `origin` along `dir` for `length`, a square section `r0` either side
 /// of its axis at the start, `r1` at the end.
@@ -73,42 +63,29 @@ pub struct Mote {
     seed: u32,
 }
 
-/// The four openings' shafts: the lantern's, then the three gratings'.
-pub fn shafts() -> [Shaft; 4] {
-    let lantern = Shaft { origin: LANTERN_AT - Vec3::Y * 0.05, dir: Vec3::NEG_Y, length: 4.3, r0: LANTERN_SIZE / 2.0, r1: LANTERN_SIZE / 2.0 - 0.4 };
-    let well = |at: Vec3| Shaft { origin: at, dir: well_dir(), length: 3.9, r0: 0.7, r1: 1.8 };
-    let [a, b, c] = wells().map(well);
-    [lantern, a, b, c]
+/// The openings' shafts: each lantern's, then each grating's.
+pub fn shafts(daylight: &Daylight) -> Vec<Shaft> {
+    let lanterns = daylight.lanterns.iter().map(|lantern| Shaft {
+        origin: Vec3::from(lantern.at) - Vec3::Y * 0.05,
+        dir: Vec3::NEG_Y,
+        length: 4.3,
+        r0: lantern.size / 2.0,
+        r1: lantern.size / 2.0 - 0.4,
+    });
+    let wells = daylight.gratings.iter().map(|grating| Shaft { origin: Vec3::from(grating.at), dir: well_dir(grating), length: 3.9, r0: 0.7, r1: 1.8 });
+    lanterns.chain(wells).collect()
 }
 
-/// The way a well's light falls: into the room (towards -z), 30 degrees below level.
-fn well_dir() -> Vec3 {
-    Vec3::new(0.0, -0.5, -(0.75f32).sqrt())
+/// The way a grating's light falls: into the room, 30 degrees below level.
+fn well_dir(grating: &Grating) -> Vec3 {
+    let into = Vec2::from(grating.into);
+    Vec3::new(into.x * 0.75f32.sqrt(), -0.5, into.y * 0.75f32.sqrt())
 }
 
-/// Where each grating's spot hangs: in front of its window, at the window's middle.
-fn wells() -> [Vec3; 3] {
-    let windows = crate::maps::map::MapId::Archive.layout().windows;
-    let mut out = [Vec3::ZERO; 3];
-    let mut found = 0;
-    for &(zone, at, _) in windows {
-        if zone == zones::READING_ROOM && found < 3 {
-            out[found] = Vec3::new(at.x, READING + WELL_HEIGHT, at.z - WELL_SPOT_OFF);
-            found += 1;
-        }
-    }
-    out
+/// The daylight's colour.
+fn colour(daylight: &Daylight) -> Color {
+    Color::srgb(daylight.color[0], daylight.color[1], daylight.color[2])
 }
-
-/// The small cool probe under the lantern, from the desk to the glazing: its low and high corners,
-/// and its colour.
-pub fn lantern_probe() -> (Vec3, Vec3, Color) {
-    let half = Vec3::new(LANTERN_SIZE / 2.0, 0.0, LANTERN_SIZE / 2.0);
-    (Vec3::new(LANTERN_AT.x, READING + 1.6, LANTERN_AT.z) - half, LANTERN_AT + half, DAYLIGHT)
-}
-
-/// How bright the lantern probe is next to a Zone's.
-pub const LANTERN_PROBE_FACTOR: f32 = 0.6;
 
 /// An open-ended square frustum along local -Z.
 fn shaft_mesh(shaft: &Shaft) -> Mesh {
@@ -131,13 +108,14 @@ fn shaft_mesh(shaft: &Shaft) -> Mesh {
         .with_inserted_indices(Indices::U32(indices))
 }
 
-/// Builds the four openings: panel, spot, shaft and motes.
-pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
+/// Builds the openings: panel, spot, shaft and motes.
+pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, daylight: &Daylight) {
+    let light = colour(daylight);
     let glow = |strength: f32, materials: &mut Assets<StandardMaterial>| {
-        materials.add(StandardMaterial { base_color: DAYLIGHT, emissive: LinearRgba::from(DAYLIGHT) * strength, ..default() })
+        materials.add(StandardMaterial { base_color: light, emissive: LinearRgba::from(light) * strength, ..default() })
     };
     let shaft_material = materials.add(StandardMaterial {
-        base_color: DAYLIGHT.with_alpha(SHAFT_ALPHA),
+        base_color: light.with_alpha(SHAFT_ALPHA),
         unlit: true,
         alpha_mode: AlphaMode::Add,
         cull_mode: None,
@@ -151,40 +129,44 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
         ..default()
     });
     let mote_mesh = meshes.add(Sphere::new(0.015).mesh().ico(1).expect("a small sphere"));
-    let [lantern, wells @ ..] = shafts();
+    let shafts = shafts(daylight);
 
-    // The lantern: glazing in the ceiling and a spot on the desk.
-    commands.spawn((
-        InRun,
-        Mesh3d(meshes.add(Cuboid::new(LANTERN_SIZE, 0.04, LANTERN_SIZE))),
-        MeshMaterial3d(glow(LANTERN_GLOW, materials)),
-        Transform::from_translation(LANTERN_AT - Vec3::Y * 0.03),
-        NotShadowCaster,
-    ));
-    commands.spawn((
-        InRun,
-        SpotLight { color: DAYLIGHT, intensity: 600_000.0, range: 9.0, outer_angle: 0.35, inner_angle: 0.2, shadow_maps_enabled: false, ..default() },
-        Transform::from_translation(LANTERN_AT - Vec3::Y * 0.5).looking_to(Vec3::NEG_Y, Vec3::X),
-    ));
-    // The gratings: a panel behind the boards and a spot into the room.
-    let panel = meshes.add(Cuboid::new(super::super::WINDOW_WIDTH - 0.2, crate::tuning::WINDOW_HEIGHT - 0.2, 0.04));
-    let panel_material = glow(WELL_GLOW, materials);
-    for at in wells.iter().map(|shaft| shaft.origin) {
+    // Each lantern: glazing in the ceiling and a spot under it.
+    for lantern in &daylight.lanterns {
+        let at = Vec3::from(lantern.at);
         commands.spawn((
             InRun,
-            Mesh3d(panel.clone()),
-            MeshMaterial3d(panel_material.clone()),
-            Transform::from_translation(at + Vec3::Z * (WELL_SPOT_OFF + WELL_PANEL_OFF)),
+            Mesh3d(meshes.add(Cuboid::new(lantern.size, 0.04, lantern.size))),
+            MeshMaterial3d(glow(LANTERN_GLOW, materials)),
+            Transform::from_translation(at - Vec3::Y * 0.03),
             NotShadowCaster,
         ));
         commands.spawn((
             InRun,
-            SpotLight { color: DAYLIGHT, intensity: 250_000.0, range: 8.0, outer_angle: 0.45, inner_angle: 0.25, shadow_maps_enabled: false, ..default() },
-            Transform::from_translation(at).looking_to(well_dir(), Vec3::Y),
+            SpotLight { color: light, intensity: 600_000.0, range: 9.0, outer_angle: 0.35, inner_angle: 0.2, shadow_maps_enabled: false, ..default() },
+            Transform::from_translation(at - Vec3::Y * 0.5).looking_to(Vec3::NEG_Y, Vec3::X),
+        ));
+    }
+    // The gratings: a panel behind the boards and a spot into the room.
+    let panel = meshes.add(Cuboid::new(super::super::WINDOW_WIDTH - 0.2, crate::tuning::WINDOW_HEIGHT - 0.2, 0.04));
+    let panel_material = glow(WELL_GLOW, materials);
+    for grating in &daylight.gratings {
+        let (at, into) = (Vec3::from(grating.at), Vec2::from(grating.into));
+        commands.spawn((
+            InRun,
+            Mesh3d(panel.clone()),
+            MeshMaterial3d(panel_material.clone()),
+            Transform::from_translation(at - Vec3::new(into.x, 0.0, into.y) * WELL_PANEL_OFF).with_rotation(Quat::from_rotation_y(into.x.atan2(-into.y))),
+            NotShadowCaster,
+        ));
+        commands.spawn((
+            InRun,
+            SpotLight { color: light, intensity: 250_000.0, range: 8.0, outer_angle: 0.45, inner_angle: 0.25, shadow_maps_enabled: false, ..default() },
+            Transform::from_translation(at).looking_to(well_dir(grating), Vec3::Y),
         ));
     }
     // A shaft under each, with its motes.
-    for (index, shaft) in [lantern].into_iter().chain(wells).enumerate() {
+    for (index, shaft) in shafts.into_iter().enumerate() {
         let hint = if shaft.dir.dot(Vec3::Y).abs() > 0.99 { Vec3::X } else { Vec3::Y };
         commands.spawn((
             InRun,
@@ -193,8 +175,8 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
             Transform::from_translation(shaft.origin).looking_to(shaft.dir, hint),
             NotShadowCaster,
         ));
-        for i in 0..MOTES {
-            let seed = index as u32 * MOTES + i;
+        for i in 0..daylight.motes {
+            let seed = index as u32 * daylight.motes + i;
             commands.spawn((
                 InRun,
                 Mote { shaft, seed },

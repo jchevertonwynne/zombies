@@ -42,7 +42,7 @@ use crate::weapons::equipment::{EquipmentSpot, EquipmentWall};
 
 mod ambience;
 mod chalk;
-mod cosmetics;
+mod dressing;
 mod pieces;
 mod pools;
 mod tide;
@@ -123,6 +123,7 @@ impl FileMap {
     /// The Walls, ground and blocks of the Map.
     pub(super) fn build(&self, b: &mut Builder) {
         refinery_plant::dress(b, &self.structures, &self.pipe_runs);
+        super::archive::dress::draw(b, &self.map.look);
         for solid in &self.ground {
             match (solid.colour, solid.material) {
                 (None, None) => b.ground(solid.size, solid.at),
@@ -729,16 +730,14 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         .collect();
     let pipe_runs: Vec<(Vec3, f32, f32, bool)> = map.look.pipe_runs.iter().map(|run| (Vec3::from(run.at), run.across, run.long, run.along_z)).collect();
     let soot: Vec<(Vec2, Vec2)> = map.look.soot.iter().map(|[x0, z0, x1, z1]| (Vec2::new(*x0, *z0), Vec2::new(*x1, *z1))).collect();
-    let scenery = match map.look.skyline.as_deref() {
-        None => None,
-        Some(name) => {
-            let found = scenery::skyline(name);
-            if found.is_none() {
-                resolve.refuse(format!("there is no skyline called {name:?}"));
-            }
-            found
-        }
-    };
+    if let Some(name) = map.look.skyline.as_deref().filter(|name| scenery::skyline(name).is_none()) {
+        resolve.refuse(format!("there is no skyline called {name:?}"));
+    }
+    resolve.check_scenery();
+    let garnish = resolve.garnish();
+    let extra_probes = resolve.probes();
+    let drips = resolve.drips();
+    let scenery = (map.look.skyline.is_some() || map.look.daylight.is_some() || map.look.floating_pages > 0 || !drips.is_empty()).then_some(scenery::draw as super::Scenery);
     let lamps: Vec<(ZoneId, Vec3)> = map
         .lamps
         .iter()
@@ -774,6 +773,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let lamp_style = resolve.lamp_style();
     let mut sound = resolve.soundscape();
     let (bed, stings) = resolve.slots(&mut sound);
+    sound.drips = leak(drips);
     let jump_pads = resolve.jump_pads(&geometry);
     let fuel_lines = resolve.fuel_lines();
     let floods = resolve.floods();
@@ -832,7 +832,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let rail_style = if walls.iter().any(|wall| wall.open) { RailStyle::Open } else { RailStyle::Solid };
     let player_walls = map.player_walls.iter().map(|wall| (Vec3::from(wall.size), Vec3::from(wall.at))).collect();
     let file = Box::leak(Box::new(FileMap { map, hash, source, geometry, walls, ground, blocks, player_walls, structures, pipe_runs }));
-    let mut layout = Layout {
+    let layout = Layout {
         name,
         blurb,
         tour,
@@ -852,6 +852,8 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
                 soot: leak(soot),
                 grated_fires: leak(zones.grated_fires),
                 scenery,
+                garnish: leak(garnish),
+                extra_probes: leak(extra_probes),
                 ..Dressing::PLAIN
         },
         machines: Machines {
@@ -909,7 +911,6 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         build,
         file,
     };
-    cosmetics::dress(&mut layout);
     Ok(Box::leak(Box::new(layout)))
 }
 

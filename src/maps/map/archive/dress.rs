@@ -1,8 +1,8 @@
-//! What the Archive has that its Map File can't say: the look of its Ranges' rails and soffits,
-//! the iron lattice on the book-lift core, the tide mark round the Flooded Cellar, its daylight,
-//! its sounds and the dressing that is code (a reading table's chairs, the drifting pages). These
-//! only draw or sound; nothing here is solid or on the wire, and the Ranges themselves, their
-//! gates, the walls, the pens, the pool and the Causeway are all the file's.
+//! What a Map File asks to have drawn over its Pieces and Infills: the look of its Ranges' rails and
+//! soffits (`look.rail_lettering`), the iron lattice on the book-lift core (`look.lattices`) and
+//! the tide mark (`look.tide_mark`), all of them only drawn. Nothing here is solid or on the wire.
+//! The Prop variants the Archive's file names (its Ranges' Bookcases, the reading room's tables
+//! and the rest) are here too, by their names.
 //!
 //! The Ranges are read back from the file's Pieces, so a Range moved in the file takes its rail
 //! and lettering with it.
@@ -11,14 +11,15 @@ use bevy::prelude::*;
 
 use crate::maps::map::build::Builder;
 use crate::maps::map::{
-    BLOCK_COLUMN, BOOK_PILE, BOOK_PRESS, BOOK_TROLLEY, BRICK_PIER, BUCKET, CARD_CATALOGUE, CHALKBOARD, DEED_BOXES, DINING_TABLE, DISPLAY_CASE, Dressing, GLOBE, GOTHIC_CABINET, GRANDFATHER_CLOCK, GUILLOTINE,
-    ISSUE_DESK, Infill, LECTERN, Layout, MapId, PANEL_BOX, PROJECTOR, PUMP_ENGINE, PropVariant, SAFE, THEATRE_TIERS, WOODEN_LADDER,
+    BLOCK_COLUMN, BOOK_PILE, BOOK_PRESS, BOOK_TROLLEY, BRICK_PIER, BUCKET, CARD_CATALOGUE, CHALKBOARD, DEED_BOXES, DINING_TABLE, DISPLAY_CASE, GLOBE, GOTHIC_CABINET, GRANDFATHER_CLOCK, GUILLOTINE,
+    ISSUE_DESK, Infill, LECTERN, Layout, PANEL_BOX, PROJECTOR, PUMP_ENGINE, PropVariant, SAFE, THEATRE_TIERS, WOODEN_LADDER,
 };
+use crate::storage::map_file::model::Look;
 use crate::maps::shifting::Motion;
 use crate::maps::stacks_look;
 use crate::tuning::{AISLE_WIDTH, BOOKCASE_DEPTH, BOOKCASE_HEIGHT, BOOKCASE_LENGTH};
 
-use super::{flood, setup};
+use super::flood;
 
 /// The Prop variants the Archive's file names, besides the shared ones.
 pub(crate) const VARIANTS: [(&str, PropVariant); 23] = [
@@ -147,13 +148,9 @@ fn rail_and_soffit(b: &mut Builder, piece: usize, r: &Rail) {
     }
 }
 
-/// The book-lift core: a 6 x 6 m shaft at x -3..3, z 17..23 that runs from the Strong Room to the Stacks level as a quarter Infill in each
-/// Zone it crosses, and as a half or a cut-back pit in the cellar's three (#515 section 7).
-pub(super) const CORE: (Vec2, Vec2) = (Vec2::new(-3.0, 17.0), Vec2::new(3.0, 23.0));
-
-/// Whether an Infill is part of the core.
-pub(super) fn is_core(infill: &Infill) -> bool {
-    infill.min.cmpge(CORE.0).all() && infill.max.cmple(CORE.1).all()
+/// Whether an Infill lies wholly inside the rect (min x, min z, max x, max z).
+pub(crate) fn in_rect(infill: &Infill, rect: &[f32; 4]) -> bool {
+    infill.min.cmpge(Vec2::new(rect[0], rect[1])).all() && infill.max.cmple(Vec2::new(rect[2], rect[3])).all()
 }
 
 /// The lattice's flats: how wide and how far proud of the face they stand, how far apart the uprights are, and how far over the floor and
@@ -168,8 +165,8 @@ const FLAT_IRON: Color = Color::srgb(0.02, 0.02, 0.025);
 /// An iron lattice of black flats on each face of a core quarter that stands free of its Zone's walls: uprights at a half metre and three
 /// cross-bars, drawn only (no collider), so what stands in the Infill's face is what the Infill is.
 fn lift_lattice(b: &mut Builder, infill: &Infill) {
-    let (floor, top) = infill.span(MapId::Archive);
-    let (lo, hi) = MapId::Archive.layout().volume(infill.zone);
+    let (floor, top) = infill.span(b.map());
+    let (lo, hi) = b.map().layout().volume(infill.zone);
     let (bottom, ceiling) = (floor + LATTICE_FOOT, top - LATTICE_HEAD);
     let height = ceiling - bottom;
     // Each face: where it lies across its normal, the normal's sign, which way it runs, its run, and the Zone's wall on that side.
@@ -206,29 +203,25 @@ fn lift_lattice(b: &mut Builder, infill: &Infill) {
     }
 }
 
-/// Everything the Archive draws that the file doesn't lay: its Ranges' rails and soffit lettering, the core's lattice and the tide mark.
-fn build(b: &mut Builder) {
-    let layout = MapId::Archive.layout();
-    for (piece, rail) in Rail::of(layout).iter().enumerate() {
-        rail_and_soffit(b, piece, rail);
+/// Everything a Map's `look` asks to have drawn over its Pieces and Infills: its Ranges' rails and soffit lettering, the lattices
+/// and the tide mark.
+pub(in crate::maps::map) fn draw(b: &mut Builder, look: &Look) {
+    let layout = b.map().layout();
+    if look.rail_lettering {
+        for (piece, rail) in Rail::of(layout).iter().enumerate() {
+            rail_and_soffit(b, piece, rail);
+        }
     }
-    for infill in layout.infills.iter().filter(|infill| is_core(infill)) {
+    for infill in layout.infills.iter().filter(|infill| look.lattices.iter().any(|rect| in_rect(infill, rect))) {
         lift_lattice(b, infill);
     }
-    flood::tide_mark(b, layout);
+    if let Some(mark) = &look.tide_mark {
+        flood::tide_mark(b, mark);
+    }
 }
 
 /// Where no page may lie on a floor at `height`: each of the Ranges' sweeps and mouth strips on that level, which a Bookcase would
 /// roll over.
-fn page_keep_out(height: f32) -> Vec<(Vec2, Vec2)> {
-    Rail::of(MapId::Archive.layout()).iter().filter(|range| (range.floor - height).abs() < 1.0).flat_map(|range| [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]]).collect()
-}
-
-/// Puts on the Archive's file, as the game resolved it, what only the game's code can say: the
-/// dressing that is drawn by code, and the drips whose ripples the flood draws. Its sounds, lamps,
-/// windows, gates, raised floors and pendants are the file's.
-pub(crate) fn dress(layout: &mut Layout) {
-    layout.dressing = Dressing { garnish: setup::garnish, page_keep_out, extra_probe: Some(setup::lantern), scenery: Some(setup::scenery), ..layout.dressing };
-    layout.sound.drips = &flood::DRIPS;
-    layout.build = build;
+pub(crate) fn page_keep_out(layout: &Layout, height: f32) -> Vec<(Vec2, Vec2)> {
+    Rail::of(layout).iter().filter(|range| (range.floor - height).abs() < 1.0).flat_map(|range| [range.sweep(), range.mouth_strips()[0], range.mouth_strips()[1]]).collect()
 }

@@ -10,8 +10,7 @@
 //! the ripples are code-built, the pages are `DecalPiece`s that wait for their file or are left
 //! out, and the tide mark is a textured box that stays plain paint until its material loads.
 
-use crate::maps::map::MapId;
-use crate::maps::map::archive::zones;
+use crate::storage::map_file::model::TideMark;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::light::NotShadowCaster;
@@ -20,15 +19,13 @@ use bevy::prelude::*;
 use super::super::build::Builder;
 use super::super::decals::{Decal, DecalPiece, PAGE_SIZE, Page, page_transform};
 use super::super::textures::{Material, Tint};
-use super::super::{DOOR_WIDTH, Layout, PropKind, WALL_THICKNESS, WINDOW_WIDTH, palette};
+use super::super::{Layout, PropKind, palette};
 use super::{PEN, PEN_HALF};
 use crate::maps::darkness::lamp_flicker::position_hash;
 use crate::maps::water::{Drifter, drifters};
 use crate::maps::zone::ZoneId;
 use crate::state::InRun;
 
-/// How many pages float on the Pool.
-pub const PAGES: usize = 24;
 /// How far a page's middle rides over the surface when it's level, so it floats on it.
 const PAGE_LIFT: f32 = 0.004;
 /// How far the Causeway's keep-out reaches past it, to take in its steps and a wader's room.
@@ -42,21 +39,6 @@ pub struct DripPoint {
     pub zone: ZoneId,
     pub at: Vec3,
 }
-
-const fn drip(zone: ZoneId, x: f32, y: f32, z: f32) -> DripPoint {
-    DripPoint { zone, at: Vec3::new(x, y, z) }
-}
-
-/// The 6 drip points: between the piers over the Pool (at its surface), between the Undercroft's
-/// columns and at the foot of the Well Stair (on the floor, in a puddle).
-pub const DRIPS: [DripPoint; 6] = [
-    drip(zones::FLOODED_CELLAR, -8.0, 0.5, 14.0),
-    drip(zones::FLOODED_CELLAR, 0.0, 0.5, 6.0),
-    drip(zones::FLOODED_CELLAR, 8.0, 0.5, 14.0),
-    drip(zones::UNDERCROFT, -12.5, 0.0, 26.0),
-    drip(zones::UNDERCROFT, -7.5, 0.0, 31.0),
-    drip(zones::WELL_STAIR, -22.5, 0.0, 1.0),
-];
 
 /// How long a ripple takes to spread and fade, and how wide it gets.
 pub const RIPPLE_SECONDS: f32 = 0.8;
@@ -72,14 +54,13 @@ fn unit(hash: u32) -> f32 {
 }
 
 /// How long drip `n` at `point` falls after drip `n - 1` (after the start, for the first).
-pub fn drip_interval(point: usize, n: u32) -> f32 {
-    let at = DRIPS[point].at;
+pub fn drip_interval(at: Vec3, n: u32) -> f32 {
     DRIP_EVERY.0 + (DRIP_EVERY.1 - DRIP_EVERY.0) * unit(position_hash(Vec3::new(at.x, at.z, n as f32 + 0.5)))
 }
 
 /// When drip `n` falls at `point`, in seconds on the clock: the same on every machine.
-pub fn drip_time(point: usize, n: u32) -> f32 {
-    (0..=n).map(|k| drip_interval(point, k)).sum()
+pub fn drip_time(at: Vec3, n: u32) -> f32 {
+    (0..=n).map(|k| drip_interval(at, k)).sum()
 }
 
 /// A drip has fallen at `at` (a ripple spreads from there): what the sound ticket plays `Drip` for.
@@ -92,7 +73,7 @@ pub struct DripLanded {
 /// A drip point's ripple ring: which point, which drip is next and when, and when the last fell.
 #[derive(Component, Debug)]
 pub struct Ripple {
-    point: usize,
+    point: DripPoint,
     next: u32,
     next_at: f32,
     last: f32,
@@ -126,11 +107,12 @@ pub fn page_keep_out(layout: &Layout, zone: ZoneId) -> Vec<(Vec2, Vec2)> {
 
 /// The Pool's pages: `PAGES` of them, each adrift on a line wholly inside the Pool and off the keep-out.
 pub fn pages(layout: &Layout) -> Vec<FloatingPage> {
+    let count = layout.file.map.look.floating_pages as usize;
     let Some(pool) = layout.water.first() else { return Vec::new() };
     let keep_out = page_keep_out(layout, pool.zone);
     let reach = PAGE_SIZE.length() / 2.0;
     let surface = pool.surface(layout.canals(), Default::default());
-    drifters(pool, &keep_out, reach, PAGES).into_iter().map(|drifter| FloatingPage { drifter, surface }).collect()
+    drifters(pool, &keep_out, reach, count).into_iter().map(|drifter| FloatingPage { drifter, surface }).collect()
 }
 
 impl FloatingPage {
@@ -147,11 +129,11 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
         commands.spawn((InRun, DecalPiece(Decal::Page), page.transform(0.0), page));
     }
     let ring = meshes.add(Annulus::new(0.85, 1.0));
-    for (point, spot) in DRIPS.iter().enumerate() {
+    for &spot in layout.sound.drips {
         let material = materials.add(StandardMaterial { base_color: RIPPLE.with_alpha(0.0), unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, double_sided: true, ..default() });
         commands.spawn((
             InRun,
-            Ripple { point, next: 0, next_at: drip_time(point, 0), last: f32::NEG_INFINITY },
+            Ripple { point: spot, next: 0, next_at: drip_time(spot.at, 0), last: f32::NEG_INFINITY },
             Mesh3d(ring.clone()),
             MeshMaterial3d(material),
             Transform { translation: spot.at + Vec3::Y * RIPPLE_LIFT, rotation: Quat::from_rotation_x(-FRAC_PI_2), scale: Vec3::ZERO },
@@ -181,10 +163,10 @@ pub fn ripple_rings(
         while ripple.next_at <= now {
             ripple.last = ripple.next_at;
             ripple.next += 1;
-            ripple.next_at += drip_interval(ripple.point, ripple.next);
+            ripple.next_at += drip_interval(ripple.point.at, ripple.next);
             // Not the drips a long first frame caught up on, only one that has just fallen.
             if now - ripple.last < 0.25 {
-                let spot = DRIPS[ripple.point];
+                let spot = ripple.point;
                 landed.write(DripLanded { zone: spot.zone, at: spot.at });
             }
         }
@@ -204,99 +186,30 @@ pub fn ripple_rings(
 
 // ---------------------------------------------------------------- The tide mark
 
-/// How high the tide mark's band stands (the water line, up 0.15 m) and how thin it is.
-const MARK_LOW: f32 = 0.5;
-const MARK_HIGH: f32 = 0.65;
-const MARK_THICKNESS: f32 = 0.02;
-/// How far its middle stands out from the face it lies on, so it sits just proud of it.
-const MARK_OUT: f32 = MARK_THICKNESS / 2.0 - 0.002;
-/// The tint of the wall material it is drawn in.
-const MARK_TINT: f32 = 0.6;
-/// How much room the band leaves at a doorway's jambs.
-const JAMB: f32 = 0.05;
-
-/// The parts of `lo..hi` left after cutting out each of `gaps`.
-fn minus(lo: f32, hi: f32, gaps: &[(f32, f32)]) -> Vec<(f32, f32)> {
-    let mut gaps = gaps.to_vec();
-    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut out = Vec::new();
-    let mut from = lo;
-    for (a, b) in gaps {
-        if a > from {
-            out.push((from, a.min(hi)));
-        }
-        from = from.max(b);
-    }
-    if from < hi {
-        out.push((from, hi));
-    }
-    out.into_iter().filter(|(a, b)| b - a > 0.1).collect()
+/// The band's boxes (size, middle) of a tide mark: each of its bands is a thin box along a line.
+pub fn tide_bands(mark: &TideMark) -> Vec<(Vec3, Vec3)> {
+    mark.bands
+        .iter()
+        .map(|band| {
+            let (from, to) = (Vec2::from(band.from), Vec2::from(band.to));
+            let high = band.high.unwrap_or(mark.high);
+            let (low, tall) = (mark.low, high - mark.low);
+            let along_x = (from.y - to.y).abs() < 1e-4;
+            let middle = Vec3::new((from.x + to.x) / 2.0, (low + high) / 2.0, (from.y + to.y) / 2.0);
+            let size = if along_x { Vec3::new((to.x - from.x).abs(), tall, mark.thickness) } else { Vec3::new(mark.thickness, tall, (to.y - from.y).abs()) };
+            (size, middle)
+        })
+        .collect()
 }
 
-/// Each hatch in the Cellar's east wall: its window's z, and the x its hatch wall stands at.
-fn hatches(layout: &Layout) -> Vec<(f32, f32)> {
-    layout.windows.iter().filter(|(zone, ..)| *zone == zones::FLOODED_CELLAR).map(|&(_, at, _)| (at.z, at.x)).collect()
-}
-
-/// The band's boxes (size, middle) round the Flooded Cellar's walls, hatch walls, piers and the Causeway's sides.
-pub fn tide_bands(layout: &Layout) -> Vec<(Vec3, Vec3)> {
-    let (half, door, window) = (WALL_THICKNESS / 2.0, DOOR_WIDTH / 2.0 + JAMB, WINDOW_WIDTH / 2.0 + JAMB);
-    let (mid, tall) = ((MARK_LOW + MARK_HIGH) / 2.0, MARK_HIGH - MARK_LOW);
-    let mut out: Vec<(Vec3, Vec3)> = Vec::new();
-    let along_x = |a: f32, b: f32, z: f32| (Vec3::new(b - a, tall, MARK_THICKNESS), Vec3::new((a + b) / 2.0, mid, z));
-    let along_z = |a: f32, b: f32, x: f32| (Vec3::new(MARK_THICKNESS, tall, b - a), Vec3::new(x, mid, (a + b) / 2.0));
-    // The south wall (z = 0) and the north (z = 20, with D10 and the Power Door), seen from inside.
-    for (a, b) in minus(-20.0 + half, 20.0 - half, &[]) {
-        out.push(along_x(a, b, half + MARK_OUT));
-    }
-    for (a, b) in minus(-20.0 + half, 20.0 - half, &[(-10.0 - door, -10.0 + door), (10.0 - door, 10.0 + door)]) {
-        out.push(along_x(a, b, 20.0 - half - MARK_OUT));
-    }
-    // The west wall (x = -20, with the Well Stair's arch) and the east (x = 20, with D9), seen from inside; the east wall is
-    // hidden where the hatches' pens stand against it.
-    for (a, b) in minus(half, 20.0 - half, &[(1.3 - 1.2 - JAMB, 1.3 + 1.2 + JAMB)]) {
-        out.push(along_z(a, b, -20.0 + half + MARK_OUT));
-    }
-    let hatches = hatches(layout);
-    let hidden: Vec<(f32, f32)> = hatches.iter().map(|&(z, _)| (z - PEN_HALF - half, z + PEN_HALF + half)).chain([(10.0 - door, 10.0 + door)]).collect();
-    for (a, b) in minus(half, 20.0 - half, &hidden) {
-        out.push(along_z(a, b, 20.0 - half - MARK_OUT));
-    }
-    // Each hatch wall's face into the Cellar, round its window, and its pen's two side walls' outer faces.
-    for &(z, x) in &hatches {
-        for (a, b) in minus(z - PEN_HALF, z + PEN_HALF, &[(z - window, z + window)]) {
-            out.push(along_z(a, b, x - half - MARK_OUT));
-        }
-        let (x0, x1) = (x - half, 20.0 - half);
-        for (side, sign) in [(z - PEN_HALF, -1.0), (z + PEN_HALF, 1.0)] {
-            out.push((Vec3::new(x1 - x0, tall, MARK_THICKNESS), Vec3::new((x0 + x1) / 2.0, mid, side + sign * (half + MARK_OUT))));
-        }
-    }
-    // The piers, on all four faces.
-    for prop in layout.props.iter().filter(|prop| prop.zone == zones::FLOODED_CELLAR && prop.kind == PropKind::Pillar) {
-        let (w, d) = (prop.size.x / 2.0, prop.size.z / 2.0);
-        for sign in [-1.0, 1.0] {
-            out.push((Vec3::new(prop.size.x + 2.0 * MARK_THICKNESS, tall, MARK_THICKNESS), Vec3::new(prop.at.x, mid, prop.at.z + sign * (d + MARK_OUT))));
-            out.push((Vec3::new(MARK_THICKNESS, tall, prop.size.z), Vec3::new(prop.at.x + sign * (w + MARK_OUT), mid, prop.at.z)));
-        }
-    }
-    // The Causeway's two sides, up to its top.
-    for raised in layout.raised_floors.iter().filter(|raised| raised.zone == zones::FLOODED_CELLAR) {
-        let (low, high) = (MARK_LOW, raised.height.min(MARK_HIGH));
-        for (z, sign) in [(raised.min.y, -1.0), (raised.max.y, 1.0)] {
-            out.push((Vec3::new(raised.max.x - raised.min.x, high - low, MARK_THICKNESS), Vec3::new((raised.min.x + raised.max.x) / 2.0, (low + high) / 2.0, z + sign * MARK_OUT)));
-        }
-    }
-    out
-}
-
-/// Draws the tide mark: a darker band of the Cellar's wall material (at Tint 0.6) at the water line.
-pub(in crate::maps::map) fn tide_mark(b: &mut Builder, layout: &Layout) {
-    let wall = palette(MapId::Archive, Some(zones::FLOODED_CELLAR)).wall.to_srgba();
-    let dark = Color::srgb(wall.red * MARK_TINT, wall.green * MARK_TINT, wall.blue * MARK_TINT);
-    for (size, at) in tide_bands(layout) {
+/// Draws the tide mark: a darker band of the Zone's wall material (at the mark's Tint) at the water line.
+pub(in crate::maps::map) fn tide_mark(b: &mut Builder, mark: &TideMark) {
+    let wall = palette(b.map(), Some(ZoneId(mark.zone))).wall.to_srgba();
+    let tint = mark.tint;
+    let dark = Color::srgb(wall.red * tint, wall.green * tint, wall.blue * tint);
+    for (size, at) in tide_bands(mark) {
         let band = b.shape_in(size, at, Quat::IDENTITY, dark, Some(Material::DarkBrickWall));
-        b.tag(band, (Tint(Color::srgb(MARK_TINT, MARK_TINT, MARK_TINT)), NotShadowCaster));
+        b.tag(band, (Tint(Color::srgb(tint, tint, tint)), NotShadowCaster));
     }
 }
 
@@ -304,6 +217,10 @@ pub(in crate::maps::map) fn tide_mark(b: &mut Builder, layout: &Layout) {
 mod tests {
     use super::*;
     use crate::maps::map::MapId;
+    use crate::maps::map::archive::zones;
+
+    const PAGES: usize = 24;
+    const MARK_THICKNESS: f32 = 0.02;
 
     fn archive() -> &'static Layout {
         MapId::Archive.layout()
@@ -350,12 +267,12 @@ mod tests {
     #[test]
     fn drip_points_are_the_same_on_every_machine() {
         // Six, in the Zones the look names, each inside its Zone's volume and (over the Pool) clear of piers and the Causeway.
-        let count = |zone| DRIPS.iter().filter(|drip| drip.zone == zone).count();
+        let count = |zone| archive().sound.drips.iter().filter(|drip| drip.zone == zone).count();
         assert_eq!((count(zones::FLOODED_CELLAR), count(zones::UNDERCROFT), count(zones::WELL_STAIR)), (3, 2, 1));
         let layout = archive();
         let keep_out = page_keep_out(layout, zones::FLOODED_CELLAR);
         let surface = layout.water[0].surface(layout.canals(), Default::default());
-        for (point, spot) in DRIPS.iter().enumerate() {
+        for &spot in layout.sound.drips {
             let (lo, hi) = crate::maps::map::MapId::Archive.layout().volume(spot.zone);
             assert!(spot.at.cmpgt(lo).all() && spot.at.cmplt(hi).all(), "{spot:?} is outside {:?}", spot.zone);
             if spot.zone == zones::FLOODED_CELLAR {
@@ -368,8 +285,8 @@ mod tests {
             // and every gap is between 1.5 and 4 s.
             let mut last = 0.0;
             for n in 0..50 {
-                let time = drip_time(point, n);
-                assert_eq!(time, drip_time(point, n));
+                let time = drip_time(spot.at, n);
+                assert_eq!(time, drip_time(spot.at, n));
                 let gap = time - last;
                 assert!((DRIP_EVERY.0..=DRIP_EVERY.1).contains(&gap), "{gap}");
                 last = time;
@@ -378,7 +295,7 @@ mod tests {
         // The pages are built from the Layout alone, and no two points drip in step.
         let lines = |layout| pages(layout).iter().map(|page| page.drifter).collect::<Vec<_>>();
         assert_eq!(lines(layout), lines(layout));
-        let firsts: Vec<f32> = (0..DRIPS.len()).map(|point| drip_time(point, 0)).collect();
+        let firsts: Vec<f32> = layout.sound.drips.iter().map(|spot| drip_time(spot.at, 0)).collect();
         for (i, a) in firsts.iter().enumerate() {
             assert!(firsts[i + 1..].iter().all(|b| a != b));
         }
@@ -390,9 +307,10 @@ mod tests {
         use std::time::Duration;
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).add_message::<DripLanded>().init_resource::<Assets<StandardMaterial>>();
-        let drip_at = drip_time(0, 0);
+        let drips = archive().sound.drips;
+        let drip_at = drip_time(drips[0].at, 0);
         app.world_mut().spawn((
-            Ripple { point: 0, next: 0, next_at: drip_at, last: f32::NEG_INFINITY },
+            Ripple { point: drips[0], next: 0, next_at: drip_at, last: f32::NEG_INFINITY },
             Transform::default(),
             Visibility::Hidden,
             MeshMaterial3d(Handle::<StandardMaterial>::default()),
@@ -400,7 +318,7 @@ mod tests {
         app.world_mut().resource_mut::<Time>().advance_to(Duration::from_secs_f32(drip_at + 0.1));
         app.world_mut().run_system_once(ripple_rings).unwrap();
         let heard: Vec<DripLanded> = app.world_mut().resource_mut::<Messages<DripLanded>>().drain().collect();
-        assert_eq!(heard, [DripLanded { zone: DRIPS[0].zone, at: DRIPS[0].at }]);
+        assert_eq!(heard, [DripLanded { zone: drips[0].zone, at: drips[0].at }]);
         let visibility = *app.world_mut().query::<&Visibility>().single(app.world()).unwrap();
         assert_eq!(visibility, Visibility::Inherited);
         // After its 0.8 s it's gone again, and nothing more is announced before the next drip.
@@ -414,7 +332,7 @@ mod tests {
     #[test]
     fn the_tide_mark_is_a_band_at_the_water_line_round_walls_piers_and_causeway() {
         let layout = archive();
-        let bands = tide_bands(layout);
+        let bands = tide_bands(layout.file.map.look.tide_mark.as_ref().expect("a tide mark"));
         let surface = layout.water[0].surface(layout.canals(), Default::default());
         for (size, at) in &bands {
             let (low, high) = (at.y - size.y / 2.0, at.y + size.y / 2.0);
