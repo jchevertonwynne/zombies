@@ -23,12 +23,12 @@ fn shipped(folder: &str) -> (MapFile, std::path::PathBuf) {
     (map, dir)
 }
 
-fn greybox_mine() -> MapFile {
+pub(super) fn greybox_mine() -> MapFile {
     shipped("greybox").0
 }
 
 /// `map` saved and read back, then built for play from where it was read.
-fn through_the_file(map: &MapFile, dir: &Path) -> (MapFile, Result<MapId, Vec<String>>) {
+pub(super) fn through_the_file(map: &MapFile, dir: &Path) -> (MapFile, Result<MapId, Vec<String>>) {
     let temp = TempDir::new(&format!("mechanics-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let saved = temp.0.join("map");
     load::store(&saved, map).unwrap();
