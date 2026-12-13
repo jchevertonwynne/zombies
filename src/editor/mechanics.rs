@@ -208,7 +208,100 @@ fn centre(map: &MapFile, zone: usize) -> Option<Vec3> {
 /// A new Generator in `zone`, Powering it alone.
 fn new_generator(map: &MapFile, zone: usize) -> Option<Machine> {
     let at = centre(map, zone)?;
-    Some(Machine { at: Placement { at: at.to_array(), yaw: 0.0 }, kind: NEW_SECTION.into(), cost: NEW_GENERATOR_COST, settings: vec![("zones".into(), zone.to_string())], mount: None })
+    Some(Machine { at: Placement { at: at.to_array(), yaw: 0.0 }, kind: NEW_SECTION.into(), cost: NEW_GENERATOR_COST, settings: vec![(ZONES.into(), zone.to_string())], mount: None })
+}
+
+// ---- Generators and their Sections ----
+
+/// The most Generators a Map has (the loader's own cap).
+pub const MOST_GENERATORS: usize = 8;
+/// The setting of a Generator that lists its Section's Zones.
+const ZONES: &str = "zones";
+
+/// The Zones of the Section `generator` Powers.
+pub fn section_zones(generator: &Machine) -> Vec<u8> {
+    let listed = generator.settings.iter().find(|(key, _)| key == ZONES).map_or("", |(_, value)| value.as_str());
+    listed.split_whitespace().filter_map(|zone| zone.parse().ok()).collect()
+}
+
+/// Sets the Zones the Section of Generator `n` Powers (written in order, none twice).
+pub fn set_section_zones(map: &mut MapFile, n: usize, zones: &[u8]) {
+    let Some(generator) = map.machines.generators.get_mut(n) else { return };
+    let mut zones = zones.to_vec();
+    zones.sort_unstable();
+    zones.dedup();
+    let text = zones.iter().map(u8::to_string).collect::<Vec<_>>().join(" ");
+    match generator.settings.iter_mut().find(|(key, _)| key == ZONES) {
+        Some(set) => set.1 = text,
+        None => generator.settings.push((ZONES.into(), text)),
+    }
+}
+
+/// The Section of another Generator than `n` that has `zone`, by its name.
+pub fn zone_taken_by(map: &MapFile, n: usize, zone: u8) -> Option<&str> {
+    map.machines.generators.iter().enumerate().find(|&(i, other)| i != n && section_zones(other).contains(&zone)).map(|(_, other)| other.kind.as_str())
+}
+
+/// Puts `zone` in the Section of Generator `n`, or takes it out. Says why when another Section has it.
+pub fn toggle_section_zone(map: &mut MapFile, n: usize, zone: u8, on: bool) -> Result<(), String> {
+    let Some(generator) = map.machines.generators.get(n) else { return Ok(()) };
+    let mut zones = section_zones(generator);
+    if on {
+        if let Some(other) = zone_taken_by(map, n, zone) {
+            return Err(format!("that Zone is in the Section {other:?} already: take it out of there first"));
+        }
+        zones.push(zone);
+    } else {
+        zones.retain(|&z| z != zone);
+    }
+    set_section_zones(map, n, &zones);
+    Ok(())
+}
+
+/// Names the Section of Generator `n`, refusing a name another Section has. The name is kept as
+/// typed (the loader trims it), so a space can be typed on the way to a longer name.
+pub fn rename_section(map: &mut MapFile, n: usize, to: &str) -> Result<(), String> {
+    if !to.trim().is_empty() && map.machines.generators.iter().enumerate().any(|(i, other)| i != n && other.kind.trim() == to.trim()) {
+        return Err(format!("another Section is called {:?}", to.trim()));
+    }
+    if let Some(generator) = map.machines.generators.get_mut(n) {
+        generator.kind = to.to_string();
+    }
+    Ok(())
+}
+
+/// A name no Section has yet.
+fn fresh_section(map: &MapFile) -> String {
+    let taken = |name: &str| map.machines.generators.iter().any(|generator| generator.kind.trim() == name);
+    if !taken(NEW_SECTION) {
+        return NEW_SECTION.into();
+    }
+    (2..).map(|n| format!("{NEW_SECTION} {n}")).find(|name| !taken(name)).unwrap_or_default()
+}
+
+/// Places a Generator at `at` in Zone `zone`, Powering that Zone alone, facing `yaw`. Turns Sections
+/// on if they weren't, and takes out the one Power Switch they replace.
+pub fn add_generator(map: &mut MapFile, zone: usize, at: Vec3, yaw: f32) -> Result<usize, String> {
+    if map.machines.generators.len() >= MOST_GENERATORS {
+        return Err(format!("a Map has at most {MOST_GENERATORS} Generators: move one"));
+    }
+    let id = u8::try_from(zone).map_err(|_| "that Zone is out of range".to_string())?;
+    if let Some(other) = zone_taken_by(map, usize::MAX, id) {
+        return Err(format!("that Zone is in the Section {other:?} already: put the Generator in another Zone, or take it out of that Section first"));
+    }
+    let generator = Machine { at: Placement { at: at.to_array(), yaw }, kind: fresh_section(map), cost: NEW_GENERATOR_COST, settings: vec![(ZONES.into(), id.to_string())], mount: None };
+    map.machines.generators.push(generator);
+    map.machines.power_switch = None;
+    map.mechanics.sections.get_or_insert_with(Mechanic::default);
+    Ok(map.machines.generators.len() - 1)
+}
+
+/// What is left to do after a Generator goes: no Generators, no Sections or Surge.
+pub fn generators_removed(map: &mut MapFile) {
+    if map.machines.generators.is_empty() {
+        map.mechanics.sections = None;
+        map.mechanics.surge = None;
+    }
 }
 
 /// A new Piece in `zone`: a solid Leaf that slides aside, a Lever beside it to step it.

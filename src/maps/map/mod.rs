@@ -27,6 +27,7 @@ use crate::weapons::wall_weapon::{WallWeapon, priced_for, wall_price};
 use crate::maps::zone::{ZoneDef, ZoneId};
 
 mod build;
+pub(crate) use build::ceilings_wanted;
 pub mod custom;
 pub(crate) mod cove;
 pub(crate) mod door_look;
@@ -1165,11 +1166,9 @@ pub fn spawn_map(
     }
 
     // Ceilings over the indoor Zones.
-    // (A Map with Darkness builds its own, solid ones.)
-    if layout.roofed && !layout.dark() {
-        for zone in layout.zone_ids().filter(|&zone| layout.indoor(zone)) {
-            b.ceiling(zone, layout.sunken);
-        }
+    // (A Map with Darkness gets solid ones, unless its file lays a slab over a Zone itself.)
+    for (zone, solid) in build::ceilings_wanted(*map) {
+        b.ceiling(zone, layout.sunken, solid);
     }
 
     // Water: the surfaces, and the walls round Deep Water.

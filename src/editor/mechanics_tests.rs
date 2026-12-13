@@ -239,3 +239,99 @@ fn a_prop_turned_a_free_angle_in_the_editor_keeps_its_box_and_a_quarter_still_sw
     super::ops::rotate(&mut map, pap, 1.0);
     assert!((map.machines.pack_a_punch[0].at.yaw - 1.0).abs() < 1e-6);
 }
+
+/// Where `zone` of `map` is, on its floor: the middle of its Footprint's box.
+fn spot_in(map: &MapFile, zone: usize) -> Vec3 {
+    let (lo, hi) = outline(&map.zones[zone].floor).unwrap();
+    let middle = (lo + hi) / 2.0;
+    Vec3::new(middle.x, map.zones[zone].floor.vertices[0][2], middle.y)
+}
+
+#[test]
+fn generators_placed_in_the_editor_make_sections_that_play() {
+    use super::catalogue::{Entry, place};
+    use super::item::{Item, machine};
+    use crate::maps::validate::MachineList;
+    let mut map = greybox_mine();
+    assert!(map.machines.power_switch.is_some());
+    let (a, b) = (spot_in(&map, 1), spot_in(&map, 4));
+    let geometry = Geometry::new(&map);
+    let first = place(&mut map, &geometry, Entry::Generator, a, None, 0.25).unwrap();
+    assert_eq!(first, Item::Machine(MachineList::Generator, 0));
+    let second = place(&mut map, &geometry, Entry::Generator, b, None, 0.25).unwrap();
+    assert_eq!(second, Item::Machine(MachineList::Generator, 1));
+    // Sections come with them, and the Power Switch they replace goes.
+    assert!(is_on(&map, Kind::Sections) && map.machines.power_switch.is_none());
+    let names: Vec<_> = map.machines.generators.iter().map(|g| g.kind.clone()).collect();
+    assert_eq!(names, ["Section", "Section 2"]);
+    assert_eq!(section_zones(machine(&map, MachineList::Generator, 0).unwrap()), [1]);
+    assert_eq!(section_zones(machine(&map, MachineList::Generator, 1).unwrap()), [4]);
+    // A Zone another Section has can't be Powered twice.
+    assert!(place(&mut map.clone(), &geometry, Entry::Generator, a + Vec3::X, None, 0.25).is_err());
+    assert!(toggle_section_zone(&mut map, 1, 1, true).is_err());
+    // Name them, give a Section another Zone and a price.
+    rename_section(&mut map, 0, "Hall").unwrap();
+    assert!(rename_section(&mut map, 1, "Hall").is_err());
+    rename_section(&mut map, 1, "Dining").unwrap();
+    toggle_section_zone(&mut map, 0, 2, true).unwrap();
+    map.machines.generators[1].cost = 2500;
+    let (back, built) = through_the_file(&map, &greybox_dir());
+    assert_eq!(back, map);
+    let layout = built.unwrap_or_else(|why| panic!("{why:?}")).layout();
+    assert_eq!(layout.generators.len(), 2);
+    assert_eq!(layout.sections.iter().map(|(section, zones)| (section.name(), zones.len())).collect::<Vec<_>>(), [("Hall", 2), ("Dining", 1)]);
+    assert_eq!(layout.generators[1].price, 2500);
+    // Taking a Zone out, then both Generators: the Sections go with the last.
+    toggle_section_zone(&mut map, 0, 2, false).unwrap();
+    assert_eq!(section_zones(&map.machines.generators[0]), [1]);
+    super::ops::delete(&mut map, Item::Machine(MachineList::Generator, 0));
+    assert!(is_on(&map, Kind::Sections));
+    super::ops::delete(&mut map, Item::Machine(MachineList::Generator, 0));
+    assert!(!is_on(&map, Kind::Sections) && !is_on(&map, Kind::Surge));
+}
+
+#[test]
+fn deleting_a_zone_renumbers_the_zones_of_a_section() {
+    use super::item::Item;
+    let mut map = greybox_mine();
+    set_on(&mut map, Kind::Sections, true).unwrap();
+    set_section_zones(&mut map, 0, &[1, 3, 4]);
+    super::ops::delete(&mut map, Item::Zone(3));
+    assert_eq!(section_zones(&map.machines.generators[0]), [1, 3]);
+}
+
+#[test]
+fn a_map_has_at_most_eight_generators() {
+    let mut map = greybox_mine();
+    for i in 0..MOST_GENERATORS {
+        map.machines.generators.push(crate::storage::map_file::model::Machine { kind: format!("S{i}"), ..Default::default() });
+    }
+    assert!(add_generator(&mut map, 0, Vec3::ZERO, 0.0).is_err());
+}
+
+/// A Map with Darkness and a roof gets solid ceilings over its indoor Zones, as a lit one gets drawn
+/// ones; the Dam, whose file lays its own slabs, gets none on top of them.
+#[test]
+fn a_roofed_dark_map_gets_solid_ceilings_unless_its_file_lays_them() {
+    use crate::maps::map::ceilings_wanted;
+    let dam = MapId::Dam;
+    assert!(dam.layout().roofed && dam.layout().dark());
+    let l = dam.layout();
+    let w = ceilings_wanted(dam);
+    let v: Vec<_> = w.iter().map(|&(z, _)| (z, l.volume(z), l.wall_top(l.floor(z), l.volume(z).1.y))).collect();
+    assert!(w.is_empty(), "the Dam's file lays its own: {v:?}");
+
+    let mut map = greybox_mine();
+    let id = trial::build(&map, &greybox_dir()).unwrap();
+    let lit = ceilings_wanted(id);
+    assert!(!lit.is_empty() && lit.iter().all(|&(_, solid)| !solid));
+    set_on(&mut map, Kind::Darkness, true).unwrap();
+    let id = trial::build(&map, &greybox_dir()).unwrap_or_else(|why| panic!("{why:?}"));
+    let dark = ceilings_wanted(id);
+    assert_eq!(dark.iter().map(|&(zone, _)| zone).collect::<Vec<_>>(), lit.iter().map(|&(zone, _)| zone).collect::<Vec<_>>());
+    assert!(dark.iter().all(|&(_, solid)| solid));
+    // Roofless, it has none, dark or not.
+    map.look.roofed = false;
+    let id = trial::build(&map, &greybox_dir()).unwrap_or_else(|why| panic!("{why:?}"));
+    assert!(ceilings_wanted(id).is_empty());
+}
