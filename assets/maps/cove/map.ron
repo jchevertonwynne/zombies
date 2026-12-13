@@ -4746,26 +4746,6 @@
             size: Some((0.90, 1.00, 0.90)),
         ),
         (
-            model: "Barrel",
-            at: (
-                at: (-17.00, 4.00, 7.50),
-                yaw: 0.0,
-            ),
-            scale: 1.0,
-            collider: Some("box"),
-            size: Some((0.90, 1.00, 0.90)),
-        ),
-        (
-            model: "Barrel",
-            at: (
-                at: (-14.50, 4.00, 7.50),
-                yaw: 0.0,
-            ),
-            scale: 1.0,
-            collider: Some("box"),
-            size: Some((0.90, 1.10, 0.90)),
-        ),
-        (
             model: "Crate",
             at: (
                 at: (-8.00, 4.00, 22.00),
@@ -4869,16 +4849,6 @@
             model: "Table",
             at: (
                 at: (21.00, 8.00, 30.00),
-                yaw: 0.0,
-            ),
-            scale: 1.0,
-            collider: Some("box"),
-            size: Some((1.60, 0.90, 1.00)),
-        ),
-        (
-            model: "Table",
-            at: (
-                at: (-54.00, 12.00, 61.00),
                 yaw: 0.0,
             ),
             scale: 1.0,

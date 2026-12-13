@@ -4900,16 +4900,6 @@
             size: Some((0.66, 0.95, 0.66)),
         ),
         (
-            model: "Table",
-            at: (
-                at: (45.00, 0.00, 1.50),
-                yaw: 0.0,
-            ),
-            scale: 1.0,
-            collider: Some("box"),
-            size: Some((2.00, 0.80, 1.00)),
-        ),
-        (
             model: "Crate",
             at: (
                 at: (51.00, 0.00, 18.00),
@@ -5028,16 +5018,6 @@
             scale: 1.0,
             collider: Some("box"),
             size: Some((0.66, 0.95, 0.66)),
-        ),
-        (
-            model: "Pipe",
-            at: (
-                at: (-9.50, 0.00, 37.50),
-                yaw: 0.0,
-            ),
-            scale: 1.0,
-            collider: Some("box"),
-            size: Some((0.40, 1.15, 2.50)),
         ),
         (
             model: "Pipe",
