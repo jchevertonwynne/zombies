@@ -30,6 +30,12 @@ pub const PANEL_FILL: egui::Color32 = egui::Color32::from_rgba_unmultiplied_cons
 const BUTTON_IDLE: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(38, 38, 38, 230);
 const BUTTON_HOVER: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(77, 20, 15, 242);
 const BUTTON_PRESSED: egui::Color32 = egui::Color32::from_rgb(128, 26, 15);
+/// `menu::NEW_BEST_GOLD`.
+pub const NEW_BEST_GOLD: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
+/// The Main Menu's opaque backdrop (`menu::MENU_BACKGROUND`).
+pub const MENU_BACKGROUND: egui::Color32 = egui::Color32::from_rgb(5, 5, 10);
+/// What Game Over dims the world with.
+pub const DIM_BACKGROUND: egui::Color32 = egui::Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
 pub const BUTTON_HEIGHT: f32 = 48.0;
 
 pub struct GuiPlugin;
@@ -121,6 +127,12 @@ pub fn screen(ctx: &egui::Context, id: &str, order: egui::Order, fill: egui::Col
             ctx.data_mut(|data| data.insert_temp(remembered, used));
         });
     });
+}
+
+/// A Bevy colour as egui's.
+pub fn colour(colour: Color) -> egui::Color32 {
+    let [red, green, blue, alpha] = colour.to_srgba().to_u8_array();
+    egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
 /// A line of words in the HUD's look.

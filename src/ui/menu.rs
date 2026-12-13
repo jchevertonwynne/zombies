@@ -1,4 +1,5 @@
-//! The Main Menu, the Pause menu, the Settings screen they share, Records and Game Over.
+//! The Main Menu's Mode screen and the buttons and look the Bevy UI menus still share. The root, Records and
+//! Game Over are `ui::main_menu` and `ui::game_over`; their choices are carried out here.
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -6,25 +7,18 @@ use bevy_egui::EguiSchedule;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
-use crate::ui::hud::{ROUND_RED, full_screen, text, with_commas};
+use crate::ui::hud::{ROUND_RED, full_screen, text};
 use crate::ui::gui::{GameUiCamera, GameUiPass};
 use crate::maps::library::Library;
-use crate::maps::map::{MapId, loaded_maps};
-use crate::ui::maps::{self, MapsButton};
-use crate::run::gauntlet::heat::condition_name;
+use crate::maps::map::MapId;
+use crate::ui::maps;
 use crate::run::gauntlet::kits::kit_picker;
 use crate::run::gauntlet::progress::GauntletFile;
 use crate::run::mode::Mode;
-use crate::players::player::Seat;
-use crate::storage::records::{
-    Teammate,
-    KnownMaps, LastRun, MapKey, RecordsFile, RunTainted, RunRecord, earlier_version, extra_line, format_date,
-    format_time, lineage_line, map_heading, off_types, rank_line, record_run,
-};
-use crate::storage::map_file::MapHash;
+use crate::storage::records::{KnownMaps, RecordsFile};
 use crate::storage::settings::{SaveDir, Settings};
 use crate::run::party::Party;
-use crate::state::{GameState, MainMenuScreen, RunType};
+use crate::state::{GameState, MainMenuScreen};
 
 const BUTTON_IDLE: Color = Color::srgba(0.15, 0.15, 0.15, 0.9);
 const BUTTON_HOVER: Color = Color::srgba(0.3, 0.08, 0.06, 0.95);
@@ -32,24 +26,33 @@ const BUTTON_PRESSED: Color = Color::srgba(0.5, 0.1, 0.06, 1.0);
 pub const HINT_GREY: Color = Color::srgb(0.7, 0.7, 0.7);
 pub const NEW_BEST_GOLD: Color = Color::srgb(1.0, 0.85, 0.2);
 pub const MENU_BACKGROUND: Color = Color::srgb(0.02, 0.02, 0.04);
-const DIM_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
 
 /// What a menu button does when clicked.
 #[derive(Component, Debug, Clone, Copy)]
 pub enum MenuButton {
-    /// Opens the Mode screen.
-    Play,
-    /// Opens the Co-op screen, or asks for a Name first.
-    Coop,
     /// Highlights a Mode on the Mode screen, remembering it as the last Mode.
     PickMode(Mode),
     /// Starts a Run in the highlighted Mode on the Map picked.
     Start,
     Armory,
+    /// Back to the menu the current screen was opened from.
+    Back,
+}
+
+/// What a button of the Main Menu's root, Records or Game Over asks for (`ui::main_menu`,
+/// `ui::game_over`); `act_on_choice` carries it out.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuChoice {
+    /// Opens the Mode screen.
+    Play,
+    /// Opens the Co-op screen, or asks for a Name first.
+    Coop,
+    /// Opens the Map Editor's menu, or asks for a Name first.
+    MapEditor,
     Records,
     Settings,
     Quit,
-    /// Back to the menu the current screen was opened from.
+    /// Back to the Main Menu from Records.
     Back,
     /// Show this Mode's Records.
     RecordsTab(Mode),
@@ -100,25 +103,17 @@ pub struct MenuButtonLook;
 
 /// Which Mode's Records the Records screen shows.
 #[derive(Resource, Default)]
-struct RecordsTab(Mode);
+pub struct RecordsTab(pub Mode);
 
 /// Which Player count's Records the Records screen shows.
 #[derive(Resource)]
-struct RecordsPlayers(u8);
+pub struct RecordsPlayers(pub u8);
 
 impl Default for RecordsPlayers {
     fn default() -> Self {
         Self(1)
     }
 }
-
-fn records_tab_changed(tab: Res<RecordsTab>, players: Res<RecordsPlayers>) -> bool {
-    tab.is_changed() || players.is_changed()
-}
-
-/// The part of the Records screen rebuilt when the tab changes.
-#[derive(Component)]
-struct RecordsBoard;
 
 /// The part of the Mode screen rebuilt when the highlighted Mode changes.
 #[derive(Component)]
@@ -141,21 +136,12 @@ impl Plugin for MenuPlugin {
                 |mut lines: ResMut<GameOverLines>| lines.0.clear(),
             )
             .add_systems(OnEnter(GameState::MainMenu), spawn_menu_camera)
-            .add_systems(OnEnter(MainMenuScreen::Root), spawn_main_menu)
             .add_systems(OnEnter(MainMenuScreen::Mode), (maps::read_chosen, spawn_mode_screen).chain())
-            .add_systems(OnEnter(MainMenuScreen::Records), spawn_records)
-            .add_systems(
-                OnEnter(GameState::GameOver),
-                spawn_game_over.after(record_run),
-            )
+            .add_systems(OnEnter(MainMenuScreen::Records), load_known_maps)
+            .add_message::<MenuChoice>()
+            .add_systems(Update, act_on_choice)
             .add_observer(activate_button)
             .add_systems(Update, highlight_buttons)
-            .add_systems(
-                Update,
-                refresh_records
-                    .run_if(in_state(MainMenuScreen::Records))
-                    .run_if(records_tab_changed),
-            )
             .add_systems(
                 Update,
                 refresh_mode_screen
@@ -261,34 +247,6 @@ pub fn colored_button(
         .with_child((text(label, 26.0, color), TextLayout::default().with_no_wrap()));
 }
 
-fn spawn_main_menu(mut commands: Commands) {
-    let menu = screen(&mut commands, MENU_BACKGROUND, |menu| {
-        menu.spawn((
-            text("ZOMBIES", 96.0, ROUND_RED),
-            Node {
-                margin: UiRect::bottom(px(32.0)),
-                ..default()
-            },
-        ));
-        button(menu, "Play", MenuButton::Play, 280.0);
-        button(menu, "Co-op", MenuButton::Coop, 280.0);
-        button(menu, "Map Editor", MapsButton::MapEditor, 280.0);
-        button(menu, "Records", MenuButton::Records, 280.0);
-        button(menu, "Settings", MenuButton::Settings, 280.0);
-        button(menu, "Quit", MenuButton::Quit, 280.0);
-        menu.spawn((
-            text(format!("Build {}", crate::net::protocol::BUILD), 20.0, HINT_GREY),
-            Node {
-                margin: UiRect::top(px(24.0)),
-                ..default()
-            },
-        ));
-    });
-    commands
-        .entity(menu)
-        .insert(DespawnOnExit(MainMenuScreen::Root));
-}
-
 fn spawn_mode_screen(mut commands: Commands, settings: Res<Settings>, file: Res<GauntletFile>, library: Res<Library>, records: Res<RecordsFile>) {
     let screen = screen(&mut commands, MENU_BACKGROUND, |screen| {
         screen.spawn((
@@ -365,379 +323,72 @@ fn refresh_mode_screen(
     }
 }
 
-fn spawn_records(
-    mut commands: Commands,
-    mode: Res<Mode>,
-    mut tab: ResMut<RecordsTab>,
-    file: Res<RecordsFile>,
-    dir: Res<SaveDir>,
-) {
-    // Always written, so the board below is built on this first frame.
+/// Enter plays again from Game Over, as it always has.
+fn play_again_key(input: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<GameState>>) {
+    if input.just_pressed(KeyCode::Enter) {
+        next.set(GameState::Playing);
+    }
+}
+
+/// Reads the Map Files the Records page asks about, when it has something to ask them.
+fn load_known_maps(mut commands: Commands, mode: Res<Mode>, mut tab: ResMut<RecordsTab>, file: Res<RecordsFile>, dir: Res<SaveDir>) {
     tab.0 = *mode;
-    // The Map Files are only read when the Records have something to ask them.
     commands.insert_resource(if file.records.needs_map_files() {
         KnownMaps::load(dir.0.as_deref(), &crate::storage::assets::root())
     } else {
         KnownMaps::default()
     });
-    let records = screen(&mut commands, MENU_BACKGROUND, |records| {
-        records.spawn(text("RECORDS", 48.0, Color::WHITE));
-        records.spawn((
-            RecordsBoard,
-            Scrollable,
-            ScrollPosition::default(),
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(6.0),
-                // Scrolls when the table is taller than the window leaves room for.
-                max_height: vh(70.0),
-                max_width: percent(100.0),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-        ));
-        button(records, "Back", MenuButton::Back, 280.0);
-    });
-    commands
-        .entity(records)
-        .insert(DespawnOnExit(MainMenuScreen::Records));
 }
 
-/// The Records table's columns: heading and width. Revives only show in Co-op.
-fn record_columns(coop: bool) -> Vec<(&'static str, f32)> {
-    let mut columns = vec![
-        ("#", 40.0),
-        ("Round", 80.0),
-        ("Time", 100.0),
-        ("Kills", 80.0),
-        ("Headshots", 110.0),
-        ("Downs", 80.0),
-    ];
-    if coop {
-        columns.push(("Revives", 90.0));
-    }
-    columns.extend([("Points Earned", 150.0), ("Date", 130.0)]);
-    columns
-}
-
-fn table_row(parent: &mut ChildSpawnerCommands, cells: Vec<String>, widths: &[(&str, f32)], color: Color) {
-    parent.spawn(Node::default()).with_children(|row| {
-        for (cell, (_, width)) in cells.into_iter().zip(widths.iter().copied()) {
-            row.spawn((
-                text(cell, 20.0, color),
-                Node {
-                    width: px(width),
-                    ..default()
-                },
-            ));
-        }
-    });
-}
-
-fn record_cells(rank: usize, run: &RunRecord) -> Vec<String> {
-    let mut cells = vec![
-        (rank + 1).to_string(),
-        run.round.to_string(),
-        format_time(run.survived_secs),
-        with_commas(run.kills.into()),
-        with_commas(run.headshots.into()),
-        with_commas(run.downs.into()),
-    ];
-    if run.players > 1 {
-        cells.push(with_commas(run.revives.into()));
-    }
-    cells.extend([with_commas(run.points_earned), format_date(run.date)]);
-    cells
-}
-
-/// A teammate on a Record, in their Seat's colour.
-fn teammate_line(board: &mut ChildSpawnerCommands, mate: &Teammate) {
-    board.spawn(text(
-        format!(
-            "  {}: Kills {}  Headshots {}  Downs {}  Revives {}  Points Earned {}",
-            mate.name,
-            with_commas(mate.kills.into()),
-            with_commas(mate.headshots.into()),
-            with_commas(mate.downs.into()),
-            with_commas(mate.revives.into()),
-            with_commas(mate.points_earned),
-        ),
-        16.0,
-        Seat(mate.seat).colour(),
-    ));
-}
-
-/// What a Record played on another version of its Map is tagged.
-const EARLIER_VERSION_TAG: &str = "earlier version";
-
-/// One board's table: the headings, then each Run Record with its teammates and what set it apart.
-/// `current` is the hash of the Map as it is on this machine, if it's here.
-fn records_table<'a>(
-    board: &mut ChildSpawnerCommands,
-    runs: impl Iterator<Item = &'a RunRecord>,
-    current: Option<MapHash>,
-    columns: &[(&str, f32)],
+/// Carries out what the Main Menu's root, Records and Game Over buttons asked for.
+fn act_on_choice(
+    mut choices: MessageReader<MenuChoice>,
+    (mut tab, mut records_players): (ResMut<RecordsTab>, ResMut<RecordsPlayers>),
+    settings: Res<Settings>,
+    mut next_game: ResMut<NextState<GameState>>,
+    mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
+    mut exit: MessageWriter<AppExit>,
+    (mut back_to, mut party): (ResMut<BackTo>, Option<ResMut<Party>>),
 ) {
-    let headings = columns.iter().map(|(heading, _)| heading.to_string()).collect();
-    table_row(board, headings, columns, HINT_GREY);
-    let mut runs = runs.peekable();
-    if runs.peek().is_none() {
-        board.spawn(text("No Records yet.", 20.0, HINT_GREY));
-    }
-    for (rank, run) in runs.enumerate() {
-        table_row(board, record_cells(rank, run), columns, Color::WHITE);
-        for mate in &run.teammates {
-            teammate_line(board, mate);
-        }
-        if run.won {
-            let heat = run.heat.map_or(String::new(), |heat| format!(" at Heat {heat}"));
-            board.spawn(text(format!("Won{heat}"), 16.0, NEW_BEST_GOLD));
-        }
-        if let Some(heat) = run.heat.filter(|_| !run.won) {
-            board.spawn(text(format!("Heat {heat}"), 16.0, HINT_GREY));
-        }
-        if !run.conditions.is_empty() {
-            let set: Vec<String> = run.conditions.iter().map(|each| format!("{} {}", condition_name(&each.id), each.count)).collect();
-            board.spawn(text(format!("Conditions: {}", set.join(", ")), 16.0, HINT_GREY));
-        }
-        if let Some(kit) = run.kit.as_deref().filter(|kit| *kit != "standard") {
-            let mut name = kit.to_string();
-            name[..1].make_ascii_uppercase();
-            board.spawn(text(format!("{name} Kit"), 16.0, HINT_GREY));
-        }
-        let off = off_types(run);
-        if !off.is_empty() {
-            let labels: Vec<_> = off.iter().map(|kind| kind.label()).collect();
-            board.spawn(text(format!("Off: {}", labels.join(", ")), 16.0, HINT_GREY));
-        }
-        if earlier_version(run, current) {
-            board.spawn(text(EARLIER_VERSION_TAG, 16.0, HINT_GREY));
-        }
-    }
-}
-
-/// Rebuilds the tabs, the tab's boards and Lifetime Stats.
-fn refresh_records(
-    mut commands: Commands,
-    board: Query<Entity, With<RecordsBoard>>,
-    tab: Res<RecordsTab>,
-    players: Res<RecordsPlayers>,
-    file: Res<RecordsFile>,
-    known: Res<KnownMaps>,
-) {
-    let Ok(board) = board.single() else {
-        return;
-    };
-    let mode = tab.0;
-    let players = players.0;
-    let columns = record_columns(players > 1);
-    commands
-        .entity(board)
-        .despawn_children()
-        .with_children(|board| {
-            board
-                .spawn(Node {
-                    column_gap: px(12.0),
-                    margin: UiRect::bottom(px(8.0)),
-                    ..default()
-                })
-                .with_children(|tabs| {
-                    for (label, tab) in [("Classic", Mode::Classic), ("Gauntlet", Mode::Gauntlet)] {
-                        let color = if tab == mode { ROUND_RED } else { Color::WHITE };
-                        colored_button(tabs, label, MenuButton::RecordsTab(tab), 200.0, color);
-                    }
-                });
-            board
-                .spawn(Node {
-                    column_gap: px(12.0),
-                    margin: UiRect::bottom(px(8.0)),
-                    ..default()
-                })
-                .with_children(|tabs| {
-                    for count in 1..=crate::tuning::ROOM_SEATS as u8 {
-                        let color = if count == players { ROUND_RED } else { Color::WHITE };
-                        let label = format!("{count} Player{}", if count == 1 { "" } else { "s" });
-                        colored_button(tabs, &label, MenuButton::RecordsPlayers(count), 140.0, color);
-                    }
-                });
-
-            // Every Shipped Map, then each Custom Map with Records on this tab.
-            for &map in loaded_maps() {
-                board.spawn(text(map.name(), 28.0, Color::WHITE));
-                let key = MapKey::shipped(map);
-                let current = known.get(&key).map(|map| map.hash);
-                records_table(board, file.records.board(&key, mode, players), current, &columns);
+    for choice in choices.read() {
+        match *choice {
+            MenuChoice::Play => next_main_menu.set(MainMenuScreen::Mode),
+            MenuChoice::Coop => {
+                back_to.name = MainMenuScreen::Coop;
+                next_main_menu.set(if settings.name.is_empty() { MainMenuScreen::Name } else { MainMenuScreen::Coop });
             }
-            for key in file.records.custom_boards(mode, players) {
-                let map = known.get(key);
-                let name = map.map(|map| map.name.as_str()).or_else(|| file.records.name_of(key)).unwrap_or_default();
-                board.spawn(text(map_heading(name, &key.creator), 28.0, Color::WHITE));
-                if let Some(line) = map.and_then(|map| lineage_line(&map.lineage)) {
-                    board.spawn(text(line, 18.0, HINT_GREY));
+            // The Editor and what it saves need a Name: it is who a Map is by.
+            MenuChoice::MapEditor => {
+                if settings.name.trim().is_empty() {
+                    back_to.name = MainMenuScreen::MapEditor;
+                    next_main_menu.set(MainMenuScreen::Name);
+                } else {
+                    next_main_menu.set(MainMenuScreen::MapEditor);
                 }
-                records_table(board, file.records.board(key, mode, players), map.map(|map| map.hash), &columns);
             }
-
-            let lifetime = &file.lifetime;
-            board.spawn((
-                text("LIFETIME STATS", 28.0, Color::WHITE),
-                Node {
-                    margin: UiRect::top(px(12.0)),
-                    ..default()
-                },
-            ));
-            board.spawn(text(
-                format!(
-                    "Runs {}   Kills {}   Headshots {}   Downs {}",
-                    with_commas(lifetime.runs.into()),
-                    with_commas(lifetime.kills),
-                    with_commas(lifetime.headshots),
-                    with_commas(lifetime.downs),
-                ),
-                20.0,
-                Color::WHITE,
-            ));
-            board.spawn(text(
-                format!(
-                    "Points Earned {}   Time Played {}",
-                    with_commas(lifetime.points_earned),
-                    format_time(lifetime.time_played_secs),
-                ),
-                20.0,
-                Color::WHITE,
-            ));
-            if lifetime.revives > 0 {
-                board.spawn(text(format!("Revives {}", with_commas(lifetime.revives)), 20.0, Color::WHITE));
+            MenuChoice::Records => next_main_menu.set(MainMenuScreen::Records),
+            MenuChoice::Settings => next_main_menu.set(MainMenuScreen::Settings),
+            MenuChoice::Back => next_main_menu.set(back_from(Some(MainMenuScreen::Records), &back_to)),
+            MenuChoice::Quit => {
+                exit.write(AppExit::Success);
             }
-            if lifetime.elites_killed > 0 {
-                board.spawn(text(format!("Elites killed {}", with_commas(lifetime.elites_killed)), 20.0, Color::WHITE));
+            MenuChoice::RecordsTab(mode) => tab.0 = mode,
+            MenuChoice::RecordsPlayers(count) => records_players.0 = count,
+            // The Mode stays as it was.
+            MenuChoice::PlayAgain => next_game.set(GameState::Playing),
+            MenuChoice::MainMenu => {
+                // Leaving a Co-op party goes to the Co-op screen.
+                if party.is_some() {
+                    next_main_menu.set(MainMenuScreen::Coop);
+                }
+                next_game.set(GameState::MainMenu);
             }
-            if lifetime.wins > 0 {
-                board.spawn(text(
-                    format!("Wins {}   Highest Heat Won {}", lifetime.wins, lifetime.highest_heat_won),
-                    20.0,
-                    Color::WHITE,
-                ));
+            MenuChoice::BackToRoom => {
+                if let Some(party) = party.as_mut() {
+                    party.back_to_room();
+                }
             }
-            let best: Vec<_> = loaded_maps()
-                .iter()
-                .map(|&map| match lifetime.best_round(&MapKey::shipped(map), mode, players) {
-                    Some(round) => format!("{} {round}", map.name()),
-                    None => format!("{} -", map.name()),
-                })
-                .collect();
-            board.spawn(text(
-                format!("Highest Round ({players}P): {}", best.join("   ")),
-                20.0,
-                Color::WHITE,
-            ));
-        });
-}
-
-/// What a Tainted Run's Game Over says in place of its Run Record.
-pub const NOT_RECORDED_LINE: &str = "Not recorded (developer mode)";
-
-fn spawn_game_over(
-    mut commands: Commands,
-    last: Res<LastRun>,
-    more: Res<GameOverLines>,
-    run_type: Res<RunType>,
-    tainted: Res<RunTainted>,
-    party: Option<Res<Party>>,
-) {
-    let LastRun { record, rank } = &*last;
-    let tainted = tainted.0;
-    let screen = screen(&mut commands, DIM_BACKGROUND, |screen| {
-        screen.spawn(text("GAME OVER", 80.0, ROUND_RED));
-        screen.spawn(text(
-            format!("You reached Round {}", record.round),
-            40.0,
-            Color::WHITE,
-        ));
-        let rank_color = if *rank == Some(0) {
-            NEW_BEST_GOLD
-        } else {
-            HINT_GREY
-        };
-        if tainted {
-            screen.spawn(text(NOT_RECORDED_LINE, 32.0, HINT_GREY));
-        } else {
-            screen.spawn(text(rank_line(*rank), 32.0, rank_color));
         }
-        screen
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(4.0),
-                margin: UiRect::vertical(px(12.0)),
-                ..default()
-            })
-            .with_children(|lines| {
-                if !tainted {
-                lines.spawn(text(
-                    format!(
-                        "Kills {}   Headshots {}   Downs {}",
-                        with_commas(record.kills.into()),
-                        with_commas(record.headshots.into()),
-                        with_commas(record.downs.into()),
-                    ),
-                    24.0,
-                    Color::WHITE,
-                ));
-                lines.spawn(text(
-                    format!(
-                        "Points Earned {}   Time {}",
-                        with_commas(record.points_earned),
-                        format_time(record.survived_secs),
-                    ),
-                    24.0,
-                    Color::WHITE,
-                ));
-                if record.players > 1 {
-                    lines.spawn(text(format!("Revives {}", with_commas(record.revives.into())), 24.0, Color::WHITE));
-                }
-                for mate in &record.teammates {
-                    teammate_line(lines, mate);
-                }
-                for extra in &record.extras {
-                    lines.spawn(text(extra_line(extra), 20.0, Color::WHITE));
-                }
-                for line in &more.0 {
-                    lines.spawn(text(line, 24.0, NEW_BEST_GOLD));
-                }
-                lines.spawn(text(
-                    format!(
-                        "{}  ·  {:?}  ·  {}",
-                        record.map_name,
-                        record.mode,
-                        format_date(record.date)
-                    ),
-                    20.0,
-                    HINT_GREY,
-                ));
-                }
-            });
-        if run_type.is_coop() {
-            // A joiner who ended the Run at the Win has given up their Seat in the Room.
-            if party.as_ref().is_none_or(|party| party.can_go_back()) {
-                button(screen, "Back to the room", MenuButton::BackToRoom, 320.0);
-            }
-            button(screen, "Leave", MenuButton::MainMenu, 320.0);
-        } else {
-            button(screen, "Play Again", MenuButton::PlayAgain, 280.0);
-            button(screen, "Main Menu", MenuButton::MainMenu, 280.0);
-        }
-    });
-    commands
-        .entity(screen)
-        .insert(DespawnOnExit(GameState::GameOver));
-}
-
-/// Enter plays again from Game Over, as it always has.
-fn play_again_key(input: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<GameState>>) {
-    if input.just_pressed(KeyCode::Enter) {
-        next.set(GameState::Playing);
     }
 }
 
@@ -746,20 +397,17 @@ fn activate_button(
     activate: On<Activate>,
     buttons: Query<&MenuButton>,
     (mut mode, mut map): (ResMut<Mode>, ResMut<MapId>),
-    (mut tab, mut records_players): (ResMut<RecordsTab>, ResMut<RecordsPlayers>),
     main_menu: Option<Res<State<MainMenuScreen>>>,
     mut settings: ResMut<Settings>,
     mut next_game: ResMut<NextState<GameState>>,
     mut next_main_menu: ResMut<NextState<MainMenuScreen>>,
-    mut exit: MessageWriter<AppExit>,
-    (mut back_to, mut party, library): (ResMut<BackTo>, Option<ResMut<Party>>, Res<Library>),
+    (mut back_to, library): (ResMut<BackTo>, Res<Library>),
 ) {
     let main_menu = main_menu.map(|screen| *screen.get());
     let Ok(action) = buttons.get(activate.entity) else {
         return;
     };
     match *action {
-        MenuButton::Play => next_main_menu.set(MainMenuScreen::Mode),
         MenuButton::PickMode(picked) => {
             if settings.last_mode != picked {
                 settings.last_mode = picked;
@@ -774,40 +422,11 @@ fn activate_button(
             }
             Err(why) => info!("Can't start: {why}"),
         },
-        MenuButton::Coop => {
-            back_to.name = MainMenuScreen::Coop;
-            next_main_menu.set(if settings.name.is_empty() {
-                MainMenuScreen::Name
-            } else {
-                MainMenuScreen::Coop
-            });
-        }
         MenuButton::Armory => {
             back_to.armory = MainMenuScreen::Mode;
             next_main_menu.set(MainMenuScreen::Armory);
         }
-        // The Mode stays as it was.
-        MenuButton::PlayAgain => next_game.set(GameState::Playing),
-        MenuButton::MainMenu => {
-            // Leaving a Co-op party goes to the Co-op screen.
-            if party.is_some() {
-                next_main_menu.set(MainMenuScreen::Coop);
-            }
-            next_game.set(GameState::MainMenu);
-        }
-        MenuButton::BackToRoom => {
-            if let Some(party) = party.as_mut() {
-                party.back_to_room();
-            }
-        }
-        MenuButton::Records => next_main_menu.set(MainMenuScreen::Records),
-        MenuButton::Settings => next_main_menu.set(MainMenuScreen::Settings),
         MenuButton::Back => next_main_menu.set(back_from(main_menu, &back_to)),
-        MenuButton::Quit => {
-            exit.write(AppExit::Success);
-        }
-        MenuButton::RecordsTab(mode) => tab.0 = mode,
-        MenuButton::RecordsPlayers(count) => records_players.0 = count,
     }
 }
 
@@ -849,68 +468,6 @@ fn main_menu_back(
 }
 
 #[cfg(test)]
-mod records_page_tests {
-    use bevy::ecs::system::RunSystemOnce;
-
-    use super::*;
-    use crate::storage::map_file::load;
-    use crate::storage::map_file::model::LineageEntry;
-    use crate::storage::map_file::MapFile;
-    use crate::storage::save::tests::TempDir;
-
-    /// A solo Classic Record on `map`.
-    fn record(map: MapKey, name: &str, date: u64, hash: Option<MapHash>) -> RunRecord {
-        let text = "(map: (id: \"c34a0e6d-d934-452a-a5b5-38cf3ab5f8e9\", creator: \"\"), map_name: \"\", mode: Classic, \
-                    date: 0, round: 3, kills: 9, headshots: 2, downs: 1, points_earned: 900, survived_secs: 61.0)";
-        RunRecord { map, map_name: name.into(), date, hash, ..ron::from_str(text).unwrap() }
-    }
-
-    /// The Records page's lines, top to bottom.
-    fn page(file: RecordsFile, known: KnownMaps) -> Vec<String> {
-        let mut world = World::new();
-        world.insert_resource(file);
-        world.insert_resource(known);
-        world.insert_resource(RecordsTab(Mode::Classic));
-        world.init_resource::<RecordsPlayers>();
-        let board = world.spawn(RecordsBoard).id();
-        world.run_system_once(refresh_records).unwrap();
-        let children: Vec<Entity> = world.get::<Children>(board).unwrap().iter().collect();
-        children.into_iter().filter_map(|child| world.get::<Text>(child).map(|text| text.0.clone())).collect()
-    }
-
-    #[test]
-    fn custom_maps_with_records_follow_the_shipped_ones() {
-        let dir = TempDir::new("records-page");
-        let mut fork = MapFile::new(uuid::Uuid::from_u128(7), "Ana", "Fort");
-        fork.lineage.push(LineageEntry { id: fork.id, creator: "Bo".into(), name: "Keep".into() });
-        load::store(&load::player_map_dir(&dir.0, fork.id), &fork).unwrap();
-        let gone = MapKey { id: uuid::Uuid::from_u128(8), creator: "Cy".into() };
-        let mut file = RecordsFile::default();
-        file.add(record(MapKey::of(&fork), "Fort as it was", 20, Some(MapHash::of_bytes(b"old"))));
-        file.add(record(gone, "Hut", 10, Some(MapHash::of_bytes(b"hut"))));
-        let known = KnownMaps::load(Some(&dir.0), &dir.0.join("no-assets"));
-
-        let lines = page(file, known);
-        let at = |wanted: &str| lines.iter().position(|line| line == wanted).unwrap_or_else(|| panic!("{wanted}: {lines:?}"));
-        // Every Shipped Map shows, played or not.
-        assert!(at("Greybox") < at("Refinery"));
-        assert!(at("Refinery") < at("Fort by Ana"));
-        assert_eq!(at("from Keep by Bo"), at("Fort by Ana") + 1);
-        assert!(at("Fort by Ana") < at("Hut by Cy"), "the newest first");
-        let tags: Vec<_> = lines.iter().enumerate().filter(|(_, line)| *line == EARLIER_VERSION_TAG).collect();
-        assert_eq!(tags.len(), 1, "only the Map that is here can have moved on: {lines:?}");
-        assert!(tags[0].0 < at("Hut by Cy"));
-    }
-
-    #[test]
-    fn with_no_custom_records_the_page_lists_only_the_shipped_maps() {
-        let lines = page(RecordsFile::default(), KnownMaps::default());
-        assert_eq!(lines.iter().filter(|line| *line == "No Records yet.").count(), MapId::ALL.len());
-        assert!(!lines.iter().any(|line| line.contains(" by ")), "{lines:?}");
-    }
-}
-
-#[cfg(test)]
 mod menu_camera_tests {
     use bevy::ecs::schedule::ScheduleLabel;
     use bevy::ecs::system::RunSystemOnce;
@@ -930,5 +487,100 @@ mod menu_camera_tests {
         assert!(camera.contains::<GameUiCamera>());
         assert_eq!(camera.get::<EguiSchedule>().map(|schedule| schedule.0), Some(GameUiPass.intern()));
         assert!(camera.contains::<EguiContext>());
+    }
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use bevy::state::app::StatesPlugin;
+
+    use super::*;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<GameState>()
+            .add_sub_state::<MainMenuScreen>()
+            .init_resource::<Settings>()
+            .init_resource::<BackTo>()
+            .init_resource::<Mode>()
+            .init_resource::<RecordsTab>()
+            .init_resource::<RecordsPlayers>()
+            .add_message::<MenuChoice>()
+            .add_systems(Update, act_on_choice);
+        app.update();
+        app
+    }
+
+    fn choose(app: &mut App, choice: MenuChoice) {
+        app.world_mut().write_message(choice);
+        app.update();
+        app.update();
+    }
+
+    fn screen(app: &App) -> MainMenuScreen {
+        *app.world().resource::<State<MainMenuScreen>>().get()
+    }
+
+    #[test]
+    fn the_roots_buttons_open_their_screens() {
+        let mut app = app();
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::MainMenu);
+        app.update();
+        for (choice, opens) in [
+            (MenuChoice::Play, MainMenuScreen::Mode),
+            (MenuChoice::Records, MainMenuScreen::Records),
+            (MenuChoice::Settings, MainMenuScreen::Settings),
+        ] {
+            choose(&mut app, choice);
+            assert_eq!(screen(&app), opens);
+            choose(&mut app, MenuChoice::Back);
+            assert_eq!(screen(&app), MainMenuScreen::Root);
+        }
+    }
+
+    #[test]
+    fn co_op_and_the_map_editor_ask_for_a_name_first() {
+        let mut app = app();
+        app.world_mut().resource_mut::<NextState<GameState>>().set(GameState::MainMenu);
+        app.update();
+        choose(&mut app, MenuChoice::Coop);
+        assert_eq!(screen(&app), MainMenuScreen::Name);
+        choose(&mut app, MenuChoice::Back);
+        choose(&mut app, MenuChoice::MapEditor);
+        assert_eq!(screen(&app), MainMenuScreen::Name);
+        assert_eq!(app.world().resource::<BackTo>().name, MainMenuScreen::MapEditor);
+
+        let mut named = self::app();
+        named.world_mut().resource_mut::<NextState<GameState>>().set(GameState::MainMenu);
+        named.update();
+        named.world_mut().resource_mut::<Settings>().name = "Ana".into();
+        choose(&mut named, MenuChoice::Coop);
+        assert_eq!(screen(&named), MainMenuScreen::Coop);
+        choose(&mut named, MenuChoice::Back);
+        choose(&mut named, MenuChoice::MapEditor);
+        assert_eq!(screen(&named), MainMenuScreen::MapEditor);
+    }
+
+    #[test]
+    fn quit_exits_and_the_records_tabs_pick_what_the_page_shows() {
+        let mut app = app();
+        choose(&mut app, MenuChoice::RecordsTab(Mode::Gauntlet));
+        choose(&mut app, MenuChoice::RecordsPlayers(3));
+        assert_eq!(app.world().resource::<RecordsTab>().0, Mode::Gauntlet);
+        assert_eq!(app.world().resource::<RecordsPlayers>().0, 3);
+        app.world_mut().write_message(MenuChoice::Quit);
+        app.update();
+        assert!(app.world().resource::<Messages<AppExit>>().iter_current_update_messages().count() > 0);
+    }
+
+    #[test]
+    fn game_over_plays_again_or_goes_to_the_main_menu() {
+        let mut app = app();
+        choose(&mut app, MenuChoice::PlayAgain);
+        assert_eq!(*app.world().resource::<State<GameState>>().get(), GameState::Playing);
+        choose(&mut app, MenuChoice::MainMenu);
+        assert_eq!(*app.world().resource::<State<GameState>>().get(), GameState::MainMenu);
+        assert_eq!(screen(&app), MainMenuScreen::Root, "solo has no party to return to");
     }
 }
