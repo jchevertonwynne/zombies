@@ -14,7 +14,7 @@ use crate::players::last_stand::LastStand;
 use crate::players::respawn::AwaitingRespawn;
 use crate::modifier::{Modifier, Modifiers, Stat, resolve_points};
 use crate::economy::perk::{Drinking, OncePerPlayer, Perks};
-use crate::players::player::{LocalPlayer, Player, PlayerCamera};
+use crate::players::player::{AimView, LocalPlayer, Player};
 use crate::economy::points::Points;
 use crate::players::revive::ReviveFocus;
 use crate::state::{GameState, Pause, Paused, world_runs};
@@ -353,7 +353,7 @@ fn buyer_paused(local: bool, marked: bool, pause: &State<Pause>) -> bool {
 }
 
 pub(crate) fn focus(
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     buyables: Query<(Entity, &Buyable, Has<Nearby>, Has<WhileDown>), Without<NoLocalPrompt>>,
     player: Single<(Has<LastStand>, Has<AwaitingRespawn>, &Points), With<LocalPlayer>>,
     pause: Res<State<Pause>>,
@@ -361,6 +361,7 @@ pub(crate) fn focus(
     mut focus: ResMut<Focus>,
 ) {
     let (last_stand, awaiting, points) = *player;
+    let camera = view.pose();
     let down = last_stand || awaiting;
     // A Player in a Last Stand is offered only what stays usable Down.
     let only_down = last_stand && !awaiting;

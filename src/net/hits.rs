@@ -729,7 +729,7 @@ mod tests {
     fn a_clients_ammo_mod_procs_on_the_host_and_its_kill_pays_the_client() {
         let mut run = run(1);
         // The Host's roll wants a camera to cast Dead Wire's sight lines from.
-        run.apps[0].world_mut().spawn((PlayerCamera, GlobalTransform::default()));
+        run.apps[0].world_mut().spawn((PlayerCamera, crate::players::player::Eye { height: 0.7 }, GlobalTransform::default()));
         let zombie = run.zombie_with(crate::maps::map::PLAYER_START + Vec3::new(8.0, 0.0, 4.0), 1.0e6);
         run.step(IDLE, 40);
         // Each bullet does next to nothing; only a proc can kill it.

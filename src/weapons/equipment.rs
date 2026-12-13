@@ -16,7 +16,7 @@ use crate::weapons::explosive::{BlastKind, Explosion, Explosive, Launch, Thrown,
 use crate::layers::GameLayer;
 use crate::weapons::arsenal::Splash;
 use crate::modifier::{Modifier, Modifiers, Stat, ammo_is_free, resolve, resolve_count};
-use crate::players::player::{LocalPlayer, Player, PlayerCamera, not_changing_prone};
+use crate::players::player::{AimView, LocalPlayer, Player, not_changing_prone};
 use crate::run::round::{Round, RoundStarted};
 use crate::enemies::zombie::Heavyweight;
 use crate::state::{GameState, InRun, input_runs, world_runs};
@@ -652,12 +652,13 @@ pub fn equipment_splash(base: Splash, player: &[Modifier]) -> Splash {
 fn throw_frags(
     mut commands: Commands,
     player: Single<(Entity, &mut Equipment, &Modifiers, Has<Handling>), With<LocalPlayer>>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     controls: Controls,
     mut explosions: MessageWriter<Explosion>,
     time: Res<Time>,
 ) {
     let (entity, mut equipment, modifiers, handling) = player.into_inner();
+    let camera = view.pose();
     let entries = &modifiers.0;
     let held = controls.pressed(Action::Lethal);
     let Some(cooked) = equipment.cooking else {
@@ -742,7 +743,7 @@ fn floor_below(from: Vec3, spatial: &SpatialQuery) -> Option<f32> {
 fn release_handled(
     mut commands: Commands,
     player: Option<Single<(Entity, &mut Equipment, &mut Handling, &Transform), With<LocalPlayer>>>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     spatial: SpatialQuery,
     mut launches: MessageWriter<Launch>,
     time: Res<Time>,
@@ -751,6 +752,7 @@ fn release_handled(
         return;
     };
     let (entity, mut equipment, mut handling, transform) = player.into_inner();
+    let camera = view.pose();
     if handling.advance(time.delta_secs()) {
         let from = camera.transform_point(handling.release_point());
         let aim = (camera.translation() + *camera.forward() * THROW_AIM_DISTANCE - from).normalize_or(*camera.forward());

@@ -24,7 +24,7 @@ use crate::enemies::hellhound::Telegraph;
 use crate::modifier::{Modifier, Modifiers, Stat, resolve, resolve_count};
 use crate::maps::barrier::Barriers;
 use crate::enemies::nav::{NavGraph, Route};
-use crate::players::player::{Player, PlayerCamera};
+use crate::players::player::{AimView, Player};
 use crate::state::{GameState, InRun, world_runs};
 use crate::tuning::*;
 use crate::enemies::zombie::{
@@ -647,7 +647,7 @@ fn roll_ammo_mods(
     zombies: Query<(Entity, &Zombie, &Transform, &Children, Has<Dying>, Has<Rising>, Has<Heavyweight>), Without<Telegraph>>,
     hit_areas: Query<(), With<HitArea>>,
     mut players: Query<(&Modifiers, &mut Cooldowns), With<Player>>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    view: AimView,
     spatial: SpatialQuery,
     assets: Res<AmmoModAssets>,
     mut damage: MessageWriter<DamageZombie>,
@@ -761,7 +761,7 @@ fn roll_ammo_mods(
                 }
                 AmmoMod::ThunderWall => {
                     kill(&mut damage, Some(hit.player), shot, Pay::Paid);
-                    let forward = camera.forward().with_y(0.0).normalize_or_zero();
+                    let forward = view.pose().forward().with_y(0.0).normalize_or_zero();
                     let targets = thunder_wall_targets(at, forward, &positions);
                     // A Heavyweight survives it, so it stays on its feet.
                     if !heavyweight {
