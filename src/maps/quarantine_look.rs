@@ -14,7 +14,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::map::decals::{Decal, DecalPiece};
-use super::map::sanatorium::scenery::{Bulkhead, bulkhead_glow};
+use super::map::file::shapes::{Bulkhead, bulkhead_glow};
 use super::map::textures::{Material, Shape, Textured, Tint, box_uv_mesh};
 use super::quarantine::{CrashBar, Quarantine, Stage, WingId, wing_of_zone};
 use super::shifting::{Leaf, PieceId, PiecePhase, PieceState};

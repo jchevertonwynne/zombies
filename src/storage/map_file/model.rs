@@ -728,6 +728,63 @@ pub struct Look {
     /// How many loose pages float on the first Pool, off its keep-out.
     #[serde(default)]
     pub floating_pages: u32,
+    /// Boxes and drums drawn past or over the walls (a hill, a chimney, a lamp housing). Only drawn:
+    /// none has a collider.
+    #[serde(default)]
+    pub shapes: Vec<DrawnShape>,
+    /// Emergency bulkheads: small glowing boxes on a wall's face that turn red while the Zone's
+    /// Wing is Sealed.
+    #[serde(default)]
+    pub bulkheads: Vec<Bulkhead>,
+}
+
+/// A box or drum drawn, not solid: `size` across before `turn`, centred on `at`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct DrawnShape {
+    #[serde(default)]
+    pub kind: ShapeKind,
+    pub size: Xyz,
+    pub at: Xyz,
+    /// Radians about the x, y and z axes, applied about z first, then x, then y.
+    #[serde(default)]
+    pub turn: Xyz,
+    pub paint: ShapePaint,
+    /// A material it wears once loaded (a box only).
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ShapeKind {
+    #[default]
+    Cuboid,
+    /// An upright cylinder `size.x` across and `size.y` tall.
+    Drum,
+}
+
+/// What a drawn shape is painted: a colour, or one of a Zone's paints.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub enum ShapePaint {
+    Rgb(Xyz),
+    Floor(u8),
+    Wall(u8),
+    Trim(u8),
+}
+
+impl Default for ShapePaint {
+    fn default() -> Self {
+        Self::Rgb([0.5; 3])
+    }
+}
+
+/// An emergency bulkhead in `zone`: the centre of its box on a wall's face, and whether that wall
+/// runs along z.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Bulkhead {
+    pub zone: u8,
+    pub at: Xyz,
+    #[serde(default)]
+    pub along_z: bool,
 }
 
 /// A rule of `look.garnish`: it fits a Prop of `kind` in one of `zones` (any Zone if none is
