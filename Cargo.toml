@@ -45,6 +45,8 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 uuid = { version = "1", features = ["js"] }
 # `SystemTime::now` panics in a browser; this asks the browser's clock (already in the tree).
 web-time = "1"
+# `localStorage`, for Settings and Run Records (see `storage::kv`; already in the tree).
+web-sys = { version = "0.3", features = ["Window", "Storage"] }
 
 [features]
 # Faster incremental builds while iterating: `cargo run --features dev`
