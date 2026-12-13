@@ -455,6 +455,17 @@ pub fn store_asset(dir: &Path, kind: AssetKind, ext: &str, bytes: &[u8]) -> Resu
     Ok(asset)
 }
 
+/// Where an asset arriving in pieces goes: the file it is written to as it comes, and the name it
+/// takes once it is whole and has hashed to what `asset` says. The asset is checked and `dir/assets`
+/// made, as [`store_asset`] does; nothing in `asset` is ever more than a hash and an allowed extension.
+pub fn asset_paths(dir: &Path, asset: &AssetRef) -> Result<(PathBuf, PathBuf), MapFileError> {
+    check_asset(asset)?;
+    let folder = dir.join(ASSETS_DIR);
+    fs::create_dir_all(&folder).map_err(io_err(&folder))?;
+    let name = asset.file_name();
+    Ok((folder.join(format!("{name}.part")), folder.join(name)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

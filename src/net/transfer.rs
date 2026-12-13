@@ -17,15 +17,18 @@
 //! Player a file that is more than a Map may hold.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use bevy::log::warn;
 
 use super::protocol::{PIECE, Peer, Piece, RoomMap, Wanted};
 use crate::maps::library;
 use crate::storage::map_file::load::{self, ASSETS_DIR, MAP_RON, MAX_ASSET_BYTES, MAX_MAP_RON_BYTES, MapSource};
 use crate::storage::map_file::model::{AssetRef, MapFile};
-use crate::storage::map_file::MapHash;
+use crate::storage::map_file::{Hashing, MapHash};
 use crate::storage::records::MapKey;
 
 /// How many pieces one Player is sent each time the Room is polled.
@@ -55,11 +58,39 @@ impl Served {
     }
 }
 
+/// Where a file being sent is read from. `map.ron` is kept whole (it is small, and every Player
+/// asks for it); an asset is read from disk a piece at a time, so a big one is never held in memory.
+enum Source {
+    Bytes(Arc<Vec<u8>>),
+    Disk { file: File, len: usize },
+}
+
+impl Source {
+    fn len(&self) -> usize {
+        match self {
+            Source::Bytes(bytes) => bytes.len(),
+            Source::Disk { len, .. } => *len,
+        }
+    }
+
+    /// The next `count` bytes, which are in order from `at`.
+    fn read(&mut self, at: usize, count: usize) -> std::io::Result<Vec<u8>> {
+        match self {
+            Source::Bytes(bytes) => Ok(bytes[at..at + count].to_vec()),
+            Source::Disk { file, .. } => {
+                let mut piece = vec![0; count];
+                file.read_exact(&mut piece)?;
+                Ok(piece)
+            }
+        }
+    }
+}
+
 /// One file on its way to one Player.
 struct Outgoing {
     map: [u8; 32],
     file: Wanted,
-    bytes: Arc<Vec<u8>>,
+    source: Source,
     at: usize,
 }
 
@@ -82,7 +113,7 @@ impl Sender {
         }
         let Some(served) = &self.served else { return false };
         let ron = Arc::clone(&served.ron);
-        self.queue(peer, Outgoing { map: wanted, file: Wanted::Ron, bytes: ron, at: 0 });
+        self.queue(peer, Outgoing { map: wanted, file: Wanted::Ron, source: Source::Bytes(ron), at: 0 });
         true
     }
 
@@ -95,10 +126,12 @@ impl Sender {
             let Some(asset) = served.assets.iter().find(|asset| asset.hash.parse::<MapHash>().is_ok_and(|named| named.as_bytes() == hash)) else {
                 continue;
             };
-            // Read as it is wanted, and checked: a file changed since the Map was opened isn't sent.
-            let Ok(bytes) = fs::read(served.dir.join(ASSETS_DIR).join(asset.file_name())) else { continue };
-            if MapHash::of_bytes(&bytes).as_bytes() == hash {
-                found.push(Outgoing { map, file: Wanted::Asset(*hash), bytes: Arc::new(bytes), at: 0 });
+            // Hashed as it is wanted, a piece at a time, so a file changed since the Map was opened
+            // isn't sent; then read from the start again as it is sent.
+            let Ok(mut file) = File::open(served.dir.join(ASSETS_DIR).join(asset.file_name())) else { continue };
+            let Ok((read, len)) = MapHash::of_reader(&mut file) else { continue };
+            if read.as_bytes() == hash && len <= MAX_ASSET_BYTES && file.seek(SeekFrom::Start(0)).is_ok() {
+                found.push(Outgoing { map, file: Wanted::Asset(*hash), source: Source::Disk { file, len: len as usize }, at: 0 });
             }
         }
         for outgoing in found {
@@ -119,20 +152,22 @@ impl Sender {
         for (&peer, queue) in &mut self.queues {
             for _ in 0..BURST {
                 let Some(front) = queue.front_mut() else { break };
-                let end = (front.at + PIECE).min(front.bytes.len());
-                out.push((
-                    peer,
-                    Piece {
-                        map: front.map,
-                        file: front.file,
-                        total: front.bytes.len() as u32,
-                        at: front.at as u32,
-                        bytes: front.bytes[front.at..end].to_vec(),
-                    },
-                ));
-                front.at = end;
-                if end >= front.bytes.len() {
-                    queue.pop_front();
+                let total = front.source.len();
+                let end = (front.at + PIECE).min(total);
+                match front.source.read(front.at, end - front.at) {
+                    Ok(bytes) => {
+                        out.push((peer, Piece { map: front.map, file: front.file, total: total as u32, at: front.at as u32, bytes }));
+                        front.at = end;
+                        if end >= total {
+                            queue.pop_front();
+                        }
+                    }
+                    Err(error) => {
+                        // The file went from under the Host: it can't be finished, and the Player's
+                        // wait ends when they leave or the Room changes Map.
+                        warn!("A file being sent couldn't be read: {error}");
+                        queue.pop_front();
+                    }
                 }
             }
         }
@@ -168,10 +203,21 @@ struct Part {
     total: Option<u32>,
 }
 
-/// An asset still to come.
+/// An asset still to come. It is written to disk as its pieces arrive and hashed on the way, so
+/// one is never held whole in memory.
 struct Missing {
     asset: AssetRef,
-    part: Part,
+    total: Option<u32>,
+    got: u32,
+    /// Opened when its first piece arrives.
+    file: Option<File>,
+    hashing: Hashing,
+}
+
+impl Missing {
+    fn new(asset: AssetRef) -> Self {
+        Missing { asset, total: None, got: 0, file: None, hashing: Hashing::default() }
+    }
 }
 
 /// What a piece did.
@@ -259,8 +305,8 @@ impl Fetch {
             Wanted::Asset(hash) => {
                 let hash = MapHash::from_bytes(hash);
                 let Some(missing) = self.missing.get_mut(&hash) else { return Ok(fed) };
-                let before = missing.part.total;
-                let (got, total) = append(&mut missing.part, &piece, MAX_ASSET_BYTES)?;
+                let before = missing.total;
+                let (got, total) = append_to_disk(missing, &piece, &self.incoming, MAX_ASSET_BYTES)?;
                 if before.is_none() {
                     self.declared += u64::from(total);
                     if self.declared > MAX_ASSET_BYTES {
@@ -269,10 +315,12 @@ impl Fetch {
                 }
                 if got == total {
                     let missing = self.missing.remove(&hash).expect("it was just found");
-                    if MapHash::of_bytes(&missing.part.bytes) != hash {
+                    if missing.hashing.finish() != hash {
                         return Err(format!("an asset didn't hash to {hash}"));
                     }
-                    load::store_asset(&self.incoming, missing.asset.kind, &missing.asset.ext, &missing.part.bytes).map_err(|error| error.to_string())?;
+                    let (part, whole) = load::asset_paths(&self.incoming, &missing.asset).map_err(|error| error.to_string())?;
+                    drop(missing.file);
+                    fs::rename(part, whole).map_err(|error| error.to_string())?;
                     if self.missing.is_empty() {
                         self.finish()?;
                         fed.done = true;
@@ -295,8 +343,8 @@ impl Fetch {
         let mut total = u64::from(self.ron.total.unwrap_or(0));
         let mut got = self.ron.bytes.len() as u64;
         for missing in self.missing.values() {
-            total += u64::from(missing.part.total.unwrap_or(0));
-            got += missing.part.bytes.len() as u64;
+            total += u64::from(missing.total.unwrap_or(0));
+            got += u64::from(missing.got);
         }
         (got * 100).checked_div(total).map_or(0, |percent| percent.min(99) as u8)
     }
@@ -328,7 +376,7 @@ impl Fetch {
                 }
                 None => {
                     ask.push(*hash.as_bytes());
-                    self.missing.insert(hash, Missing { asset: asset.clone(), part: Part { bytes: Vec::new(), total: None } });
+                    self.missing.insert(hash, Missing::new(asset.clone()));
                 }
             }
         }
@@ -388,6 +436,29 @@ fn append(part: &mut Part, piece: &Piece, limit: u64) -> Result<(u32, u32), Stri
     }
     part.bytes.extend_from_slice(&piece.bytes);
     Ok((part.bytes.len() as u32, piece.total))
+}
+
+/// Adds `piece` to the asset on its way, writing it to its file at once: if it is the next one and
+/// within `limit`. How many bytes there are now, and how many there are to be.
+fn append_to_disk(missing: &mut Missing, piece: &Piece, incoming: &Path, limit: u64) -> Result<(u32, u32), String> {
+    if u64::from(piece.total) > limit {
+        return Err(format!("a file of {} bytes is over the {limit} byte limit", piece.total));
+    }
+    if *missing.total.get_or_insert(piece.total) != piece.total {
+        return Err("a file changed its size part way".into());
+    }
+    if piece.bytes.len() > PIECE || piece.at != missing.got || u64::from(missing.got) + piece.bytes.len() as u64 > u64::from(piece.total) {
+        return Err("a piece of a file came out of order or too big".into());
+    }
+    if missing.file.is_none() {
+        let (part, _) = load::asset_paths(incoming, &missing.asset).map_err(|error| error.to_string())?;
+        missing.file = Some(File::create(part).map_err(|error| error.to_string())?);
+    }
+    let file = missing.file.as_mut().expect("it was just opened");
+    file.write_all(&piece.bytes).map_err(|error| error.to_string())?;
+    missing.hashing.update(&piece.bytes);
+    missing.got += piece.bytes.len() as u32;
+    Ok((missing.got, piece.total))
 }
 
 #[cfg(test)]
@@ -610,5 +681,76 @@ mod tests {
         assert!(sent.iter().all(|(peer, piece)| *peer == 1 && piece.bytes.len() <= PIECE));
         let ron: usize = sent.iter().filter(|(_, piece)| piece.file == Wanted::Ron).map(|(_, piece)| piece.bytes.len()).sum();
         assert_eq!(ron, s.ron.len());
+    }
+
+    #[test]
+    fn a_big_asset_travels_a_piece_at_a_time_and_arrives_on_disk() {
+        let (host, theirs) = (TempDir::new("stream-host"), TempDir::new("stream-theirs"));
+        let mut file = fork_of_the_greybox("Hostess", "Streamed");
+        let dir = load::player_map_dir(&host.0, file.id);
+        // Several pieces and a ragged end.
+        let big: Vec<u8> = (0..PIECE * 5 + 123).map(|n| (n % 251) as u8).collect();
+        file.assets.push(load::store_asset(&dir, AssetKind::Sound, "ogg", &big).unwrap());
+        let hash = *load::store(&dir, &file).unwrap().as_bytes();
+        let room = RoomMap { key: MapKey::of(&file), name: file.name.clone(), hash: Some(hash) };
+        let mut sender = Sender::default();
+        let mut fetch = Fetch::start(room.clone(), &theirs.0).unwrap();
+        assert!(sender.want_map(1, &room, hash, Some(&host.0)));
+        let (mut done, mut sizes) = (false, Vec::new());
+        for _ in 0..200 {
+            for (_, piece) in sender.pump() {
+                if matches!(piece.file, Wanted::Asset(_)) {
+                    sizes.push(piece.bytes.len());
+                    assert!(
+                        !theirs.0.join("cache").join(MapHash::from_bytes(hash).to_string()).exists(),
+                        "the Map isn't cached before the asset is whole"
+                    );
+                }
+                let fed = fetch.feed(piece).unwrap();
+                if let Some(ask) = fed.ask {
+                    sender.want_assets(1, fetch.hash(), &ask);
+                }
+                done |= fed.done;
+            }
+        }
+        assert!(done);
+        assert_eq!(sizes.len(), 6);
+        assert!(sizes[..5].iter().all(|&len| len == PIECE) && sizes[5] == 123);
+        drop(fetch);
+        let kept = load::cache_map_dir(&theirs.0, MapHash::from_bytes(hash)).join("assets").join(file.assets[0].file_name());
+        assert_eq!(fs::read(kept).unwrap(), big);
+        assert!(fs::read_dir(load::cache_map_dir(&theirs.0, MapHash::from_bytes(hash)).join("assets")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".part")));
+    }
+
+    #[test]
+    fn an_asset_changed_on_the_hosts_disk_is_not_sent() {
+        let host = TempDir::new("stream-changed");
+        let s = sample(&host.0);
+        let dir = load::player_map_dir(&host.0, s.file.id);
+        let asset = load::store_asset(&dir, AssetKind::Sound, "ogg", &s.bytes).unwrap();
+        load::store(&dir, &s.file).unwrap();
+        let mut sender = Sender::default();
+        assert!(sender.want_map(1, &room_of(&s), s.map, Some(&host.0)));
+        fs::write(dir.join(ASSETS_DIR).join(asset.file_name()), b"tampered").unwrap();
+        sender.want_assets(1, s.map, &[s.asset]);
+        let mut sent = Vec::new();
+        while sender.is_sending(1) {
+            sent.extend(sender.pump());
+        }
+        assert!(sent.iter().all(|(_, piece)| piece.file == Wanted::Ron));
+    }
+
+    #[test]
+    fn a_stray_part_file_never_stands_for_an_asset() {
+        let save = TempDir::new("stream-part");
+        let (mut fetch, s) = fetch_of(&save.0);
+        feed_all(&mut fetch, s.map, Wanted::Ron, &s.ron).unwrap();
+        // Half of it, then the Host stops: nothing is in the cache and dropping clears the rest.
+        assert!(fetch.feed(piece(s.map, Wanted::Asset(s.asset), 3, 0, b"hu")).is_ok());
+        let incoming = save.0.join("incoming").join(MapHash::from_bytes(s.map).to_string());
+        assert!(incoming.join("assets").read_dir().unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".part")));
+        drop(fetch);
+        assert!(!incoming.exists());
+        assert!(!save.0.join("cache").exists());
     }
 }

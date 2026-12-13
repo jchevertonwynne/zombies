@@ -25,6 +25,20 @@ impl MapHash {
         Self(Sha256::digest(bytes).into())
     }
 
+    /// The hash and length of everything `reader` gives, read a piece at a time so a big file is
+    /// never held whole.
+    pub fn of_reader(mut reader: impl std::io::Read) -> std::io::Result<(Self, u64)> {
+        let (mut hashing, mut buffer, mut length) = (Hashing::default(), [0u8; 64 * 1024], 0u64);
+        loop {
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                return Ok((hashing.finish(), length));
+            }
+            hashing.update(&buffer[..read]);
+            length += read as u64;
+        }
+    }
+
     /// A Map's hash: the hash of `map.ron` plus the hashes of its assets. Domain-tagged and
     /// length-prefixed so no `map.ron` can be made to look like another's hash input; the asset
     /// hashes are sorted and deduplicated, so the order `map.ron` lists them in doesn't matter
@@ -57,6 +71,20 @@ impl MapHash {
     /// asset's file, a cache folder) are only made from text that passes this.
     pub fn is_hex(text: &str) -> bool {
         text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+}
+
+/// A file's hash worked out as its pieces arrive: `MapHash::of_bytes` of the whole.
+#[derive(Default)]
+pub struct Hashing(Sha256);
+
+impl Hashing {
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finish(self) -> MapHash {
+        MapHash(self.0.finalize().into())
     }
 }
 

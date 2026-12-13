@@ -12,6 +12,7 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::run::gauntlet::progress::GauntletFile;
 use crate::ui::hud::{ROUND_RED, text};
+use crate::maps::library::{self, Library};
 use crate::maps::map::MapId;
 use crate::ui::menu::{
     BackTo, HINT_GREY, MENU_BACKGROUND, MenuButtonLook, NEW_BEST_GOLD, button, colored_button,
@@ -19,9 +20,9 @@ use crate::ui::menu::{
 };
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
-use crate::net::lobby::{Listed, Listing, LobbyClient, Status, read_status_line, status_line};
+use crate::net::lobby::{Listed, Listing, LobbyClient, Status, read_map_hash, read_status_line, status_line, with_map_hash};
 use crate::net::link::Link;
-use crate::net::protocol::{Refusal, RoomView, TrackState, Unlocks, clean_name};
+use crate::net::protocol::{Refusal, RoomMap, RoomView, TrackState, Unlocks, clean_name};
 use crate::net::room::{Hosting, Joined, Joining, Room};
 use crate::net::transport::Transport;
 use crate::players::player::Seat;
@@ -854,10 +855,9 @@ fn keep_lobby(
                 unlisted: !hosting.room.is_listed(),
                 status: Status {
                     players: hosting.room.players() as u8,
-                    circuit: status_line(
-                        hosting.room.map().name(),
-                        hosting.room.mode(),
-                        hosting.room.heat(),
+                    circuit: with_map_hash(
+                        status_line(hosting.room.map().name(), hosting.room.mode(), hosting.room.heat()),
+                        Some(RoomMap::of(hosting.room.map())).filter(|map| !map.key.is_shipped()).and_then(|map| map.hash),
                     ),
                     racing: false,
                 },
@@ -940,6 +940,7 @@ fn refresh_join(
     mut prompt: Query<&mut Node, With<PasswordPrompt>>,
     lobby: Res<LobbyClient>,
     target: Res<JoinTarget>,
+    (library, save_dir): (Res<Library>, Res<SaveDir>),
     mut shown: Local<Option<(u32, Option<String>, Option<String>)>>,
 ) {
     for mut node in &mut prompt {
@@ -987,6 +988,10 @@ fn refresh_join(
                 }
                 if room.status.racing {
                     line.push_str("  (in a Run)");
+                }
+                // A Custom Map: whether this Player holds that very version or will be sent it.
+                if let Some(digits) = read_map_hash(&room.status.circuit) {
+                    line.push_str(if library::holds(&digits, &library, save_dir.0.as_deref()) { "  [Map held]" } else { "  [Map will download]" });
                 }
                 button(board, &line, CoopButton::Pick(at), 720.0);
             }
@@ -1230,6 +1235,7 @@ mod tests {
             .add_sub_state::<MainMenuScreen>()
             .init_resource::<BackTo>()
             .init_resource::<GauntletFile>()
+            .init_resource::<Library>()
             .insert_resource(SaveDir(None))
             .insert_resource(Settings {
                 name: "Hostess".into(),
