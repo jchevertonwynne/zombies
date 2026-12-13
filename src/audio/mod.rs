@@ -1129,4 +1129,23 @@ mod tests {
         let check = slots::check_slots(stems.iter().map(String::as_str), &files);
         assert!(check.errors.is_empty(), "bad slots: {:?}", check.errors);
     }
+
+    // The dev's recordings go in through tools/audio/announcer.py, which names each line's slot.
+    #[test]
+    fn the_announcer_script_covers_every_announcer_line() {
+        let script = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/audio/announcer.py"),
+        )
+        .expect("tools/audio/announcer.py");
+        let lines: Vec<String> = Cue::ALL
+            .iter()
+            .filter(|cue| cue.spec().folder == cues::Folder::Announcer)
+            .map(|cue| cue.stem())
+            .collect();
+        assert_eq!(lines.len(), 8);
+        for stem in &lines {
+            assert!(script.contains(&format!("(\"{stem}\", ")), "announcer.py has no line for {stem}");
+        }
+        assert_eq!(script.matches("(\"announcer/").count(), lines.len(), "and no line the game doesn't play");
+    }
 }
