@@ -48,6 +48,7 @@ fn main() -> AppExit {
             run::leave_run::LeaveRunPlugin,
             run::party::PartyPlugin,
             run::dev::DevPlugin,
+            ui::gui::GuiPlugin,
             ui::cheat_panel::CheatPanelPlugin,
             storage::settings::SettingsPlugin,
             ui::menu::MenuPlugin,
