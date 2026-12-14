@@ -75,5 +75,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 
+# piccolo with one patch: string concatenation checks a memory limit before it allocates (ADR 0013, #734).
+[patch.crates-io]
+piccolo = { path = "vendor/piccolo" }
+
 [workspace]
 members = ["tools/gen-sounds", "tools/texpack"]

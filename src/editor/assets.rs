@@ -346,7 +346,24 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
                 }
                 // A Map Script runs on its own, in the order the list holds it (ADR 0013).
                 AssetKind::Script => {
-                    ui.label("runs when the Run starts");
+                    let order = assets[..n].iter().filter(|before| before.kind == AssetKind::Script).count() + 1;
+                    ui.label(format!("runs {} when the Run starts", ordinal(order)));
+                    // Compiled once per Script, not per frame; a trial Run shows a runtime failure
+                    // as the Players see it (`maps::script::notice`).
+                    let id = egui::Id::new(("script-check", &asset.hash));
+                    let problem: Option<String> = ui.data_mut(|data| {
+                        data.get_temp_mut_or_insert_with(id, || {
+                            let source = crate::maps::custom_assets::read(&dir, asset);
+                            match source {
+                                Ok(bytes) => crate::maps::script::check_source("this Script", &bytes).err().map(|why| why.to_string()),
+                                Err(why) => Some(format!("can't be read: {why}")),
+                            }
+                        })
+                        .clone()
+                    });
+                    if let Some(problem) = problem {
+                        ui.colored_label(egui::Color32::LIGHT_RED, problem);
+                    }
                 }
             }
             if ui.small_button("Remove").clicked() {
@@ -368,6 +385,16 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
     ambient(ui, editor);
     custom_prop(ui, editor, &dir);
     ui.data_mut(|data| data.insert_temp(id, typing));
+}
+
+/// `1` as "first", and so on, for how the Scripts are ordered.
+fn ordinal(n: usize) -> String {
+    match n {
+        1 => "first".into(),
+        2 => "second".into(),
+        3 => "third".into(),
+        n => format!("{n}th"),
+    }
 }
 
 /// The Material Set being built: its textures, and the Zone whose floor it goes on.
