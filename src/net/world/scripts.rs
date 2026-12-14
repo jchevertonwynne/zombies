@@ -8,8 +8,8 @@ use super::{Heard, Mirror, SeatReturned, Tell, WorldEvent};
 use crate::maps::script::ScriptStop;
 
 /// Tells everyone, once, that the Scripts stopped and why.
-pub fn tell_stop(mut tell: Tell, mut mirror: ResMut<Mirror>, stop: Res<ScriptStop>) {
-    if let Some(reason) = stop.0
+pub fn tell_stop(mut tell: Tell, mut mirror: ResMut<Mirror>, stop: Option<Res<ScriptStop>>) {
+    if let Some(reason) = stop.and_then(|stop| stop.0)
         && mirror.script_stop != Some(reason)
     {
         mirror.script_stop = Some(reason);
