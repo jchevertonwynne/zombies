@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
-use super::vm::{FUEL_PER_RUN, MAX_AWARD, MAX_EFFECTS, MAX_SCRIPT_BYTES};
+use super::vm::{FUEL_PER_RUN, MAX_AWARD, MAX_EFFECTS, MAX_SCRIPT_BYTES, MAX_SPAWN};
 use super::*;
 use crate::authority::{Authority, AuthorityPlugin};
 use crate::economy::points::{Points, PointsPlugin};
@@ -115,6 +115,82 @@ fn a_script_that_eats_memory_is_stopped() {
     let mut scripts = host(source);
     assert_eq!(scripts.fire(round(1)), Err(ScriptError::OutOfMemory));
     assert!(scripts.is_broken());
+}
+
+#[test]
+fn a_doubling_string_is_stopped_before_it_is_allocated() {
+    // Sixty-four instructions would grow this by 2^64 without the check inside the VM.
+    let mut scripts = host("game.on('round_started', function() local s = 'x' for i = 1, 64 do s = s .. s end end)");
+    assert_eq!(scripts.fire(round(1)), Err(ScriptError::OutOfMemory));
+    assert!(scripts.is_broken());
+}
+
+#[test]
+fn one_concat_of_many_copies_is_stopped_too() {
+    let source = r#"
+        game.on("round_started", function()
+          local s = "x"
+          for i = 1, 20 do s = s .. s end -- 1 MiB, allowed
+          for i = 1, 20 do local t = s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s .. s; s = t end
+        end)
+    "#;
+    assert_eq!(host(source).fire(round(1)), Err(ScriptError::OutOfMemory));
+}
+
+#[test]
+fn a_big_string_under_the_cap_is_fine() {
+    let mut scripts = host("game.on('round_started', function() local s = 'x' for i = 1, 20 do s = s .. s end end)");
+    assert_eq!(scripts.fire(round(1)), Ok(vec![]));
+}
+
+#[test]
+fn the_new_events_are_heard_with_their_facts() {
+    let source = r#"
+        game.on("door_bought", function(price) game.award_points(price) end)
+        game.on("power_on", function() game.open_all_doors() end)
+        game.on("zombie_killed", function(headshot) if headshot then game.spawn_zombies(2) end end)
+    "#;
+    let mut scripts = host(source);
+    assert_eq!(scripts.fire(ScriptEvent::DoorBought { price: 750 }), Ok(vec![ScriptEffect::AwardPoints(750)]));
+    assert_eq!(scripts.fire(ScriptEvent::PowerOn), Ok(vec![ScriptEffect::OpenAllDoors]));
+    assert_eq!(scripts.fire(ScriptEvent::ZombieKilled { headshot: false }), Ok(vec![]));
+    assert_eq!(scripts.fire(ScriptEvent::ZombieKilled { headshot: true }), Ok(vec![ScriptEffect::SpawnZombies(2)]));
+}
+
+#[test]
+fn a_spawn_is_a_whole_number_within_bounds() {
+    for bad in ["0", "-1", "2.5", "nil", &(MAX_SPAWN + 1).to_string()] {
+        let mut scripts = host(&format!("game.on('round_started', function() game.spawn_zombies({bad}) end)"));
+        assert!(matches!(scripts.fire(round(1)), Err(ScriptError::Runtime(_))), "{bad}");
+    }
+    let mut scripts = host("game.on('round_started', function() game.spawn_zombies(3) game.switch_power_on() end)");
+    assert_eq!(scripts.fire(round(1)), Ok(vec![ScriptEffect::SpawnZombies(3), ScriptEffect::SwitchPowerOn]));
+}
+
+#[test]
+fn game_random_is_seeded_so_the_same_seed_gives_the_same_effects() {
+    let source = "game.on('round_started', function() game.award_points(game.random(1000)) end)";
+    let play = |seed: u64| {
+        let mut scripts = ScriptHost::load_seeded([("test", source.as_bytes())], seed).unwrap();
+        (1..=20).map(|n| scripts.fire(round(n)).unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(play(7), play(7));
+    assert_ne!(play(7), play(8));
+    for effects in play(7) {
+        assert!(matches!(effects[..], [ScriptEffect::AwardPoints(n)] if (1..=1000).contains(&n)));
+    }
+}
+
+#[test]
+fn game_random_gives_a_fraction_with_no_argument_and_refuses_a_bad_one() {
+    let mut scripts = host("game.on('round_started', function() local r = game.random() if r >= 0 and r < 1 then game.award_points(1) end end)");
+    assert_eq!(scripts.fire(round(1)).unwrap().len(), 1);
+    for bad in ["0", "-3", "1.5", "'x'"] {
+        let mut scripts = host(&format!("game.on('round_started', function() game.random({bad}) end)"));
+        assert!(matches!(scripts.fire(round(1)), Err(ScriptError::Runtime(_))), "{bad}");
+    }
+    // math.random stays gone: only the seeded one exists.
+    assert_eq!(host("game.on('round_started', function() if math.random == nil then game.award_points(1) end end)").fire(round(1)).unwrap().len(), 1);
 }
 
 #[test]
@@ -269,8 +345,48 @@ fn a_script_that_fails_in_a_run_turns_off_and_the_run_goes_on() {
     let (_temp, mut app) = run_on_scripted_map("script-fails", source, Authority::Host, 1);
     begin_round(&mut app, 1);
     assert_eq!(balances(&mut app), vec![10]);
+    assert_eq!(app.world().resource::<ScriptStop>().0, None);
     begin_round(&mut app, 2);
     assert!(app.world().non_send::<MapScripts>().0.is_none());
+    assert_eq!(app.world().resource::<ScriptStop>().0, Some(StopReason::Error), "the Players are told why");
     begin_round(&mut app, 3);
     assert_eq!(balances(&mut app), vec![10]);
+}
+
+#[test]
+fn a_scripted_map_hears_power_and_kills_and_pays_for_them() {
+    let source = r#"
+        game.on("power_on", function() game.award_points(100) end)
+        game.on("zombie_killed", function(headshot) game.award_points(headshot and 20 or 10) end)
+    "#;
+    let (_temp, mut app) = run_on_scripted_map("script-events", source, Authority::Host, 1);
+    app.insert_resource(crate::maps::power::Power::default());
+    app.update();
+    assert_eq!(balances(&mut app), vec![0]);
+    let zombie = app.world_mut().spawn_empty().id();
+    let kill = |headshot| crate::enemies::zombie::ZombieKilled {
+        player: None,
+        pay: crate::enemies::zombie::Pay::Unpaid,
+        headshot,
+        zone: crate::enemies::zombie::HitZone::Torso,
+        attack: crate::enemies::zombie::Attack::Bullet,
+        at: Vec3::ZERO,
+        surge: false,
+        zombie,
+    };
+    app.world_mut().write_message(kill(true));
+    app.world_mut().write_message(kill(false));
+    app.update();
+    app.update();
+    assert_eq!(balances(&mut app), vec![30]);
+    app.world_mut().resource_mut::<crate::maps::power::Power>().switch_on();
+    app.update();
+    app.update();
+    assert_eq!(balances(&mut app), vec![130]);
+}
+
+#[test]
+fn a_script_that_fails_to_load_tells_the_players_too() {
+    let (_temp, app) = run_on_scripted_map("script-bad-load", "game.award_points(5)", Authority::Host, 1);
+    assert_eq!(app.world().resource::<ScriptStop>().0, Some(StopReason::Error));
 }

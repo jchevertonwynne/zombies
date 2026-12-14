@@ -49,3 +49,26 @@ fn a_bounty_round_on_a_scripted_map_pays_every_player_on_every_game() {
         }
     }
 }
+
+#[test]
+fn every_game_is_told_when_the_scripts_stop() {
+    use crate::maps::script::{ScriptStop, StopReason};
+    let temp = TempDir::new("coop-script-stop");
+    let mut map = fork_of_the_greybox("Tester", "Stops");
+    let dir = load::player_map_dir(&temp.0, map.id);
+    let source = "game.on('round_started', function() error('boom') end)";
+    map.assets.push(load::store_asset(&dir, AssetKind::Script, "lua", source.as_bytes()).unwrap());
+    let map = pick(&temp.0, &map);
+    let mut run = Run::on(map, 2, &|app| {
+        app.add_plugins((PointsPlugin, MapScriptPlugin)).insert_resource(Round::in_progress(1));
+    });
+    run.step(30);
+    for on in 0..3 {
+        assert_eq!(run.world(on).resource::<ScriptStop>().0, None, "game {on}");
+    }
+    run.world(0).write_message(RoundStarted);
+    run.step(60);
+    for on in 0..3 {
+        assert_eq!(run.world(on).resource::<ScriptStop>().0, Some(StopReason::Error), "game {on} is told");
+    }
+}

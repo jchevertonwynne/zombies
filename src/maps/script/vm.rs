@@ -10,8 +10,13 @@
 //! budget and the VM a memory cap, checked as it goes. A Script that errors or goes over either is
 //! broken: the event's effects are thrown away and the VM is never run again this Run. The Run goes
 //! on without it.
+//!
+//! Memory is capped two ways: between slices of fuel, and inside the VM, where piccolo (vendored
+//! with one patch, `vendor/piccolo`) refuses a string concatenation that would pass the cap before
+//! allocating it. Concatenation is the one instruction that allocates in bulk (the library has
+//! no `string.rep` or `format`), so a doubling string errors instead of exhausting the Host.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use piccolo::{Callback, CallbackReturn, Closure, Context, Executor, Fuel, Function, IntoValue, Lua, StashedExecutor, StashedFunction, Table, Value};
@@ -35,6 +40,12 @@ pub const MAX_EFFECTS: usize = 64;
 pub enum ScriptEvent {
     /// Round `round` has begun: `game.on("round_started", function(round) ... end)`.
     RoundStarted { round: u32 },
+    /// A Door was bought for `price` Points: `game.on("door_bought", function(price) ... end)`.
+    DoorBought { price: u64 },
+    /// The Power came on: `game.on("power_on", function() ... end)`.
+    PowerOn,
+    /// A Zombie died: `game.on("zombie_killed", function(headshot) ... end)`.
+    ZombieKilled { headshot: bool },
 }
 
 impl ScriptEvent {
@@ -42,12 +53,15 @@ impl ScriptEvent {
     pub fn name(self) -> &'static str {
         match self {
             ScriptEvent::RoundStarted { .. } => "round_started",
+            ScriptEvent::DoorBought { .. } => "door_bought",
+            ScriptEvent::PowerOn => "power_on",
+            ScriptEvent::ZombieKilled { .. } => "zombie_killed",
         }
     }
 }
 
 /// The names `game.on` accepts.
-const EVENTS: &[&str] = &["round_started"];
+const EVENTS: &[&str] = &["round_started", "door_bought", "power_on", "zombie_killed"];
 
 /// Something a Script asks of the Run. The Host carries it out as it would the same thing done
 /// any other way, so in Co-op every machine sees it through what the Host already sends.
@@ -55,7 +69,18 @@ const EVENTS: &[&str] = &["round_started"];
 pub enum ScriptEffect {
     /// `game.award_points(amount)`: every Player is paid `amount` Points, as a bonus.
     AwardPoints(u64),
+    /// `game.open_all_doors()`: every Door still shut opens, free, as the Open All Doors Cheat
+    /// does, and the Doors' state is already what the Host tells every client.
+    OpenAllDoors,
+    /// `game.switch_power_on()`: the Power comes on, as the Cheat does; clients are told `PowerOn`.
+    SwitchPowerOn,
+    /// `game.spawn_zombies(count)`: `count` ordinary Zombies enter through a Barrier in an Active
+    /// Zone, outside the Horde and the Alive Cap. Zombies are in every client's snapshot.
+    SpawnZombies(u8),
 }
+
+/// The most Zombies one `game.spawn_zombies` may bring.
+pub const MAX_SPAWN: i64 = 8;
 
 /// Why a Script stopped.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -94,7 +119,7 @@ pub fn check_source(name: &str, source: &[u8]) -> Result<(), ScriptError> {
 /// Script reaches, passed in as `...` so no global ever names it. It gives back the dispatcher the
 /// Host calls for each event, which no Script can reach.
 const PRELUDE: &str = r#"
-local award, events = ...
+local fx, events = ...
 local handlers = {}
 game = {}
 function game.on(event, handler)
@@ -111,9 +136,11 @@ function game.on(event, handler)
   end
   list[#list + 1] = handler
 end
-function game.award_points(amount)
-  award(amount)
-end
+game.award_points = fx.award_points
+game.open_all_doors = fx.open_all_doors
+game.switch_power_on = fx.switch_power_on
+game.spawn_zombies = fx.spawn_zombies
+game.random = fx.random
 return function(event, ...)
   local list = handlers[event]
   if list ~= nil then
@@ -146,37 +173,69 @@ impl ScriptHost {
     /// top level, where it says which events it listens to. Effects asked for there are refused:
     /// there is nothing to answer yet.
     pub fn load<'a>(scripts: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Result<Self, ScriptError> {
+        Self::load_seeded(scripts, 0)
+    }
+
+    /// As `load`, with `game.random` drawing from `seed`: the same seed and events give the same
+    /// numbers, and so the same effects.
+    pub fn load_seeded<'a>(scripts: impl IntoIterator<Item = (&'a str, &'a [u8])>, seed: u64) -> Result<Self, ScriptError> {
         let mut lua = Lua::empty();
         let effects: Rc<RefCell<Vec<ScriptEffect>>> = Rc::default();
         lua.enter(|ctx| sandbox(ctx));
 
         let asked = effects.clone();
+        let rng = Rc::new(Cell::new(seed));
         let prelude = lua
             .try_enter(|ctx| {
-                let award = Callback::from_fn(&ctx, move |ctx, _, mut stack| {
-                    let amount: Value = stack.consume(ctx)?;
-                    let amount = match amount {
-                        Value::Integer(n) => Some(n),
-                        Value::Number(n) if n.fract() == 0.0 && n.abs() <= MAX_AWARD as f64 => Some(n as i64),
-                        _ => None,
-                    }
-                    .filter(|n| (1..=MAX_AWARD).contains(n));
-                    let Some(amount) = amount else {
-                        return Err(format!("game.award_points wants a whole number from 1 to {MAX_AWARD}").into_value(ctx).into());
-                    };
-                    let mut asked = asked.borrow_mut();
-                    if asked.len() >= MAX_EFFECTS {
-                        return Err(format!("an event may ask for at most {MAX_EFFECTS} effects").into_value(ctx).into());
-                    }
-                    asked.push(ScriptEffect::AwardPoints(amount as u64));
-                    Ok(CallbackReturn::Return)
-                });
+                let fx = Table::new(&ctx);
+                fx.set(
+                    ctx,
+                    "award_points",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let amount = stack.consume::<Value>(ctx).map_err(|why| why.to_string())?;
+                        match whole(amount).filter(|n| (1..=MAX_AWARD).contains(n)) {
+                            Some(n) => Ok(ScriptEffect::AwardPoints(n as u64)),
+                            None => Err(format!("game.award_points wants a whole number from 1 to {MAX_AWARD}")),
+                        }
+                    }),
+                )?;
+                fx.set(ctx, "open_all_doors", effect(ctx, &asked, |_, _| Ok(ScriptEffect::OpenAllDoors)))?;
+                fx.set(ctx, "switch_power_on", effect(ctx, &asked, |_, _| Ok(ScriptEffect::SwitchPowerOn)))?;
+                fx.set(
+                    ctx,
+                    "spawn_zombies",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let count = stack.consume::<Value>(ctx).map_err(|why| why.to_string())?;
+                        match whole(count).filter(|n| (1..=MAX_SPAWN).contains(n)) {
+                            Some(n) => Ok(ScriptEffect::SpawnZombies(n as u8)),
+                            None => Err(format!("game.spawn_zombies wants a whole number from 1 to {MAX_SPAWN}")),
+                        }
+                    }),
+                )?;
+                let rng = rng.clone();
+                fx.set(
+                    ctx,
+                    "random",
+                    Callback::from_fn(&ctx, move |ctx, _, mut stack| {
+                        let upto: Option<Value> = stack.consume(ctx)?;
+                        let draw = next_random(&rng);
+                        let value = match upto {
+                            None | Some(Value::Nil) => Value::Number((draw >> 11) as f64 / (1u64 << 53) as f64),
+                            Some(upto) => match whole(upto).filter(|n| *n >= 1) {
+                                Some(n) => Value::Integer(1 + (draw % n as u64) as i64),
+                                None => return Err("game.random wants nothing, or a whole number from 1".into_value(ctx).into()),
+                            },
+                        };
+                        stack.replace(ctx, value);
+                        Ok(CallbackReturn::Return)
+                    }),
+                )?;
                 let events = Table::new(&ctx);
                 for &event in EVENTS {
                     events.set(ctx, event, true)?;
                 }
                 let closure = Closure::load(ctx, Some("prelude"), PRELUDE.as_bytes())?;
-                Ok(ctx.stash(Executor::start(ctx, closure.into(), (award, events))))
+                Ok(ctx.stash(Executor::start(ctx, closure.into(), (fx, events))))
             })
             .map_err(|why| ScriptError::Runtime(why.to_string()))?;
         step_to_end(&mut lua, &prelude)?;
@@ -223,6 +282,9 @@ impl ScriptHost {
             let dispatch = ctx.fetch(dispatch);
             let executor = match event {
                 ScriptEvent::RoundStarted { round } => Executor::start(ctx, dispatch, (event.name(), i64::from(round))),
+                ScriptEvent::DoorBought { price } => Executor::start(ctx, dispatch, (event.name(), price as i64)),
+                ScriptEvent::PowerOn => Executor::start(ctx, dispatch, (event.name(),)),
+                ScriptEvent::ZombieKilled { headshot } => Executor::start(ctx, dispatch, (event.name(), headshot)),
             };
             ctx.stash(executor)
         });
@@ -235,7 +297,10 @@ impl ScriptHost {
         let done = step_to_end(&mut self.lua, executor).and_then(|()| {
             self.lua
                 .try_enter(|ctx| ctx.fetch(executor).take_result::<piccolo::Variadic<Vec<Value>>>(ctx)?.map(|_| ()))
-                .map_err(|why| ScriptError::Runtime(why.to_string()))
+                .map_err(|why| {
+                    let why = why.to_string();
+                    if why.contains("past the memory limit") { ScriptError::OutOfMemory } else { ScriptError::Runtime(why) }
+                })
         });
         if done.is_err() {
             self.broken = true;
@@ -243,6 +308,45 @@ impl ScriptHost {
         }
         done
     }
+}
+
+/// A Lua number that is a whole number, as one.
+fn whole(value: Value) -> Option<i64> {
+    match value {
+        Value::Integer(n) => Some(n),
+        Value::Number(n) if n.fract() == 0.0 && n.abs() <= 1e15 => Some(n as i64),
+        _ => None,
+    }
+}
+
+/// The next number from the Script's own generator (splitmix64): the same seed gives the same run.
+fn next_random(state: &Cell<u64>) -> u64 {
+    let next = state.get().wrapping_add(0x9E37_79B9_7F4A_7C15);
+    state.set(next);
+    let mut z = next;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// A `game` function that records one effect: `make` reads the arguments and builds it, or says
+/// what was wrong. It is refused past `MAX_EFFECTS` in one event.
+fn effect<'gc>(
+    ctx: Context<'gc>,
+    asked: &Rc<RefCell<Vec<ScriptEffect>>>,
+    make: impl Fn(Context<'gc>, &mut piccolo::Stack<'gc, '_>) -> Result<ScriptEffect, String> + 'static,
+) -> Callback<'gc> {
+    let asked = asked.clone();
+    Callback::from_fn(&ctx, move |ctx, _, mut stack| {
+        let effect = make(ctx, &mut stack).map_err(|why| piccolo::Error::from(why.into_value(ctx)))?;
+        stack.clear();
+        let mut asked = asked.borrow_mut();
+        if asked.len() >= MAX_EFFECTS {
+            return Err(format!("an event may ask for at most {MAX_EFFECTS} effects").into_value(ctx).into());
+        }
+        asked.push(effect);
+        Ok(CallbackReturn::Return)
+    })
 }
 
 /// The globals a Script sees: the parts of Lua's standard library that touch nothing outside the
@@ -267,6 +371,15 @@ fn sandbox(ctx: Context<'_>) {
 /// Steps `executor` to its end, a slice at a time, stopping it if it burns more than
 /// `FUEL_PER_RUN` or the VM holds more than `MEMORY_CAP`. Its result is left in it.
 fn step_to_end(lua: &mut Lua, executor: &StashedExecutor) -> Result<(), ScriptError> {
+    // Our patched piccolo refuses a concatenation that would take the VM past the cap before it
+    // allocates it, which the check between slices can't (#734). Per thread; put back after.
+    piccolo::set_concat_memory_limit(MEMORY_CAP);
+    let done = step_slices(lua, executor);
+    piccolo::set_concat_memory_limit(usize::MAX);
+    done
+}
+
+fn step_slices(lua: &mut Lua, executor: &StashedExecutor) -> Result<(), ScriptError> {
     let mut burnt: i64 = 0;
     loop {
         let mut fuel = Fuel::with(FUEL_PER_SLICE);
