@@ -13,6 +13,10 @@
     }
     #start h1 { margin: 0; color: #eee; letter-spacing: 0.1em; }
     #start small { max-width: 32em; color: #888; }
+    #bar { width: 20em; max-width: 80vw; height: 0.5em; background: #222; border-radius: 0.25em; overflow: hidden; display: none; }
+    #bar > div { height: 100%; width: 0; background: #a33; transition: width 0.15s; }
+    #bar.indeterminate > div { width: 30%; animation: slide 1.2s infinite ease-in-out alternate; }
+    @keyframes slide { from { margin-left: 0; } to { margin-left: 70%; } }
   </style>
 </head>
 <body>
@@ -20,6 +24,7 @@
   <div id="start">
     <h1>ZOMBIES</h1>
     <p id="status">Click to play</p>
+    <div id="bar"><div></div></div>
     <small>The web build is solo only for now: Co-op needs the downloaded game. Esc frees the mouse.</small>
   </div>
   <script type="module">
@@ -44,19 +49,57 @@
 
     const start = document.getElementById("start");
     const status = document.getElementById("status");
+    const bar = document.getElementById("bar");
+    const fill = bar.firstElementChild;
+    const megabytes = (bytes) => (bytes / 1048576).toFixed(1);
+
+    // Fetches the game's wasm, the one big file the page waits on, counting bytes as they arrive.
+    // The Response it returns is what wasm-bindgen's init takes, and still streams into the compiler.
+    // The assets are fetched later, as the game asks for them, behind Bevy's own loading screen.
+    async function fetchWasm() {
+      const response = await fetch("./zombies_bg.wasm");
+      if (!response.ok || !response.body) throw new Error(`zombies_bg.wasm: HTTP ${response.status}`);
+      // Content-Length is the compressed size when the host compresses; the header below is only
+      // trusted when the host also says it didn't (no Content-Encoding).
+      const total = response.headers.get("content-encoding") ? 0 : Number(response.headers.get("content-length")) || 0;
+      bar.style.display = "block";
+      bar.classList.toggle("indeterminate", total === 0);
+      let loaded = 0;
+      const counted = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          loaded += chunk.byteLength;
+          if (total) {
+            fill.style.width = `${Math.min(100, (loaded / total) * 100)}%`;
+            status.textContent = `Loading... ${megabytes(loaded)} of ${megabytes(total)} MB`;
+          } else {
+            status.textContent = `Loading... ${megabytes(loaded)} MB`;
+          }
+          controller.enqueue(chunk);
+        },
+        flush() {
+          // Everything is here; compiling and starting follow, then Bevy takes the canvas over
+          // and shows its own loading screen while the assets arrive.
+          start.style.display = "none";
+          document.getElementById("zombies").focus();
+        },
+      }));
+      return new Response(counted, { headers: { "content-type": "application/wasm" } });
+    }
+
     start.addEventListener("click", async () => {
       status.textContent = "Loading...";
       start.style.cursor = "progress";
       try {
         const game = await import("./zombies.js");
-        start.remove();
-        document.getElementById("zombies").focus();
-        // Bevy runs its own loop and only returns by throwing to the browser, which isn't an error.
-        await game.default();
+        // init loads the wasm and runs the game's start function in one go; the overlay goes away
+        // when the last byte has arrived (see fetchWasm). Bevy runs its own loop and only returns
+        // by throwing to the browser, which isn't an error (caught below).
+        await game.default({ module_or_path: fetchWasm() });
       } catch (error) {
         if (!String(error).includes("Using exceptions for control flow")) {
+          bar.style.display = "none";
           status.textContent = `The game couldn't start: ${error}`;
-          document.body.append(start);
+          start.style.display = "flex";
           console.error(error);
         }
       }

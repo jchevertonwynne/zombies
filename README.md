@@ -75,6 +75,8 @@ python3 -m http.server -d target/web 8080          # then open http://localhost:
 
 `web/build.sh` links `assets/` into `target/web/`; set `WEB_COPY_ASSETS=1` to copy them instead for uploading, and `PROFILE=dev` for a faster, slower-running build.
 
+The page shows a progress bar while the wasm downloads. What a visit downloads, how it compresses, and how to publish the site (GitHub Pages, by a manual workflow) are in [docs/web.md](docs/web.md).
+
 ## Licence
 
 The code is dual-licensed under either of
