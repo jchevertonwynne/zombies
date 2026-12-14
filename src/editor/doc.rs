@@ -1,11 +1,11 @@
 //! The Map being edited: the owned `MapFile`, its undo and redo, and saving it. Saving only ever
 //! writes into the Player's own Maps folder, and editing a Map that isn't yours Forks it.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::maps::library;
+use crate::storage::vfs;
 use crate::storage::map_file::load::{self, ASSETS_DIR, MAP_RON, MapFileError, MapSource};
 use crate::storage::map_file::model::{AssetKind, LineageEntry, MapFile};
 
@@ -70,7 +70,7 @@ impl Document {
             saved: loaded.map,
             dir: loaded.dir,
             source,
-            on_disk: fs::read(dir.join(MAP_RON)).ok(),
+            on_disk: vfs::read(&dir.join(MAP_RON)).ok(),
             undo: Vec::new(),
             redo: Vec::new(),
             pending: None,
@@ -256,12 +256,12 @@ impl Document {
         // A Map already filed there that isn't the one being edited (an earlier Fork of the same
         // Map, or one from before a change of Name), or that this save Forks, is kept beside the
         // new one.
-        let there = fs::read(dir.join(MAP_RON)).ok();
+        let there = vfs::read(&dir.join(MAP_RON)).ok();
         let known = dir == self.dir && there == self.on_disk && !forked;
         let backup = match &there {
             Some(bytes) if !known => {
                 let path = library::backup_path(&dir);
-                fs::write(&path, bytes).map_err(io(format!("keep a copy of the Map already in {}", dir.display())))?;
+                vfs::write(&path, bytes).map_err(io(format!("keep a copy of the Map already in {}", dir.display())))?;
                 Some(path)
             }
             _ => None,
@@ -270,7 +270,7 @@ impl Document {
         if dir != self.dir {
             for asset in &map.assets {
                 let from = self.dir.join(ASSETS_DIR).join(asset.file_name());
-                let bytes = fs::read(&from).map_err(io(format!("read the asset {}", from.display())))?;
+                let bytes = vfs::read(&from).map_err(io(format!("read the asset {}", from.display())))?;
                 load::store_asset(&dir, asset.kind, &asset.ext, &bytes)?;
             }
         }
@@ -281,7 +281,7 @@ impl Document {
             old.creator.clone_from(&map.creator);
             old.lineage.clone_from(&map.lineage);
         }
-        self.on_disk = fs::read(dir.join(MAP_RON)).ok();
+        self.on_disk = vfs::read(&dir.join(MAP_RON)).ok();
         self.saved = map.clone();
         self.map = map;
         self.dir.clone_from(&dir);
@@ -294,6 +294,7 @@ impl Document {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::fs;
     use crate::editor::catalogue::{self, Entry};
     use crate::editor::item::Item;
     use crate::editor::ops;

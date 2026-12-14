@@ -50,12 +50,9 @@ impl Capture {
 pub fn encode(image: Image) -> Result<Vec<u8>, String> {
     let picture = image.try_into_dynamic().map_err(|error| error.to_string())?;
     let small = picture.thumbnail(WIDTH, HEIGHT).to_rgb8();
-    // The image library writes to a path; a file of its own in the temp folder carries it back.
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    let path = std::env::temp_dir().join(format!("zombies-thumbnail-{}-{nanos}.png", std::process::id()));
-    let written = small.save(&path).map_err(|error| error.to_string()).and_then(|()| std::fs::read(&path).map_err(|error| error.to_string()));
-    let _ = std::fs::remove_file(&path);
-    written
+    let mut png = std::io::Cursor::new(Vec::new());
+    small.write_to(&mut png, image::ImageFormat::Png).map_err(|error| error.to_string())?;
+    Ok(png.into_inner())
 }
 
 /// The key asks for a picture, and a picture asked for is taken once the panels have gone.

@@ -39,6 +39,8 @@ mod pieces;
 mod preview;
 mod settings_panel;
 mod tools;
+#[cfg(target_arch = "wasm32")]
+mod web_file;
 pub mod trial;
 
 use crate::maps::geometry::Geometry;

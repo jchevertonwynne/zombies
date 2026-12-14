@@ -14,7 +14,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -27,6 +26,7 @@ use crate::audio::cues::FloorFamily;
 use crate::maps::validate::assets::{chunks, data_uri, index, list, vet};
 use crate::maps::zone::ZoneId;
 use crate::storage::map_file::MapHash;
+use crate::storage::vfs;
 use crate::storage::map_file::load::{self, ASSETS_DIR, MAX_ASSET_BYTES};
 use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile};
 
@@ -62,7 +62,7 @@ pub fn kind_of(ext: &str) -> Option<(AssetKind, String)> {
 
 /// How many bytes `map`'s assets come to in `dir`.
 fn held(dir: &Path, map: &MapFile) -> u64 {
-    map.assets.iter().filter_map(|asset| fs::symlink_metadata(dir.join(ASSETS_DIR).join(asset.file_name())).ok()).map(|meta| meta.len()).sum()
+    map.assets.iter().filter_map(|asset| vfs::file_len(&dir.join(ASSETS_DIR).join(asset.file_name())).ok()).sum()
 }
 
 /// Imports a file into the Map whose folder is `dir`: the asset is checked (its caps and that it
@@ -96,12 +96,12 @@ pub fn read(dir: &Path, asset: &AssetRef) -> Result<Vec<u8>, String> {
         return Err("the asset's name isn't a hash and an extension".into());
     }
     let path = dir.join(ASSETS_DIR).join(asset.file_name());
-    let meta = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
-    if !meta.is_file() || meta.len() > MAX_ASSET_BYTES {
+    let len = vfs::file_len(&path).map_err(|error| error.to_string())?;
+    if len > MAX_ASSET_BYTES {
         return Err("the asset isn't a plain file within the cap".into());
     }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    File::open(&path).and_then(|file| file.take(MAX_ASSET_BYTES).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::with_capacity(len as usize);
+    vfs::open(&path).and_then(|file| file.take(MAX_ASSET_BYTES).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
     Ok(bytes)
 }
 
@@ -141,11 +141,10 @@ impl Customs {
         // One plain name, and one that was registered: nothing here is a path to follow.
         let name = path.to_str().filter(|name| !name.contains(['/', '\\'])).ok_or_else(missing)?;
         let file = locked(&FILES).get(name).cloned().ok_or_else(missing)?;
-        let meta = fs::symlink_metadata(&file).map_err(|_| missing())?;
-        if !meta.is_file() || meta.len() > MAX_ASSET_BYTES {
+        if vfs::file_len(&file).map_or(true, |len| len > MAX_ASSET_BYTES) {
             return Err(missing());
         }
-        let bytes = fs::read(&file).map_err(|error| AssetReaderError::Io(error.into()))?;
+        let bytes = vfs::read(&file).map_err(|error| AssetReaderError::Io(error.into()))?;
         let hash = name.split('.').next().unwrap_or_default();
         if MapHash::of_bytes(&bytes).to_string() != hash {
             return Err(missing());

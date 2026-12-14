@@ -7,6 +7,7 @@
 //! Where Map Files live: the Shipped Maps in `assets/maps/<name>/`, a Player's own in
 //! `~/.zombies/maps/<map-id>/`, and Maps received in Co-op in `~/.zombies/cache/<hash>/`.
 
+pub mod bundle;
 pub mod hash;
 pub mod load;
 pub mod mechanisms;
