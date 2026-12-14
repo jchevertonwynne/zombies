@@ -1,0 +1,102 @@
+# The web build (ADR 0012, docs/web.md): a check on every push and pull request that the crate
+# still builds for the browser, and a manual workflow that builds the whole site and, only if asked,
+# publishes it to GitHub Pages. Nothing here touches the Windows release (release.yml).
+#
+# Deploying needs one-time setup by the repo owner: Settings > Pages > Source: "GitHub Actions".
+# See docs/web.md.
+
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "research/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "research/**"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Publish the built site to GitHub Pages (otherwise it is only kept as a workflow artifact)"
+        type: boolean
+        default: false
+
+# A newer push to the same ref makes an older check pointless; a manual build is never cancelled.
+concurrency:
+  group: web-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32
+      - name: Check for wasm32
+        run: cargo check --target wasm32-unknown-unknown --locked
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      WEB_COPY_ASSETS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32-release
+      - name: Install wasm-bindgen-cli at the version in Cargo.lock
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' Cargo.lock)
+          cargo install wasm-bindgen-cli --locked --version "$version"
+      - name: Install binaryen (wasm-opt) and brotli
+        run: sudo apt-get update && sudo apt-get install -y binaryen brotli
+      - name: Build target/web
+        run: web/build.sh
+      - name: Report sizes
+        run: |
+          du -sh target/web target/web/assets
+          ls -l target/web/*.wasm target/web/*.js
+      - name: Keep the site as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: target/web
+          # The assets are already compressed (KTX2, Ogg); recompressing them wastes minutes.
+          compression-level: 0
+      - name: Package for GitHub Pages
+        if: inputs.deploy
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/web
+
+  deploy:
+    needs: build
+    if: inputs.deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
