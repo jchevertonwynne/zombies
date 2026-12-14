@@ -46,3 +46,6 @@ else
   ln -s "$PWD/assets" "$out/assets"
 fi
 echo "built $out ($(du -sh "$out/zombies_bg.wasm" | cut -f1) of wasm)"
+if command -v brotli >/dev/null; then
+  echo "  wasm over the wire with brotli: $(brotli -q 9 -c "$out/zombies_bg.wasm" | wc -c | awk '{ printf "%.1f MB", $1 / 1048576 }')"
+fi
