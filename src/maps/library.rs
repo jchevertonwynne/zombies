@@ -5,7 +5,6 @@
 //! Listing reads each Map File but doesn't validate it. Whether a Custom Map can be played is
 //! asked of `maps::map::custom`, which the lists do off the main thread.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -19,6 +18,7 @@ use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::{self, ASSETS_DIR, LoadedMap, MAP_RON, MapSource};
 use crate::storage::map_file::model::{LineageEntry, MapFile};
 use crate::storage::records::MapKey;
+use crate::storage::vfs;
 
 /// The name a new Map is given, with a number after it if the Player has one already.
 const NEW_NAME: &str = "New Map";
@@ -228,7 +228,7 @@ impl Library {
             .collect();
         // Of what was only received, the latest version of each Map that isn't saved already.
         let mut cached = load::load_all(&save_dir.join("cache"), MapSource::Cache);
-        cached.sort_by_key(|(dir, _)| std::cmp::Reverse(fs::metadata(dir.join(MAP_RON)).and_then(|meta| meta.modified()).ok()));
+        cached.sort_by_key(|(dir, _)| std::cmp::Reverse(vfs::modified(&dir.join(MAP_RON))));
         let mut received: Vec<Entry> = Vec::new();
         for (dir, loaded) in cached {
             match loaded {
@@ -301,8 +301,8 @@ pub fn locate(map: &RoomMap, save_dir: Option<&Path>) -> Option<LoadedMap> {
 pub fn holds(digits: &str, library: &Library, save_dir: Option<&Path>) -> bool {
     let starts = |hash: String| hash.starts_with(digits);
     library.entries.iter().filter(|entry| entry.shipped.is_none()).filter_map(Entry::hash).any(|hash| starts(hash.to_string()))
-        || save_dir.and_then(|dir| fs::read_dir(dir.join("cache")).ok()).is_some_and(|cached| {
-            cached.filter_map(Result::ok).any(|entry| entry.file_name().to_str().is_some_and(|name| MapHash::is_hex(name) && starts(name.to_string())))
+        || save_dir.and_then(|dir| vfs::list(&dir.join("cache")).ok()).is_some_and(|cached| {
+            cached.iter().any(|entry| entry.file_name().and_then(|name| name.to_str()).is_some_and(|name| MapHash::is_hex(name) && starts(name.to_string())))
         })
 }
 
@@ -326,7 +326,7 @@ pub fn here(map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
 
 /// The first free name for a backup of `dir/map.ron`.
 pub fn backup_path(dir: &Path) -> PathBuf {
-    (1..).map(|n| dir.join(format!("{MAP_RON}.bak{n}"))).find(|path| !path.exists()).expect("some number is free")
+    (1..).map(|n| dir.join(format!("{MAP_RON}.bak{n}"))).find(|path| !vfs::exists(path)).expect("some number is free")
 }
 
 /// "Save to my Maps": copies a received Map into the Player's Maps folder, byte for byte, so it is
@@ -336,7 +336,7 @@ pub fn keep(received: &LoadedMap, save_dir: Option<&Path>) -> Result<PathBuf, St
     let save_dir = save_dir.ok_or("there is nowhere to save: the game doesn't know your home folder")?;
     let dir = load::player_map_dir(save_dir, received.map.id);
     let io = |error: std::io::Error| format!("couldn't save to {}: {error}", dir.display());
-    if dir.join(MAP_RON).is_file() {
+    if vfs::is_file(&dir.join(MAP_RON)) {
         match load::load_dir(&dir, MapSource::Player) {
             Ok(there) if there.hash == received.hash => return Ok(dir),
             Ok(there) if there.map.creator != received.map.creator => {
@@ -346,18 +346,18 @@ pub fn keep(received: &LoadedMap, save_dir: Option<&Path>) -> Result<PathBuf, St
                 ));
             }
             _ => {
-                fs::copy(dir.join(MAP_RON), backup_path(&dir)).map_err(io)?;
+                vfs::copy(&dir.join(MAP_RON), &backup_path(&dir)).map_err(io)?;
             }
         }
     }
     for asset in &received.map.assets {
-        let bytes = fs::read(received.asset_path(asset)).map_err(io)?;
+        let bytes = vfs::read(&received.asset_path(asset)).map_err(io)?;
         load::store_asset(&dir, asset.kind, &asset.ext, &bytes).map_err(|error| error.to_string())?;
     }
-    fs::create_dir_all(dir.join(ASSETS_DIR)).map_err(io)?;
+    vfs::create_dir_all(&dir.join(ASSETS_DIR)).map_err(io)?;
     let temp = dir.join("map.tmp");
-    fs::copy(received.dir.join(MAP_RON), &temp).map_err(io)?;
-    fs::rename(&temp, dir.join(MAP_RON)).map_err(io)?;
+    vfs::copy(&received.dir.join(MAP_RON), &temp).map_err(io)?;
+    vfs::rename(&temp, &dir.join(MAP_RON)).map_err(io)?;
     Ok(dir)
 }
 
@@ -367,7 +367,7 @@ pub fn delete(dir: &Path, save_dir: Option<&Path>) -> Result<(), String> {
     if dir.parent() != Some(maps.as_path()) {
         return Err(format!("{} isn't one of your Maps", dir.display()));
     }
-    fs::remove_dir_all(dir).map_err(|error| format!("couldn't delete {}: {error}", dir.display()))
+    vfs::remove_dir_all(dir).map_err(|error| format!("couldn't delete {}: {error}", dir.display()))
 }
 
 /// Makes a new, blank Map File in the Player's Maps, with a fresh Map id and `name` as its
@@ -388,6 +388,7 @@ pub fn create(name: &str, save_dir: Option<&Path>) -> Result<PathBuf, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::fs;
     use crate::editor::doc::tests::greybox;
     use crate::storage::save::tests::TempDir;
 

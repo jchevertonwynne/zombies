@@ -8,6 +8,8 @@ license = "MIT OR Apache-2.0"
 anyhow = "1"
 avian3d = "0.8"
 bytes = "1"
+# Encodes the Map Editor's thumbnail in memory (already in the tree through bevy).
+image = { version = "0.25", default-features = false, features = ["png"] }
 bevy = { version = "0.20", features = ["serialize"] }
 # The Map Editor's panels (see `editor`) and the game's own egui screens (see `ui::gui`): drawn above
 # Bevy UI, and a click on an egui window doesn't reach the Bevy UI under it.
@@ -51,8 +53,12 @@ getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 uuid = { version = "1", features = ["js"] }
 # `SystemTime::now` panics in a browser; this asks the browser's clock (already in the tree).
 web-time = "1"
-# `localStorage`, for Settings and Run Records (see `storage::kv`; already in the tree).
-web-sys = { version = "0.3", features = ["Window", "Storage"] }
+# `localStorage`, for Settings, Run Records and Custom Maps (see `storage::kv`, `storage::vfs`; already in the tree).
+web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url"] }
+# The Map Editor's file picker and downloads (see `editor::web_file`; already in the tree through bevy).
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
 
 [features]
 # Faster incremental builds while iterating: `cargo run --features dev`

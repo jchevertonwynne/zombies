@@ -12,6 +12,8 @@ pub trait KeyValue {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, value: &str) -> Result<(), String>;
     fn remove(&self, key: &str) -> Result<(), String>;
+    /// Every key that starts with `prefix`, in no particular order.
+    fn keys(&self, prefix: &str) -> Result<Vec<String>, String>;
 }
 
 /// The key a save file lives under: the save directory's name and the file's, as on disk.
@@ -79,6 +81,20 @@ impl KeyValue for LocalStorage {
     fn remove(&self, key: &str) -> Result<(), String> {
         Self::storage()?.remove_item(key).map_err(|err| format!("{err:?}"))
     }
+
+    fn keys(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let storage = Self::storage()?;
+        let len = storage.length().map_err(|err| format!("{err:?}"))?;
+        let mut keys = Vec::new();
+        for n in 0..len {
+            if let Some(key) = storage.key(n).map_err(|err| format!("{err:?}"))?
+                && key.starts_with(prefix)
+            {
+                keys.push(key);
+            }
+        }
+        Ok(keys)
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +129,10 @@ pub(crate) mod tests {
         fn remove(&self, key: &str) -> Result<(), String> {
             self.map.borrow_mut().remove(key);
             Ok(())
+        }
+
+        fn keys(&self, prefix: &str) -> Result<Vec<String>, String> {
+            Ok(self.map.borrow().keys().filter(|key| key.starts_with(prefix)).cloned().collect())
         }
     }
 
