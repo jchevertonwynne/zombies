@@ -10,15 +10,20 @@
 //! says, and the Map is saved first if it isn't a Player's own yet, so there is a folder to keep
 //! the asset in.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy_egui::egui;
 
 use crate::audio::cues::FloorFamily;
 use crate::maps::custom_assets::{self, Choice};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::storage::map_file::load::MAX_ASSET_BYTES;
 use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile, MaterialSetDef, Placement, Prop};
 
@@ -31,9 +36,11 @@ use crate::maps::geometry::Geometry;
 /// How far ahead of the camera, along the ground, a model is put when the camera looks at no ground.
 const AHEAD: f32 = 5.0;
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The extensions an import takes.
 const IMPORTABLE: [&str; 5] = ["gltf", "glb", "png", "ktx2", "ogg"];
 
+#[cfg(not(target_arch = "wasm32"))]
 /// What the file browser shows in `dir`: its folders, then the files an import takes, each sorted
 /// by name, hidden entries left out. `None` when the folder can't be read.
 pub fn browse(dir: &Path) -> Option<(Vec<String>, Vec<String>)> {
@@ -55,11 +62,13 @@ pub fn browse(dir: &Path) -> Option<(Vec<String>, Vec<String>)> {
     Some((folders, files))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Where the browser opens: the home folder, else the working folder.
 fn browse_start() -> PathBuf {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// What a typed path holds, as `(extension, bytes)`: a plain file within the cap, read no further.
 pub fn read_file(typed: &str) -> Result<(String, Vec<u8>), String> {
     let path = Path::new(typed.trim().trim_matches('"'));
@@ -78,13 +87,20 @@ pub fn read_file(typed: &str) -> Result<(String, Vec<u8>), String> {
 
 /// Imports the file at `typed` into the open Map, and says what it came to. The Map is saved
 /// first if it has no folder of its own (a Map not the Player's is Forked).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn import(editor: &mut Editor, name: &str, save_dir: Option<&Path>, typed: &str) -> Result<AssetRef, String> {
     let (ext, bytes) = read_file(typed)?;
+    import_bytes(editor, name, save_dir, &ext, &bytes)
+}
+
+/// Imports a file already read, with the extension it had, into the open Map: the same as
+/// [`import`] once the bytes are in hand, which is all a browser's file picker gives.
+pub fn import_bytes(editor: &mut Editor, name: &str, save_dir: Option<&Path>, ext: &str, bytes: &[u8]) -> Result<AssetRef, String> {
+    let (kind, ext) = custom_assets::kind_of(ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2), sound (ogg) or Script (lua)"))?;
     // Refused before anything is saved, if it is going to be.
-    let (kind, ext) = custom_assets::kind_of(&ext).ok_or_else(|| format!("{ext:?} isn't a model (gltf, glb), texture (png, ktx2), sound (ogg) or Script (lua)"))?;
-    crate::maps::validate::assets::vet(kind, &bytes)?;
+    crate::maps::validate::assets::vet(kind, bytes)?;
     let dir = editor.doc.assets_home(name, save_dir).map_err(|error| error.to_string())?;
-    let asset = custom_assets::import(&dir, editor.doc.map(), &ext, &bytes)?;
+    let asset = custom_assets::import(&dir, editor.doc.map(), &ext, bytes)?;
     editor.doc.edit(|map| {
         if !map.assets.contains(&asset) {
             map.assets.push(asset.clone());
@@ -143,8 +159,10 @@ pub fn spot(eye: Vec3, rotation: Quat, level: f32) -> Vec3 {
 /// What the section keeps between frames.
 #[derive(Clone, Default)]
 struct Typing {
+    #[cfg(not(target_arch = "wasm32"))]
     path: String,
     /// The folder the file browser is open on, when it is open.
+    #[cfg(not(target_arch = "wasm32"))]
     browsing: Option<PathBuf>,
     /// The colour, normal and ORM textures chosen for a Material Set, as hashes.
     set: [Option<String>; 3],
@@ -168,12 +186,9 @@ fn name(asset: &AssetRef) -> String {
     format!("{} {}.{}", kind_label(asset.kind), short(&asset.hash), asset.ext)
 }
 
-/// The Assets section of the right-hand panel.
-pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: Option<&Path>) {
-    let id = ui.id().with("editor-assets");
-    let mut typing: Typing = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
-    ui.strong("Assets");
-    ui.weak("Your own models (.gltf, .glb), textures (.png, .ktx2) and sounds (.ogg), within 64 MB, 20,000 triangles a model and 2048 pixels a texture. Never code.");
+/// The native import controls: a typed path, and a file browser over the folders.
+#[cfg(not(target_arch = "wasm32"))]
+fn import_ui(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: Option<&Path>, typing: &mut Typing) {
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut typing.path).hint_text("path to a file").desired_width(170.0));
         if ui.add_enabled(!typing.path.trim().is_empty(), egui::Button::new("Import")).clicked() {
@@ -225,6 +240,61 @@ pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: O
             typing.browsing = Some(next);
         }
     }
+}
+
+/// The web import controls: a browser has no folders to browse, so the browser's own file picker
+/// brings in an asset or a whole Map file, and a download takes the open Map out.
+#[cfg(target_arch = "wasm32")]
+fn import_ui(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: Option<&Path>, _typing: &mut Typing) {
+    use super::web_file::{self, Purpose};
+    for picked in web_file::take() {
+        match picked.purpose {
+            Purpose::Asset => {
+                let ext = Path::new(&picked.name).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_string();
+                match import_bytes(editor, player, save_dir, &ext, &picked.bytes) {
+                    Ok(asset) => editor.say(format!("Imported the {}.", name(&asset))),
+                    Err(why) => editor.say(format!("Couldn't import {}: {why}", picked.name)),
+                }
+            }
+            Purpose::MapFile => match crate::storage::map_file::bundle::import(&picked.bytes, save_dir) {
+                Ok(dir) => editor.say(format!("Added the Map to your Maps ({}). Open it from the Map list.", dir.display())),
+                Err(why) => editor.say(format!("Couldn't add {}: {why}", picked.name)),
+            },
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Import a file...").on_hover_text("A model, texture or sound from your computer").clicked() {
+            if let Err(why) = web_file::pick(Purpose::Asset, ".gltf,.glb,.png,.ktx2,.ogg") {
+                editor.say(format!("Couldn't open the file picker: {why}"));
+            }
+        }
+        if ui.button("Add a Map file...").on_hover_text("A Map you downloaded from here or got from someone").clicked() {
+            if let Err(why) = web_file::pick(Purpose::MapFile, ".zombiesmap") {
+                editor.say(format!("Couldn't open the file picker: {why}"));
+            }
+        }
+        if ui.button("Download this Map").on_hover_text("The saved version, as one file you can keep, send, or add back").clicked() {
+            let result = editor
+                .doc
+                .assets_home(player, save_dir)
+                .map_err(|error| error.to_string())
+                .and_then(|dir| crate::storage::map_file::bundle::pack(&dir))
+                .and_then(|bundle| web_file::download(&format!("{}.zombiesmap", editor.doc.map().name), &bundle));
+            match result {
+                Ok(()) => editor.say("Downloaded the Map."),
+                Err(why) => editor.say(format!("Couldn't download the Map: {why}")),
+            }
+        }
+    });
+}
+
+/// The Assets section of the right-hand panel.
+pub fn section(ui: &mut egui::Ui, editor: &mut Editor, player: &str, save_dir: Option<&Path>) {
+    let id = ui.id().with("editor-assets");
+    let mut typing: Typing = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
+    ui.strong("Assets");
+    ui.weak("Your own models (.gltf, .glb), textures (.png, .ktx2) and sounds (.ogg), within 64 MB, 20,000 triangles a model and 2048 pixels a texture. Never code.");
+    import_ui(ui, editor, player, save_dir, &mut typing);
     let assets = editor.doc.map().assets.clone();
     let dir = editor.doc.dir().to_path_buf();
     let mut remove = None;

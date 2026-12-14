@@ -8,3 +8,4 @@ pub mod kv;
 pub mod records;
 pub mod save;
 pub mod settings;
+pub mod vfs;

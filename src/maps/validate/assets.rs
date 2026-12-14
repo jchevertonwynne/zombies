@@ -6,7 +6,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
@@ -15,6 +14,7 @@ use serde_json::Value;
 use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::{ASSETS_DIR, MAX_ASSET_BYTES};
 use crate::storage::map_file::model::{AssetKind, AssetRef, MapFile};
+use crate::storage::vfs;
 use crate::tuning::*;
 
 use super::{Cap, Check, Place, Report};
@@ -157,14 +157,14 @@ fn model(bytes: &[u8]) -> Result<Model, &'static str> {
 }
 
 /// The asset's file, and how big it is. It is a plain file in the Map's `assets`.
-fn open(dir: &Path, asset: &AssetRef) -> Option<(File, u64)> {
+fn open(dir: &Path, asset: &AssetRef) -> Option<(Box<dyn Read>, u64)> {
     // Only a name made of a hash and an allowed extension becomes a path.
     if !MapHash::is_hex(&asset.hash) || !asset.kind.extensions().contains(&asset.ext.as_str()) {
         return None;
     }
     let path = dir.join(ASSETS_DIR).join(asset.file_name());
-    let meta = fs::symlink_metadata(&path).ok().filter(fs::Metadata::is_file)?;
-    Some((File::open(path).ok()?, meta.len()))
+    let len = vfs::file_len(&path).ok()?;
+    Some((vfs::open(&path).ok()?, len))
 }
 
 /// Checks every asset of `map`, whose folder is `dir`, and returns the triangles of each model by

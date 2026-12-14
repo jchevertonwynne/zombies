@@ -4,8 +4,7 @@
 //! checked before it is read or kept, and no name in the file ever becomes a path except through
 //! [`AssetRef::file_name`], which is made of a validated hash and an allowed extension.
 
-use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -13,6 +12,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::hash::MapHash;
+use crate::storage::vfs;
 use super::model::{AssetKind, AssetRef, FORMAT, Footprint, MapFile};
 
 /// `map.ron` itself is at most this big.
@@ -263,13 +263,12 @@ pub fn check(map: &MapFile) -> Result<(), MapFileError> {
 
 /// Reads `path` as UTF-8 text, refusing more than `limit` bytes without reading them.
 fn read_limited(path: &Path, what: &str, limit: u64) -> Result<Vec<u8>, MapFileError> {
-    let file = File::open(path).map_err(io_err(path))?;
-    let size = file.metadata().map_err(io_err(path))?.len();
+    let size = vfs::file_len(path).map_err(io_err(path))?;
     if size > limit {
         return Err(MapFileError::TooLarge { what: what.to_string(), size, limit });
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    file.take(limit + 1).read_to_end(&mut bytes).map_err(io_err(path))?;
+    vfs::open(path).map_err(io_err(path))?.take(limit + 1).read_to_end(&mut bytes).map_err(io_err(path))?;
     if bytes.len() as u64 > limit {
         return Err(MapFileError::TooLarge { what: what.to_string(), size: bytes.len() as u64, limit });
     }
@@ -280,18 +279,21 @@ fn read_limited(path: &Path, what: &str, limit: u64) -> Result<Vec<u8>, MapFileE
 /// plain file inside the folder.
 fn hash_asset(path: &Path, remaining: &mut u64) -> Result<MapHash, MapFileError> {
     use sha2::{Digest, Sha256};
-    let meta = fs::symlink_metadata(path).map_err(io_err(path))?;
-    if !meta.is_file() {
-        return Err(MapFileError::BadAsset(format!("{} isn't a plain file", path.display())));
-    }
-    if meta.len() > *remaining {
+    let len = match vfs::file_len(path) {
+        Ok(len) => len,
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            return Err(MapFileError::BadAsset(format!("{} isn't a plain file", path.display())));
+        }
+        Err(error) => return Err(io_err(path)(error)),
+    };
+    if len > *remaining {
         return Err(MapFileError::TooLarge {
             what: "the Map's assets".to_string(),
-            size: meta.len(),
+            size: len,
             limit: *remaining,
         });
     }
-    let mut file = File::open(path).map_err(io_err(path))?.take(*remaining + 1);
+    let mut file = vfs::open(path).map_err(io_err(path))?.take(*remaining + 1);
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     let mut read = 0u64;
@@ -320,7 +322,7 @@ pub fn load_dir(dir: &Path, source: MapSource) -> Result<LoadedMap, MapFileError
     let mut total = 0u64;
     for asset in &map.assets {
         let path = dir.join(ASSETS_DIR).join(asset.file_name());
-        total += fs::symlink_metadata(&path).map_or(0, |meta| meta.len());
+        total += vfs::file_len(&path).unwrap_or(0);
         if total > MAX_ASSET_BYTES {
             return Err(MapFileError::TooLarge { what: "the Map's assets".to_string(), size: total, limit: MAX_ASSET_BYTES });
         }
@@ -347,14 +349,10 @@ pub fn load_dir(dir: &Path, source: MapSource) -> Result<LoadedMap, MapFileError
 /// The folders under `root` that hold Maps, each loaded or refused with its reason. A folder
 /// without a `map.ron` is skipped. Sorted by folder name, so the order is stable.
 pub fn load_all(root: &Path, source: MapSource) -> Vec<(PathBuf, Result<LoadedMap, MapFileError>)> {
-    let Ok(entries) = fs::read_dir(root) else {
+    let Ok(entries) = vfs::list(root) else {
         return Vec::new();
     };
-    let mut dirs: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.join(MAP_RON).exists())
-        .collect();
+    let mut dirs: Vec<PathBuf> = entries.into_iter().filter(|p| vfs::exists(&p.join(MAP_RON))).collect();
     dirs.sort();
     dirs.into_iter()
         .map(|dir| {
@@ -482,15 +480,6 @@ pub fn load_cached(save_dir: &Path, hash: MapHash) -> Result<LoadedMap, MapFileE
 
 // ---- writing a folder ----
 
-/// Writes `bytes` to `path` through a temporary file, so a crash can't leave half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = path.with_extension("tmp");
-    let mut file = File::create(&temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, path)
-}
-
 /// Writes `map` as `dir/map.ron`, creating `dir`. Returns the Map's hash as saved, over the
 /// assets the map names (which must already be in `dir/assets`; see [`store_asset`]). Saving is
 /// always allowed: nothing here asks whether the Map can be played.
@@ -498,8 +487,8 @@ pub fn store(dir: &Path, map: &MapFile) -> Result<MapHash, MapFileError> {
     check(map)?;
     let text = ron::ser::to_string_pretty(map, ron::ser::PrettyConfig::default())
         .map_err(|e| MapFileError::Invalid(e.to_string()))?;
-    fs::create_dir_all(dir.join(ASSETS_DIR)).map_err(io_err(dir))?;
-    write_atomic(&dir.join(MAP_RON), text.as_bytes()).map_err(io_err(dir))?;
+    vfs::create_dir_all(&dir.join(ASSETS_DIR)).map_err(io_err(dir))?;
+    vfs::write(&dir.join(MAP_RON), text.as_bytes()).map_err(io_err(dir))?;
     let mut hashes = Vec::with_capacity(map.assets.len());
     for asset in &map.assets {
         hashes.push(asset.hash.parse().map_err(|_| MapFileError::BadAsset(asset.hash.clone()))?);
@@ -515,8 +504,8 @@ pub fn store_asset(dir: &Path, kind: AssetKind, ext: &str, bytes: &[u8]) -> Resu
         return Err(MapFileError::TooLarge { what: "an asset".into(), size: bytes.len() as u64, limit: MAX_ASSET_BYTES });
     }
     let folder = dir.join(ASSETS_DIR);
-    fs::create_dir_all(&folder).map_err(io_err(&folder))?;
-    write_atomic(&folder.join(asset.file_name()), bytes).map_err(io_err(&folder))?;
+    vfs::create_dir_all(&folder).map_err(io_err(&folder))?;
+    vfs::write(&folder.join(asset.file_name()), bytes).map_err(io_err(&folder))?;
     Ok(asset)
 }
 
@@ -526,7 +515,7 @@ pub fn store_asset(dir: &Path, kind: AssetKind, ext: &str, bytes: &[u8]) -> Resu
 pub fn asset_paths(dir: &Path, asset: &AssetRef) -> Result<(PathBuf, PathBuf), MapFileError> {
     check_asset(asset)?;
     let folder = dir.join(ASSETS_DIR);
-    fs::create_dir_all(&folder).map_err(io_err(&folder))?;
+    vfs::create_dir_all(&folder).map_err(io_err(&folder))?;
     let name = asset.file_name();
     Ok((folder.join(format!("{name}.part")), folder.join(name)))
 }
@@ -534,6 +523,7 @@ pub fn asset_paths(dir: &Path, asset: &AssetRef) -> Result<(PathBuf, PathBuf), M
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::{self, File};
     use crate::storage::save::tests::TempDir;
 
     fn id(n: u128) -> Uuid {
@@ -697,7 +687,7 @@ mod tests {
         // Sparse files: 40 MB each, two of them, so over 64 MB without writing it.
         for (n, ext) in [(1u8, "ogg"), (2, "ogg")] {
             let folder = dir.join(ASSETS_DIR);
-            fs::create_dir_all(&folder).unwrap();
+            vfs::create_dir_all(&folder).unwrap();
             let hash = format!("{:0>64}", n);
             File::create(folder.join(format!("{hash}.{ext}"))).unwrap().set_len(40 * 1024 * 1024).unwrap();
             map.assets.push(AssetRef { hash, kind: AssetKind::Sound, ext: ext.into() });
