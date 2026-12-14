@@ -6,7 +6,7 @@ Part of [#720](https://github.com/jchevertonwynne/zombies/issues/720); the desig
 
 `web/build.sh` writes `target/web/`: the page, the JS glue, `zombies_bg.wasm` and `assets/`. The page fetches the wasm up front (with a progress bar, see `web/index.html`); every other file is fetched over HTTP when the game asks for it, so a visit downloads only what the chosen Map uses, not the whole folder.
 
-Measured on `assets/` (455 MB on disk, 1,000-odd files):
+Measured on `assets/` (455 MB on disk, about 820 files):
 
 | Folder | Size | Notes |
 | --- | --- | --- |
