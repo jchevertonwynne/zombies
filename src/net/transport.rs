@@ -388,10 +388,16 @@ async fn host(
     measured: Measured,
 ) -> Result<()> {
     let endpoint = endpoint(local).await?;
+    #[cfg(test)]
     if local {
         let socket = endpoint.bound_sockets().into_iter().next().context("a socket to listen on")?;
         let _ = address.set(format!("{}@{socket}", endpoint.id()));
-    } else {
+    }
+    #[cfg(test)]
+    let online = !local;
+    #[cfg(not(test))]
+    let online = true;
+    if online {
         // Until it has a relay to be found through, nobody could dial it.
         endpoint.online().await;
         let _ = address.set(endpoint.id().to_string());
