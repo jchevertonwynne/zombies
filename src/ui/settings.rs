@@ -300,7 +300,7 @@ fn act_on_choice(
 /// While the Controls page is open, Esc closes it (or cancels a rebind) rather than backing out
 /// of Settings. While it waits, the next bindable key press, or mouse button release, is bound.
 /// A mouse button binds on release, so letting go of it doesn't click a button underneath.
-fn capture_binding(
+pub(crate) fn capture_binding(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut page: ResMut<SettingsPage>,

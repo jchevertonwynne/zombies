@@ -9,5 +9,6 @@ pub mod main_menu;
 pub mod maps;
 pub mod menu;
 pub mod mode_screen;
+pub mod nav;
 pub mod pause;
 pub mod settings;

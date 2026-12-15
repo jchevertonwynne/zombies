@@ -49,6 +49,7 @@ impl Plugin for GuiPlugin {
         }
         // Contexts go only where the game puts them: the Editor's camera and `GameUiCamera`.
         app.world_mut().resource_mut::<EguiGlobalSettings>().auto_create_primary_context = false;
+        app.add_plugins(crate::ui::nav::NavPlugin);
         app.add_observer(on_player_camera).add_observer(style_new_context);
     }
 }
@@ -100,6 +101,9 @@ pub fn apply_style(ctx: &egui::Context) {
             look.fg_stroke.color = TEXT_WHITE;
         }
         widgets.noninteractive.fg_stroke.color = TEXT_WHITE;
+        // The widget keyboard or gamepad focus is on gets a gold ring, so it shows without a
+        // pointer; the hover red still marks the pointer.
+        visuals.selection.stroke = egui::Stroke::new(3.0, NEW_BEST_GOLD);
     });
 }
 
@@ -162,6 +166,7 @@ mod tests {
     #[test]
     fn the_players_camera_carries_the_games_screens() {
         let mut app = App::new();
+        app.add_plugins(crate::ui::nav::NavPlugin);
         app.add_observer(on_player_camera);
         let camera = app.world_mut().spawn(PlayerCamera).id();
         app.update();
