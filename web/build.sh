@@ -26,6 +26,33 @@ if [[ "$have" != "$wanted" ]]; then
   exit 1
 fi
 
+# ring (a dependency) compiles C for wasm32 and archives it with `ar`. On a Mac, Apple's `ar` and
+# `ranlib` don't index wasm objects ("not a mach-o file"), so the link fails with undefined
+# ring_core_* symbols (#719); some Apple clangs lack the wasm backend as well. Use Homebrew's LLVM
+# (clang + llvm-ar) there, or stop and say so.
+need_llvm=0
+cc_wasm="${CC_wasm32_unknown_unknown:-${CC:-cc}}"
+if ! printf 'int main(void){return 0;}\n' | "$cc_wasm" --target=wasm32-unknown-unknown -c -x c - -o /dev/null >/dev/null 2>&1; then
+  need_llvm=1
+elif [[ "$(uname -s)" == Darwin && -z "${AR_wasm32_unknown_unknown:-}" ]]; then
+  need_llvm=1
+fi
+if [[ "$need_llvm" == 1 ]]; then
+  llvm=""
+  for prefix in /opt/homebrew/opt/llvm /usr/local/opt/llvm; do
+    if [[ -x "$prefix/bin/clang" && -x "$prefix/bin/llvm-ar" ]]; then llvm="$prefix"; break; fi
+  done
+  if [[ -z "$llvm" ]]; then
+    echo "wasm32 C code needs LLVM's clang and llvm-ar (Apple's tools can't build it), which weren't found:" >&2
+    echo "  brew install llvm" >&2
+    echo "then run this script again (see docs/web.md)." >&2
+    exit 1
+  fi
+  export CC_wasm32_unknown_unknown="$llvm/bin/clang"
+  export AR_wasm32_unknown_unknown="$llvm/bin/llvm-ar"
+  echo "using $llvm for C code built for wasm32" >&2
+fi
+
 # CARGO_BUILD_TARGET may name the native target (see the Mac's ~/.zshrc); --target wins over it.
 cargo build --profile "$profile" --target wasm32-unknown-unknown
 dir="$profile"

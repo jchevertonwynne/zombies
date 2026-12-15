@@ -33,6 +33,10 @@ Every folder under `assets/` is named by some Shipped Map or by the code, so the
 2. A per-Map manifest so a deploy can ship only some Maps (the Shipped Maps are already built into the wasm, see ADR 0012, so this needs the Map list made a build input).
 3. Showing a real progress for the asset fetches in the game's own loading screen; the page only has the wasm to count.
 
+## Building on a Mac
+
+`ring` compiles C for wasm32, and Apple's `ar` and `ranlib` don't index wasm objects (and some Apple clangs have no wasm backend), so a plain `cargo build --target wasm32-unknown-unknown` fails at link time with undefined symbols such as `ring_core_0_17_14__limbs_mul_add_limb` (#719). `cargo check` never links, so it doesn't show this. Install Homebrew's LLVM once, `brew install llvm`; `web/build.sh` notices that it is on a Mac (or that the C compiler can't target wasm32) and sets `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to `/opt/homebrew/opt/llvm/bin/clang` and `llvm-ar` (or `/usr/local/opt/llvm` on an Intel Mac) itself. Without LLVM it stops with that instruction. To run `cargo build --target wasm32-unknown-unknown` by hand, export those two variables yourself.
+
 ## Loading page
 
 `web/index.html` fetches `zombies_bg.wasm` itself, counts the bytes as they stream through, and hands the stream to the wasm-bindgen `init` as a `Response`, so compilation still streams. The bar is determinate when the host sends `Content-Length` without `Content-Encoding`; otherwise (a compressing host reports the compressed length) it shows an indeterminate bar and the megabytes received. The page goes away when the last byte has arrived and Bevy takes the canvas. This is not tested in a browser yet.
@@ -42,6 +46,7 @@ Every folder under `assets/` is named by some Shipped Map or by the code, so the
 `.github/workflows/web.yml`:
 
 - **check**: on every push to `main` and every pull request (docs-only changes skipped), `cargo check --target wasm32-unknown-unknown --locked`.
+- **link**: on every push to `main`, `cargo build --target wasm32-unknown-unknown --locked`, which links, so link errors like the Mac one above are caught (not on pull requests, to keep them fast). A manual run links too, through **build**.
 - **build** (manual, from the Actions tab): installs the wasm-bindgen CLI at the `Cargo.lock` version, runs `web/build.sh` with `WEB_COPY_ASSETS=1`, and keeps `target/web` as the `web` workflow artifact. Tick **deploy** to also publish it.
 - **build id**: the manual build takes a release **tag** (for example `v0.3.0`, or the tag it is run from) and builds that tag's source with `ZOMBIES_BUILD` set to it, as `release.yml` does for the Windows game, so a browser and the release share a Run (`Hello` refuses another `BUILD`, ADR 0014). With no tag it builds `dev`, which shares a Run only with another `dev`. The workflow checks the wasm carries the id.
 - **deploy**: only when the **deploy** box is ticked; publishes to GitHub Pages.
