@@ -4,8 +4,9 @@
 //! A Host puts its Room on the list and says every few seconds that it is still there; a
 //! Player reads the list, or finds a Room by its code, and dials the Host it picks.
 //! Nothing of a Run goes by way of the lobby. Asking it anything waits on the network,
-//! so it is done on `transport::runtime` (the browser's event loop in the web build) and the answers are picked up here a frame or
-//! more later. What is asked sits behind `LobbyApi`, so tests use a stand-in.
+//! so it is done off the frame (`transport::spawn`: the network's threads natively, the
+//! browser's event loop in the web build, where reqwest asks through `fetch`) and the answers
+//! are picked up here a frame or more later. What is asked sits behind `LobbyApi`, so tests use a stand-in.
 //!
 //! The request and answer types are copied from Block Racers' `lobby-api` crate (0.1.0),
 //! which is serde-only.
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use super::protocol::PROTOCOL;
 #[cfg(not(target_arch = "wasm32"))]
 use super::transport::runtime;
+use super::transport::spawn;
 use crate::run::mode::Mode;
 use crate::tuning::*;
 
@@ -156,7 +158,14 @@ pub enum LobbyError {
     Refused(u16),
 }
 
+/// An answer on its way. Natively it is waited on by the network's threads, so it is `Send`; in
+/// a browser it is a `fetch`, which is tied to the one thread there is.
+#[cfg(not(target_arch = "wasm32"))]
 pub type Reply<T> = Pin<Box<dyn Future<Output = Result<T, LobbyError>> + Send>>;
+/// An answer on its way. Natively it is waited on by the network's threads, so it is `Send`; in
+/// a browser it is a `fetch`, which is tied to the one thread there is.
+#[cfg(target_arch = "wasm32")]
+pub type Reply<T> = Pin<Box<dyn Future<Output = Result<T, LobbyError>>>>;
 
 /// What the game asks of the lobby.
 pub trait LobbyApi: Send + Sync + 'static {
@@ -171,85 +180,38 @@ pub trait LobbyApi: Send + Sync + 'static {
     fn close(&self, listed: &Registered) -> Reply<()>;
 }
 
-/// Waits on `ask` off the frame: on the network's threads natively, and on the browser's event
-/// loop in the web build.
-fn spawn(ask: impl Future<Output = ()> + Send + 'static) {
-    #[cfg(not(target_arch = "wasm32"))]
-    runtime().spawn(ask);
-    #[cfg(target_arch = "wasm32")]
-    bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
-        .spawn(ask)
-        .detach();
-}
-
-/// The web build's lobby, which has no Co-op to list (see ADR 0012): every ask fails at once, so
-/// the Room list says why rather than standing empty.
-#[cfg(target_arch = "wasm32")]
-pub struct Http;
-
-#[cfg(target_arch = "wasm32")]
-impl Http {
-    pub fn new() -> Self {
-        Http
-    }
-
-    fn refused<T: Send + 'static>() -> Reply<T> {
-        Box::pin(async {
-            Err(LobbyError::Unreached(
-                super::transport::NO_COOP.to_string(),
-            ))
-        })
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl LobbyApi for Http {
-    fn list(&self) -> Reply<Vec<Listed>> {
-        Self::refused()
-    }
-
-    fn find(&self, _code: &str) -> Reply<Option<Listed>> {
-        Self::refused()
-    }
-
-    fn register(&self, _ask: Register) -> Reply<Registered> {
-        Self::refused()
-    }
-
-    fn beat(&self, _listed: &Registered, _status: Status) -> Reply<()> {
-        Self::refused()
-    }
-
-    fn close(&self, _listed: &Registered) -> Reply<()> {
-        Self::refused()
-    }
-}
-
-/// The lobby over HTTPS.
-#[cfg(not(target_arch = "wasm32"))]
+/// The lobby over HTTPS: reqwest natively, and the browser's `fetch` (reqwest's wasm client) in
+/// the web build.
 pub struct Http {
     url: String,
     client: reqwest::Client,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Http {
     pub fn new() -> Self {
         // The runtime's making is also what readies the client for HTTPS.
+        #[cfg(not(target_arch = "wasm32"))]
         runtime();
         Http {
-            url: std::env::var("ZOMBIES_LOBBY").unwrap_or_else(|_| LOBBY.to_string()),
+            url: lobby_url(),
             client: reqwest::Client::new(),
         }
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// Where the lobby is: `ZOMBIES_LOBBY` natively, if set. A browser has no environment.
+fn lobby_url() -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(url) = std::env::var("ZOMBIES_LOBBY") {
+        return url;
+    }
+    LOBBY.to_string()
+}
+
 fn unreached(error: reqwest::Error) -> LobbyError {
     LobbyError::Unreached(error.to_string())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn answered(
     sent: Result<reqwest::Response, reqwest::Error>,
 ) -> Result<reqwest::Response, LobbyError> {
@@ -261,7 +223,6 @@ async fn answered(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl LobbyApi for Http {
     fn list(&self) -> Reply<Vec<Listed>> {
         let request = self.client.get(format!(
@@ -401,7 +362,7 @@ impl LobbyClient {
         }
     }
 
-    /// Does `ask` on the network's threads and keeps what it comes back with.
+    /// Does `ask` off the frame and keeps what it comes back with.
     fn ask<T: Send + 'static>(
         &self,
         ask: Reply<T>,
@@ -461,9 +422,10 @@ impl LobbyClient {
             let _ = runtime().block_on(async {
                 tokio::time::timeout(std::time::Duration::from_secs(2), closing).await
             });
-            // A browser can't be held open to wait; a web build never lists a Room anyway.
+            // A browser can't be held open to wait: the ask is sent, and if the page goes before
+            // it is answered the lobby drops the Room once its beats stop.
             #[cfg(target_arch = "wasm32")]
-            drop(closing);
+            spawn(async move { drop(closing.await) });
         }
     }
 
