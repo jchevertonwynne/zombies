@@ -2794,7 +2794,6 @@ pub const REPLAY_TICKS: usize = 128;
 pub const RECONNECT_REDIAL_SECS: f32 = 30.0;
 pub const RECONNECT_INTERVAL_SECS: f32 = 2.0;
 /// How long a link may hear nothing from the other game before it counts as lost, in seconds.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "the web build has no Co-op transport yet (#716)"))]
 pub const LINK_LOST_SILENCE_SECS: u64 = 5;
 /// The most cosmetic effects (`Fx`) the Host sends in one frame; over it the newest are dropped.
 pub const NET_FX_MAX_PER_FRAME: usize = 24;

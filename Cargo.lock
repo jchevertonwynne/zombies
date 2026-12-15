@@ -9980,6 +9980,7 @@ dependencies = [
  "iroh",
  "js-sys",
  "libm",
+ "n0-future",
  "pathfinding",
  "piccolo",
  "postcard",
