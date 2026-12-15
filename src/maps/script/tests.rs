@@ -421,3 +421,33 @@ fn every_script_sound_is_a_cue_the_game_has() {
         assert!(sound_cue(name).is_some(), "{name}");
     }
 }
+
+#[test]
+fn door_and_map_sound_effects_are_checked() {
+    let mut scripts = host(
+        "game.on('round_started', function() game.set_door_price('Yard', 'Hall', 250); game.set_door_enabled('Yard', 'Hall', false); game.play_sound('DEADBEEF01') end)",
+    );
+    assert_eq!(
+        scripts.fire(round(1)),
+        Ok(vec![
+            ScriptEffect::DoorPrice { a: "Yard".into(), b: "Hall".into(), price: 250 },
+            ScriptEffect::DoorEnabled { a: "Yard".into(), b: "Hall".into(), on: false },
+            ScriptEffect::PlayAsset("deadbeef01".into()),
+        ])
+    );
+    for bad in [
+        "game.set_door_price('Yard', 'Hall', -1)",
+        "game.set_door_price('Yard', 'Hall', 100001)",
+        "game.set_door_price('Yard', 'Hall', 1.5)",
+        "game.set_door_price('Yard', 5, 10)",
+        "game.set_door_price('', 'Hall', 10)",
+        "game.set_door_price('Yard')",
+        "game.set_door_enabled('Yard', 'Hall', 1)",
+        "game.set_door_enabled('Yard', 'Hall')",
+        "game.play_sound('dead')",
+        "game.play_sound('not hex at all')",
+    ] {
+        let source = format!("game.on('round_started', function() {bad} end)");
+        assert!(host(&source).fire(round(1)).is_err(), "{bad}");
+    }
+}

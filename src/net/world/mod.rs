@@ -391,6 +391,12 @@ pub enum WorldEvent {
     ScriptText(String),
     /// A Script played every Player a sound (`game.play_sound`), by its place in `Cue::ALL`.
     ScriptSound(u8),
+    /// A Script played every Player one of the Map's own sounds (`game.play_sound` with a hash), by
+    /// its place among the Map's sounds, which every machine holding the Map lists alike.
+    ScriptAssetSound(u16),
+    /// A Script changed a Door: what it costs now and whether it can be bought (`game.set_door_price`,
+    /// `game.set_door_enabled`). Told when either changes, and to a Player who comes back.
+    DoorTuned { door: u16, price: u32, on: bool },
 }
 
 /// What has come in, and what each end remembers of what it has said or been told.
@@ -438,6 +444,8 @@ pub struct Mirror {
     tainted: bool,
     /// The Scripts' stop as last told.
     script_stop: Option<crate::maps::script::StopReason>,
+    /// Each Door a Script has changed, as last told: its price and whether it can be bought.
+    tuned: HashMap<u16, (u32, bool)>,
     /// The Developer mode setting as last told.
     dev: DevMode,
     /// The pace of the clock as last told.
@@ -525,6 +533,7 @@ pub fn add(app: &mut App) {
     app.add_message::<Heard>()
         .add_message::<crate::maps::script::ScriptText>()
         .add_message::<crate::maps::script::ScriptSound>()
+        .add_message::<crate::maps::script::ScriptAssetSound>()
         .add_message::<crate::audio::PlayCue>()
         .add_message::<RefusedByPlayer>()
         .add_message::<UseRequest>()
@@ -612,7 +621,7 @@ pub fn add(app: &mut App) {
                 catch_up_world,
                 catch_up_player,
                 catch_up_tags.after(tell_tags).after(tell_elites_killed).after(tell_taint).after(tell_dev).after(tell_time_scale),
-                (cosmetics::tell_frosts, cosmetics::tell_capstones, cosmetics::tell_cues, bosses::tell_boss_health, choice::tell_choice, choice::tell_challenge, scripts::tell_stop, scripts::tell_effects),
+                (cosmetics::tell_frosts, cosmetics::tell_capstones, cosmetics::tell_cues, bosses::tell_boss_health, choice::tell_choice, choice::tell_challenge, scripts::tell_stop, scripts::tell_effects, scripts::tell_doors),
                 scripts::catch_up_stop.after(scripts::tell_stop),
                 bosses::catch_up_boss.after(bosses::tell_boss_health),
                 choice::catch_up_choice.after(choice::tell_choice).after(catch_up_world),
@@ -662,7 +671,7 @@ pub fn add(app: &mut App) {
         )
         .add_systems(
             Update,
-            (hear_tags, hear_elites_killed, hear_taint, hear_dev, hear_time_scale, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, bosses::hear_boss_health, scripts::hear_stop, scripts::hear_effects, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
+            (hear_tags, hear_elites_killed, hear_taint, hear_dev, hear_time_scale, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, bosses::hear_boss_health, scripts::hear_stop, scripts::hear_effects, scripts::hear_doors, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
                 .after(release_events)
                 .run_if(resource_exists::<Prediction>)
                 .run_if(resource_exists::<NetIds>)

@@ -97,7 +97,25 @@ pub enum ScriptEffect {
     /// `game.play_sound(name)`: every Player hears the sound called `name` (one of `SOUNDS`).
     /// Told to clients as `WorldEvent::ScriptSound`.
     PlaySound(&'static str),
+    /// `game.play_sound(hash)`: every Player hears one of the Map's own sound assets, named by its
+    /// hash (or the start of it, at least `MIN_HASH_CHARS` characters). The Host finds it; a hash
+    /// the Map doesn't hold is logged and nothing plays. Told to clients as
+    /// `WorldEvent::ScriptAssetSound`, by its place among the Map's sounds.
+    PlayAsset(String),
+    /// `game.set_door_price(zone_a, zone_b, price)`: every bought Door joining the two Zones (by
+    /// name, either way round) costs `price` from now on. Told to clients as `WorldEvent::DoorTuned`.
+    DoorPrice { a: String, b: String, price: u32 },
+    /// `game.set_door_enabled(zone_a, zone_b, on)`: those Doors can (or, off, can't) be bought:
+    /// the Use key buzzes. Told to clients as `WorldEvent::DoorTuned`.
+    DoorEnabled { a: String, b: String, on: bool },
 }
+
+/// The dearest a Script may make a Door.
+pub const MAX_DOOR_PRICE: i64 = 100_000;
+/// The fewest characters of a sound asset's hash `game.play_sound` takes.
+pub const MIN_HASH_CHARS: usize = 8;
+/// The most characters of a Zone's name a Script may give.
+const MAX_ZONE_NAME: usize = 64;
 
 /// The most Zombies one `game.spawn_zombies` may bring.
 pub const MAX_SPAWN: i64 = 8;
@@ -162,6 +180,8 @@ game.switch_power_on = fx.switch_power_on
 game.spawn_zombies = fx.spawn_zombies
 game.show_text = fx.show_text
 game.play_sound = fx.play_sound
+game.set_door_price = fx.set_door_price
+game.set_door_enabled = fx.set_door_enabled
 game.random = fx.random
 return function(event, ...)
   local list = handlers[event]
@@ -251,9 +271,43 @@ impl ScriptHost {
                     ctx,
                     "play_sound",
                     effect(ctx, &asked, |ctx, stack| {
-                        let wrong = || format!("game.play_sound wants one of: {}", SOUNDS.join(", "));
+                        let wrong = || format!("game.play_sound wants one of: {}, or the hash of one of the Map's sounds", SOUNDS.join(", "));
                         let Value::String(name) = stack.consume::<Value>(ctx).map_err(|why| why.to_string())? else { return Err(wrong()) };
-                        SOUNDS.iter().find(|sound| sound.as_bytes() == name.as_bytes()).map(|&sound| ScriptEffect::PlaySound(sound)).ok_or_else(wrong)
+                        if let Some(&sound) = SOUNDS.iter().find(|sound| sound.as_bytes() == name.as_bytes()) {
+                            return Ok(ScriptEffect::PlaySound(sound));
+                        }
+                        let hash = std::str::from_utf8(name.as_bytes()).map_err(|_| wrong())?;
+                        if (MIN_HASH_CHARS..=128).contains(&hash.len()) && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                            Ok(ScriptEffect::PlayAsset(hash.to_ascii_lowercase()))
+                        } else {
+                            Err(wrong())
+                        }
+                    }),
+                )?;
+                fx.set(
+                    ctx,
+                    "set_door_price",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let wrong = || format!("game.set_door_price wants two Zone names and a whole price from 0 to {MAX_DOOR_PRICE}");
+                        let (a, b, price): (Value, Value, Value) = stack.consume(ctx).map_err(|why| why.to_string())?;
+                        let (a, b) = (zone_name(a).ok_or_else(wrong)?, zone_name(b).ok_or_else(wrong)?);
+                        match whole(price).filter(|n| (0..=MAX_DOOR_PRICE).contains(n)) {
+                            Some(price) => Ok(ScriptEffect::DoorPrice { a, b, price: price as u32 }),
+                            None => Err(wrong()),
+                        }
+                    }),
+                )?;
+                fx.set(
+                    ctx,
+                    "set_door_enabled",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let wrong = || "game.set_door_enabled wants two Zone names and true or false".to_string();
+                        let (a, b, on): (Value, Value, Value) = stack.consume(ctx).map_err(|why| why.to_string())?;
+                        let (a, b) = (zone_name(a).ok_or_else(wrong)?, zone_name(b).ok_or_else(wrong)?);
+                        match on {
+                            Value::Boolean(on) => Ok(ScriptEffect::DoorEnabled { a, b, on }),
+                            _ => Err(wrong()),
+                        }
                     }),
                 )?;
                 let rng = rng.clone();
@@ -354,6 +408,13 @@ impl ScriptHost {
         }
         done
     }
+}
+
+/// A Zone's name from a Script's argument: a non-empty string of at most `MAX_ZONE_NAME` characters.
+fn zone_name(value: Value) -> Option<String> {
+    let Value::String(name) = value else { return None };
+    let name = std::str::from_utf8(name.as_bytes()).ok()?;
+    (!name.is_empty() && name.chars().count() <= MAX_ZONE_NAME).then(|| name.to_string())
 }
 
 /// A Lua number that is a whole number, as one.
