@@ -24,6 +24,9 @@ pub mod zombies;
 #[cfg(test)]
 mod movement;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod loopback;
+
 #[cfg(test)]
 mod tests {
     use super::link::{Event, Hub, Link};
@@ -149,11 +152,21 @@ mod tests {
         assert_eq!(why, Refusal::Version);
     }
 
+    /// The Host now tells every Player a Script's text and sounds (`WorldEvent::ScriptText` and
+    /// `ScriptSound`, #733), which a game on the version before, 29, can't read, so it is refused.
+    #[test]
+    fn a_player_on_the_version_before_script_text_and_sounds_is_refused() {
+        let ToPlayer::Refused(why) = join_with(29) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
     /// The Room now names its Map by key, name and hash, so that it can be a Custom Map (#567),
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 29);
+        assert_eq!(PROTOCOL, 30);
         let ToPlayer::Refused(why) = join_with(25) else {
             panic!("expected a refusal");
         };

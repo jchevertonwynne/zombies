@@ -390,3 +390,34 @@ fn a_script_that_fails_to_load_tells_the_players_too() {
     let (_temp, app) = run_on_scripted_map("script-bad-load", "game.award_points(5)", Authority::Host, 1);
     assert_eq!(app.world().resource::<ScriptStop>().0, Some(StopReason::Error));
 }
+
+#[test]
+fn zone_entered_and_buyable_used_reach_the_handlers_with_what_happened() {
+    let source = r#"
+        game.on("zone_entered", function(zone) if zone == "Yard" then game.award_points(5) end end)
+        game.on("buyable_used", function(price) game.award_points(price + 1) end)
+    "#;
+    let mut scripts = host(source);
+    assert_eq!(scripts.fire(ScriptEvent::ZoneEntered { zone: "Yard" }), Ok(vec![ScriptEffect::AwardPoints(5)]));
+    assert_eq!(scripts.fire(ScriptEvent::ZoneEntered { zone: "Hall" }), Ok(vec![]));
+    assert_eq!(scripts.fire(ScriptEvent::BuyableUsed { price: 99 }), Ok(vec![ScriptEffect::AwardPoints(100)]));
+}
+
+#[test]
+fn show_text_and_play_sound_are_checked() {
+    let mut scripts = host("game.on('round_started', function() game.show_text('Hello'); game.play_sound('round_end') end)");
+    assert_eq!(scripts.fire(round(1)), Ok(vec![ScriptEffect::ShowText("Hello".into()), ScriptEffect::PlaySound("round_end")]));
+    for bad in ["game.show_text('')", "game.show_text(5)", "game.show_text(string.rep)", "game.show_text('a\\nb')", "game.play_sound('nope')", "game.play_sound()"] {
+        let source = format!("game.on('round_started', function() {bad} end)");
+        assert!(host(&source).fire(round(1)).is_err(), "{bad}");
+    }
+    let long = format!("game.on('round_started', function() game.show_text('{}') end)", "x".repeat(vm::MAX_TEXT_CHARS + 1));
+    assert!(host(&long).fire(round(1)).is_err());
+}
+
+#[test]
+fn every_script_sound_is_a_cue_the_game_has() {
+    for name in vm::SOUNDS {
+        assert!(sound_cue(name).is_some(), "{name}");
+    }
+}

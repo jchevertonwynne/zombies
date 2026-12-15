@@ -31,7 +31,12 @@ use crate::enemies::zombie::ZombieKilled;
 use crate::maps::custom_assets;
 use crate::maps::door::{Door, OpenAllDoors};
 use crate::maps::map::MapId;
+use crate::audio::PlayCue;
+use crate::audio::cues::Cue;
+use crate::economy::buy::Buyable;
 use crate::maps::power::{Power, SwitchPowerOn};
+use crate::maps::zone::{PlayerZone, ZoneId};
+use std::collections::HashMap;
 use crate::players::player::Player;
 use crate::run::round::{Round, RoundStarted};
 use crate::state::{GameState, world_runs};
@@ -103,6 +108,22 @@ impl StopReason {
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScriptStop(pub Option<StopReason>);
 
+/// A Script's line for every Player to read (`game.show_text`). Written on the Host when the
+/// Script asks, and on a client when the Host says so (`WorldEvent::ScriptText`); `notice` shows it.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct ScriptText(pub String);
+
+/// A Script's sound for every Player to hear (`game.play_sound`), by its cue. Written on the Host
+/// when the Script asks, where `play_sounds` plays it; the Host tells clients, who play it
+/// themselves (`WorldEvent::ScriptSound`).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptSound(pub Cue);
+
+/// The cue a Script's sound `name` is, if the game has it.
+pub fn sound_cue(name: &str) -> Option<Cue> {
+    Cue::ALL.iter().copied().find(|cue| cue.spec().name == name)
+}
+
 pub struct MapScriptPlugin;
 
 impl Plugin for MapScriptPlugin {
@@ -116,10 +137,18 @@ impl Plugin for MapScriptPlugin {
             .add_message::<OpenAllDoors>()
             .add_message::<SwitchPowerOn>()
             .add_message::<SpawnZombie>()
+            .add_message::<ScriptText>()
+            .add_message::<ScriptSound>()
+            .add_message::<PlayCue>()
             .add_systems(OnEnter(GameState::Playing), (clear_stop, start_scripts.in_set(HostSimulation)).chain())
             .add_systems(Update, run_events.in_set(HostSimulation).run_if(world_runs))
-            .add_systems(Update, notice::show.run_if(world_runs));
+            .add_systems(Update, (notice::show, notice::show_text, play_sounds).run_if(world_runs));
     }
+}
+
+/// Plays each sound a Script asked for, on the Host's own machine.
+fn play_sounds(mut sounds: MessageReader<ScriptSound>, mut cues: MessageWriter<PlayCue>) {
+    cues.write_batch(sounds.read().map(|&ScriptSound(cue)| PlayCue::new(cue, None)));
 }
 
 fn clear_stop(mut stop: ResMut<ScriptStop>) {
@@ -147,8 +176,19 @@ fn start_scripts(world: &mut World) {
     world.insert_non_send(MapScripts(host));
 }
 
+/// Where a Script's effects go.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Effects<'w> {
+    bonus: MessageWriter<'w, BonusPoints>,
+    open: MessageWriter<'w, OpenAllDoors>,
+    power_on: MessageWriter<'w, SwitchPowerOn>,
+    spawn: MessageWriter<'w, SpawnZombie>,
+    text: MessageWriter<'w, ScriptText>,
+    sound: MessageWriter<'w, ScriptSound>,
+}
+
 /// Tells the Scripts what happened this frame (Rounds that began, Doors bought, the Power coming
-/// on, Zombies killed) and carries out what they ask.
+/// on, Zombies killed, a Player entering a Zone, a Buyable used) and carries out what they ask.
 #[allow(clippy::too_many_arguments)]
 fn run_events(
     mut rounds: MessageReader<RoundStarted>,
@@ -158,14 +198,16 @@ fn run_events(
     power: Option<Res<Power>>,
     mut was_on: Local<bool>,
     doors: Query<&Door>,
+    buyables: Query<&Buyable>,
+    zoned: Query<(Entity, &PlayerZone), With<Player>>,
+    mut zones: Local<HashMap<Entity, ZoneId>>,
+    map: Option<Res<MapId>>,
     mut scripts: NonSendMut<MapScripts>,
     mut stop: ResMut<ScriptStop>,
     players: Query<Entity, With<Player>>,
-    mut bonus: MessageWriter<BonusPoints>,
-    mut open: MessageWriter<OpenAllDoors>,
-    mut power_on: MessageWriter<SwitchPowerOn>,
-    mut spawn: MessageWriter<SpawnZombie>,
+    mut out: Effects,
 ) {
+    let Effects { bonus, open, power_on, spawn, text, sound } = &mut out;
     let mut events = Vec::new();
     for _ in rounds.read() {
         if let Some(round) = round.as_ref() {
@@ -173,10 +215,25 @@ fn run_events(
         }
     }
     for purchase in purchases.read() {
+        if let Ok(buyable) = buyables.get(purchase.buyable) {
+            events.push(ScriptEvent::BuyableUsed { price: buyable.price.unwrap_or(0) });
+        }
         if let Some(price) = doors.get(purchase.buyable).ok().and_then(|door| door.price) {
             events.push(ScriptEvent::DoorBought { price });
         }
     }
+    // A Player who changes Zone has entered one; the Zone they were first seen in doesn't count.
+    let mut here = HashMap::new();
+    for (player, zone) in &zoned {
+        here.insert(player, zone.0);
+        if let Some(before) = zones.get(&player)
+            && *before != zone.0
+            && let Some(def) = map.as_ref().and_then(|map| map.layout().zones.get(usize::from(zone.0.0)))
+        {
+            events.push(ScriptEvent::ZoneEntered { zone: def.name });
+        }
+    }
+    *zones = here;
     let on = power.is_some_and(|power| power.is_on());
     if on && !*was_on {
         events.push(ScriptEvent::PowerOn);
@@ -197,6 +254,14 @@ fn run_events(
                 }
                 ScriptEffect::SwitchPowerOn => {
                     power_on.write(SwitchPowerOn);
+                }
+                ScriptEffect::ShowText(line) => {
+                    text.write(ScriptText(line));
+                }
+                ScriptEffect::PlaySound(name) => {
+                    if let Some(cue) = sound_cue(name) {
+                        sound.write(ScriptSound(cue));
+                    }
                 }
                 ScriptEffect::SpawnZombies(count) => {
                     spawn.write_batch((0..count).map(|_| SpawnZombie {
