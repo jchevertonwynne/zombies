@@ -170,10 +170,10 @@ fn pad_this_frame(gamepads: &Query<&Gamepad>, stick_was: &mut Option<Direction>)
 /// B presses Esc for the screens' own back handling, and lets go of it the frame after.
 fn gamepad_back(
     gamepads: Query<&Gamepad>,
-    state: Res<State<GameState>>,
+    state: If<Res<State<GameState>>>,
     pause: Option<Res<State<Pause>>>,
     rebinding: Option<Res<Rebinding>>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut keys: If<ResMut<ButtonInput<KeyCode>>>,
     mut held: Local<bool>,
 ) {
     if std::mem::take(&mut *held) {
@@ -192,8 +192,8 @@ fn gamepad_back(
 /// the game's contexts.
 fn feed_nav_events(
     gamepads: Query<&Gamepad>,
-    keys: Res<ButtonInput<KeyCode>>,
-    state: Res<State<GameState>>,
+    keys: If<Res<ButtonInput<KeyCode>>>,
+    state: If<Res<State<GameState>>>,
     pause: Option<Res<State<Pause>>>,
     rebinding: Option<Res<Rebinding>>,
     mut contexts: Query<(Entity, &mut EguiContext), With<GameUiCamera>>,
