@@ -43,6 +43,7 @@ Every folder under `assets/` is named by some Shipped Map or by the code, so the
 
 - **check**: on every push to `main` and every pull request (docs-only changes skipped), `cargo check --target wasm32-unknown-unknown --locked`.
 - **build** (manual, from the Actions tab): installs the wasm-bindgen CLI at the `Cargo.lock` version, runs `web/build.sh` with `WEB_COPY_ASSETS=1`, and keeps `target/web` as the `web` workflow artifact. Tick **deploy** to also publish it.
+- **build id**: the manual build takes a release **tag** (for example `v0.3.0`, or the tag it is run from) and builds that tag's source with `ZOMBIES_BUILD` set to it, as `release.yml` does for the Windows game, so a browser and the release share a Run (`Hello` refuses another `BUILD`, ADR 0014). With no tag it builds `dev`, which shares a Run only with another `dev`. The workflow checks the wasm carries the id.
 - **deploy**: only when the **deploy** box is ticked; publishes to GitHub Pages.
 
 The Windows release (`release.yml`) is untouched.
@@ -59,3 +60,25 @@ Its limits to watch: a 1 GB published site (assets at 455 MB leave room for one 
 2. Settings > Environments > `github-pages`: leave the default branch rule, or add a reviewer if deploys should be approved.
 3. Actions > Web > Run workflow, tick **deploy**. The URL is `https://jchevertonwynne.github.io/zombies/`; the page and assets use relative paths, so the sub-path works.
 4. Open it in Chrome, Firefox and Safari: the first browser run of this build has not happened yet.
+
+## Co-op from a browser: what is left (#742)
+
+Done in code: the Pages build takes the release's `ZOMBIES_BUILD` (above); `farewell` sends its `DELETE` through `fetch` with `keepalive` so a closing page doesn't cancel it (`net::lobby::keepalive_delete`); a joined Room's Custom Map is checked a slice of a frame at a time (ADR 0014, #743).
+
+### Needs the repo owner (server and measurements)
+
+- [ ] **Lobby CORS** (play.jchevertonwynne.uk): answer `Access-Control-Allow-Origin` for the page's origin (`https://jchevertonwynne.github.io`), allow the `Authorization` and `Content-Type` headers and the `GET, POST, PUT, DELETE, OPTIONS` methods on the preflight, and answer `OPTIONS` on every route. Without it every list, register, beat and close from a browser fails.
+- [ ] **Relay cadence** (ADR 0003): with 4 Players, measure ping, snapshot loss (32 Hz) and input lateness (64 Hz) for browser to native, native to browser and browser to browser, against a native pair forced onto a relay. If a relay can't keep the cadence, a native Host is recommended, not a different wire format.
+- [ ] **Run it once** in Chrome, Firefox and Safari from the deployed page against a native game, both ways round (browser hosts, browser joins), including joining a Room on a Custom Map the browser lacks (the transfer and the sliced check).
+- [ ] Deploy from the release tag (Actions > Web > Run workflow, tag `vX.Y.Z`, tick **deploy**).
+
+### A real two-endpoint test in a browser (plan)
+
+The native test is `transport::tests::real_endpoints_find_each_other_and_talk`: two endpoints in one process find each other by key and exchange messages. The browser version:
+
+1. Add `wasm-bindgen-test` as a wasm-only dev-dependency and a `#[wasm_bindgen_test]` copy of that test that binds one endpoint in the browser and dials a **native** endpoint, because two browser endpoints can only meet through the public relays and pkarr, which a CI run shouldn't depend on without a server of its own.
+2. The native side is a small `cargo test --ignored` helper (or an example) that binds an endpoint on a relay, prints its `EndpointId` and echoes what it is sent; the CI job starts it, then runs `wasm-pack test --headless --chrome` (or `wasm-bindgen-test-runner` with `CHROMEDRIVER`) with the id in an environment variable baked in at build time (`option_env!`).
+3. The browser test asserts: it resolves the native endpoint by key (pkarr over `fetch`), connects, sends a `Hello` and reads the Host's answer, and `Quality::direct` is false.
+4. A second test runs two browser endpoints in two pages once the relay's cadence has been measured; until then it is the manual check above.
+
+This needs a browser and network in CI, so it is a separate, manually dispatched job; it is not part of `web.yml`'s check yet.

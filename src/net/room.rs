@@ -15,7 +15,9 @@ use crate::maps::map::{MapId, custom};
 use crate::storage::records::map_heading;
 use bevy::log::warn;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+use crate::maps::pause::Stepper;
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::run::dev::DevMode;
 use crate::run::mode::Mode;
@@ -629,20 +631,15 @@ pub struct Joining<L: Link> {
     /// The Room's Custom Map, held here but not yet checked for play, being checked off the main
     /// thread (a second or so on a big one): the Map, and the flag that says the check is over.
     checking: Option<(RoomMap, Arc<AtomicBool>)>,
+    /// Whether that check is done a slice of each frame (a browser has no thread to put it on)
+    /// instead of on a thread of its own.
+    sliced: bool,
+    /// The check being done a slice at a time, if it is. A `Mutex` for its being `Sync` only.
+    slicing: Option<Mutex<Stepper<()>>>,
 }
 
-/// Runs `job` somewhere it doesn't hold up the frame it is asked in: on its own thread natively.
-/// A browser has no threads (`std::thread::spawn` panics there), so in the web build it runs on
-/// the browser's event loop once the system asking has returned. There is only the one thread, so
-/// a big Map's check still holds up a frame by its second or so; the Room goes through the same
-/// `Checking` state as natively, and nothing panics. A Web Worker would take it off the thread
-/// (#743).
-fn off_the_frame(job: impl FnOnce() + Send + 'static) {
-    #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(job);
-    #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(async move { job() });
-}
+/// How long the check of a Custom Map may take of one frame in a browser: about half of one at 60 Hz.
+pub const CHECK_SLICE: Duration = Duration::from_millis(8);
 
 /// Whether this Player has the Room's Map.
 #[derive(Debug, PartialEq, Eq)]
@@ -674,6 +671,8 @@ impl<L: Link> Joining<L> {
             here: None,
             fetch: None,
             checking: None,
+            sliced: cfg!(target_arch = "wasm32"),
+            slicing: None,
         }
     }
 
@@ -711,6 +710,7 @@ impl<L: Link> Joining<L> {
         // What was being received, or checked, is for a Map the Room has left.
         self.fetch = None;
         self.checking = None;
+        self.slicing = None;
         let heading = || map_heading(&room.name, &room.key.creator);
         let located = if room.key.is_shipped() { None } else { library::locate(room, self.save_dir.as_deref()) };
         if let Some(loaded) = &located
@@ -720,17 +720,26 @@ impl<L: Link> Joining<L> {
             let over = Arc::new(AtomicBool::new(false));
             self.checking = Some((room.clone(), Arc::clone(&over)));
             self.here = None;
-            off_the_frame(move || {
-                // Set whichever way the check ends, even by a panic.
-                struct Done(Arc<AtomicBool>);
-                impl Drop for Done {
-                    fn drop(&mut self) {
-                        self.0.store(true, Ordering::Release);
-                    }
+            // Set whichever way the check ends, even by a panic.
+            struct Done(Arc<AtomicBool>);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
                 }
-                let _done = Done(over);
-                library::here(&room, save_dir.as_deref());
-            });
+            }
+            if self.sliced {
+                // A browser has one thread: the check is done a slice of each `poll` (#743), so it
+                // never holds up a frame by its whole second.
+                self.slicing = Some(Mutex::new(Stepper::new(move |pause| async move {
+                    let _done = Done(over);
+                    library::here_paused(&pause, &room, save_dir.as_deref()).await;
+                })));
+            } else {
+                std::thread::spawn(move || {
+                    let _done = Done(over);
+                    library::here(&room, save_dir.as_deref());
+                });
+            }
             return Ok(Found::Checking);
         }
         if let Some(map) = library::here(room, self.save_dir.as_deref()) {
@@ -789,6 +798,7 @@ impl<L: Link> Joining<L> {
 
     /// Takes in whatever the Host has said.
     pub fn poll(&mut self) {
+        self.advance_check();
         self.finish_check();
         // Once the Run has started, what comes next is the Run's to read.
         while !matches!(self.state, Joined::Started { .. }) {
@@ -808,6 +818,16 @@ impl<L: Link> Joining<L> {
                 Event::Failed(why) => self.state = Joined::Lost(why),
                 _ => {}
             }
+        }
+    }
+
+    /// Gives the check of the Room's Map this frame's slice, if it is done that way.
+    fn advance_check(&mut self) {
+        let Some(stepper) = &self.slicing else { return };
+        let mut stepper = stepper.lock().unwrap_or_else(PoisonError::into_inner);
+        if stepper.run(CHECK_SLICE).is_some() || stepper.is_over() {
+            drop(stepper);
+            self.slicing = None;
         }
     }
 
@@ -1559,5 +1579,34 @@ mod tests {
         ada.ready(true);
         run_for(&hub, &mut host, &mut [&mut ada], 10);
         assert!(host.room.can_start());
+    }
+
+    #[test]
+    fn a_received_map_can_be_checked_a_slice_of_each_poll_as_in_a_browser() {
+        let (hosts, theirs) = (TempDir::new("slice-host"), TempDir::new("slice-joiner"));
+        let file = fork_of_the_greybox("Hostess", "Checked in slices");
+        let map = pick(&hosts.0, &file);
+        let hash = map_hash(map).unwrap();
+        let (hub, mut host, _) = serving(map, &hosts.0);
+        crate::maps::map::custom::forget_checked(MapHash::from_bytes(hash));
+        let mut ada = keeping(&hub, "Ada", &theirs.0);
+        ada.sliced = true;
+        let (mut polls_checking, mut rounds) = (0, 0);
+        while ada.map().is_none() {
+            rounds += 1;
+            assert!(rounds < 20_000, "the check never ended: {:?}", ada.state);
+            hub.step();
+            host.poll();
+            ada.poll();
+            if ada.is_checking() {
+                polls_checking += 1;
+                assert!(ada.slicing.is_some(), "no thread was spawned for it");
+            }
+        }
+        // It took more than the one frame, and no thread.
+        assert!(polls_checking > 1, "the check was done in one go ({polls_checking} polls)");
+        assert!(ada.slicing.is_none());
+        assert!(matches!(ada.state, Joined::In { .. }), "{:?}", ada.state);
+        assert_eq!(map_hash(ada.map().unwrap()), Some(hash));
     }
 }
