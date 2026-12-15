@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::maps::map::{MapId, custom, loaded_maps};
+use crate::maps::pause::Pause;
 use crate::net::protocol::{RoomMap, map_hash};
 use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::{self, ASSETS_DIR, LoadedMap, MAP_RON, MapSource};
@@ -309,13 +310,18 @@ pub fn holds(digits: &str, library: &Library, save_dir: Option<&Path>) -> bool {
 /// The `MapId` that plays, on this machine, the very version of the Map a Room names: a Shipped
 /// Map as this build has it, or a copy of a Custom Map among the Player's own or received.
 pub fn here(map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
+    crate::maps::pause::finish(here_paused(&Pause::never(), map, save_dir))
+}
+
+/// `here`, giving up the rest of a frame at each `pause` point while it checks a Custom Map (#743).
+pub async fn here_paused(pause: &Pause, map: &RoomMap, save_dir: Option<&Path>) -> Option<MapId> {
     if map.key.is_shipped() {
         let found = loaded_maps().iter().copied().find(|&here| MapKey::shipped(here) == map.key)?;
         return (map_hash(found) == map.hash).then_some(found);
     }
     let loaded = locate(map, save_dir)?;
     let hash = loaded.hash;
-    match custom::check(loaded).map_err(|reasons| reasons.join("; ")).and_then(|_| custom::map_id(hash)) {
+    match custom::check_paused(pause, loaded).await.map_err(|reasons| reasons.join("; ")).and_then(|_| custom::map_id(hash)) {
         Ok(found) => Some(found),
         Err(why) => {
             warn!("The copy of {} here can't be played: {why}", map.name);

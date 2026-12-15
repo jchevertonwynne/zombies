@@ -11,6 +11,7 @@ pub mod generator;
 pub mod geometry;
 pub mod jump_pad;
 pub mod library;
+pub mod pause;
 pub mod look;
 pub mod machine_look;
 pub mod map;

@@ -15,6 +15,10 @@ on:
     paths-ignore: ["**.md", "docs/**", "research/**"]
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Release tag to build and publish (for example v0.3.0). Empty builds the chosen ref as `dev`, which shares a Run only with another `dev` game (ADR 0014)"
+        type: string
+        default: ""
       deploy:
         description: "Publish the built site to GitHub Pages (otherwise it is only kept as a workflow artifact)"
         type: boolean
@@ -55,6 +59,29 @@ jobs:
       WEB_COPY_ASSETS: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The tag's own source, so the page is the very build the release has.
+          ref: ${{ inputs.tag || github.ref }}
+
+      # The same build id as release.yml gives the Windows game: `Hello` refuses another BUILD, so a
+      # browser shares a Run with a native release only if both carry the release's id (ADR 0014).
+      - name: Build id from the tag
+        shell: bash
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          tag="$TAG_INPUT"
+          if [[ -z "$tag" && "$GITHUB_REF_TYPE" == "tag" ]]; then tag="$GITHUB_REF_NAME"; fi
+          if [[ -z "$tag" ]]; then
+            version=dev
+          elif [[ "$tag" =~ ^v([0-9A-Za-z.+-]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+          else
+            echo "Tag '$tag' isn't v<version>" >&2; exit 1
+          fi
+          echo "ZOMBIES_BUILD=$version" >> "$GITHUB_ENV"
+          echo "Build id: $version"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -69,6 +96,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binaryen brotli
       - name: Build target/web
         run: web/build.sh
+      # rustc tracks `option_env!`, so the build is redone for the id; check it got in anyway.
+      - name: Check the wasm carries the build id
+        run: |
+          grep -aq "$ZOMBIES_BUILD" target/web/zombies_bg.wasm || { echo "the wasm doesn't carry build id $ZOMBIES_BUILD" >&2; exit 1; }
       - name: Report sizes
         run: |
           du -sh target/web target/web/assets

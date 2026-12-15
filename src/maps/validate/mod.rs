@@ -18,6 +18,7 @@ use std::path::Path;
 
 use crate::maps::geometry::Geometry;
 use crate::maps::geometry::paths::{self, PathGraph, PathProblem, Scene};
+use crate::maps::pause::Pause;
 use crate::storage::map_file::load::{LoadedMap, MapSource};
 use crate::storage::map_file::model::{Machine, Machines, MapFile};
 use crate::tuning::*;
@@ -45,9 +46,15 @@ pub fn validate(map: &MapFile, source: MapSource, dir: &Path) -> Report {
 /// `validate`, and the geometry and path-node graph it built to judge by, for whatever goes on to
 /// play the Map. There is none past the last number a Zone can have.
 pub fn inspect(map: &MapFile, source: MapSource, dir: &Path) -> (Report, Option<(Geometry, PathGraph)>) {
+    crate::maps::pause::finish(inspect_paused(&Pause::never(), map, source, dir))
+}
+
+/// `inspect`, giving up the rest of a frame at each `pause` point (#743).
+pub async fn inspect_paused(pause: &Pause, map: &MapFile, source: MapSource, dir: &Path) -> (Report, Option<(Geometry, PathGraph)>) {
     let mut report = Report::default();
     data::check(map, source, &mut report);
     let models = assets::check(map, dir, &mut report);
+    pause.point().await;
     // Past the last number a Zone can have, nothing built from the file would mean anything.
     if map.zones.len() > MAP_MOST_ZONES {
         return (report, None);
@@ -55,11 +62,14 @@ pub fn inspect(map: &MapFile, source: MapSource, dir: &Path) -> (Report, Option<
     let geometry = Geometry::new(map);
     let (scene, unsized_props) = Scene::new(map, &geometry);
     let problems = unsized_props.into_iter().map(PathProblem::UnsizedProp).collect();
-    let graph = paths::generate_over(&scene, map, &geometry, problems);
+    pause.point().await;
+    let graph = paths::generate_over_paused(pause, &scene, map, &geometry, problems).await;
     built::check(map, &geometry, &scene, &graph, &mut report);
+    pause.point().await;
     if !graph.problems.contains(&PathProblem::TooBig) {
         reach::check(map, &geometry, &scene, &graph, &mut report);
     }
+    pause.point().await;
     budget::check(map, &geometry, &scene, &graph, &models, &mut report);
     (report, Some((geometry, graph)))
 }

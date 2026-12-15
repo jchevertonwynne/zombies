@@ -178,6 +178,12 @@ pub trait LobbyApi: Send + Sync + 'static {
     fn beat(&self, listed: &Registered, status: Status) -> Reply<()>;
     /// Takes the Room off the list.
     fn close(&self, listed: &Registered) -> Reply<()>;
+    /// Takes the Room off the list as the game is closing. A browser's page may be gone before
+    /// the ask is answered, and a closing page cancels an ordinary `fetch`, so there it is sent
+    /// with `keepalive`, which the browser finishes after the page has gone (#742).
+    fn farewell(&self, listed: &Registered) -> Reply<()> {
+        self.close(listed)
+    }
 }
 
 /// The lobby over HTTPS: reqwest natively, and the browser's `fetch` (reqwest's wasm client) in
@@ -280,6 +286,36 @@ impl LobbyApi for Http {
             .bearer_auth(&listed.token);
         Box::pin(async move { answered(request.send().await).await.map(drop) })
     }
+
+    #[cfg(target_arch = "wasm32")]
+    fn farewell(&self, listed: &Registered) -> Reply<()> {
+        keepalive_delete(format!("{}/sessions/{}", self.url, listed.id), &listed.token)
+    }
+}
+
+/// `DELETE url` with the bearer `token` through the browser's `fetch` with `keepalive`: reqwest's
+/// wasm client has no way to set it, so this asks `fetch` directly. A closing page doesn't cancel
+/// it, which a plain `fetch` is.
+#[cfg(target_arch = "wasm32")]
+fn keepalive_delete(url: String, token: &str) -> Reply<()> {
+    use wasm_bindgen::{JsCast, JsValue};
+    let token = token.to_string();
+    Box::pin(async move {
+        let sent = || -> Result<js_sys::Promise, JsValue> {
+            let set = |on: &js_sys::Object, key: &str, value: JsValue| js_sys::Reflect::set(on, &key.into(), &value);
+            let headers = js_sys::Object::new();
+            set(&headers, "Authorization", format!("Bearer {token}").into())?;
+            let init = js_sys::Object::new();
+            set(&init, "method", "DELETE".into())?;
+            set(&init, "keepalive", true.into())?;
+            set(&init, "headers", headers.into())?;
+            let window = web_sys::window().ok_or("there is no window")?;
+            let fetch = js_sys::Reflect::get(&window, &"fetch".into())?.dyn_into::<js_sys::Function>()?;
+            fetch.call2(&window, &url.as_str().into(), &init)?.dyn_into()
+        };
+        let promise = sent().map_err(|error| LobbyError::Unreached(format!("{error:?}")))?;
+        wasm_bindgen_futures::JsFuture::from(promise).await.map(drop).map_err(|error| LobbyError::Unreached(format!("{error:?}")))
+    })
 }
 
 /// What a Host wants the lobby to say of its Room.
@@ -417,13 +453,14 @@ impl LobbyClient {
     pub fn farewell(&mut self) {
         self.told = None;
         if let Some(listed) = self.listed.take() {
-            let closing = self.api.close(&listed);
+            let closing = self.api.farewell(&listed);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = runtime().block_on(async {
                 tokio::time::timeout(std::time::Duration::from_secs(2), closing).await
             });
-            // A browser can't be held open to wait: the ask is sent, and if the page goes before
-            // it is answered the lobby drops the Room once its beats stop.
+            // A browser can't be held open to wait: the ask is sent with `keepalive` (see
+            // `LobbyApi::farewell`), so the page going doesn't cancel it. If it is lost anyway the
+            // lobby drops the Room once its beats stop.
             #[cfg(target_arch = "wasm32")]
             spawn(async move { drop(closing.await) });
         }
@@ -529,6 +566,8 @@ mod tests {
         registered: Mutex<Vec<Register>>,
         beats: Mutex<Vec<Status>>,
         closed: AtomicU32,
+        /// How many of the closes were the game's own farewell (`keepalive` in a browser).
+        farewells: AtomicU32,
         rooms: Mutex<Vec<(String, Listed)>>,
         /// The lobby is down: everything fails.
         down: Mutex<bool>,
@@ -615,6 +654,11 @@ mod tests {
             self.closed.fetch_add(1, Ordering::SeqCst);
             done(Ok(()))
         }
+
+        fn farewell(&self, listed: &Registered) -> Reply<()> {
+            self.farewells.fetch_add(1, Ordering::SeqCst);
+            self.close(listed)
+        }
     }
 
     fn listing(players: u8) -> Listing {
@@ -646,6 +690,19 @@ mod tests {
     fn client() -> (Arc<Fake>, LobbyClient) {
         let fake = Arc::new(Fake::default());
         (fake.clone(), LobbyClient::new(Arc::new(fake)))
+    }
+
+    #[test]
+    fn a_closing_game_takes_its_room_off_by_the_farewell_ask() {
+        let (fake, mut lobby) = client();
+        let room = listing(1);
+        until(&mut lobby, Some(&room), |l| l.is_listed());
+        lobby.farewell();
+        assert!(!lobby.is_listed());
+        assert_eq!((fake.farewells.load(Ordering::SeqCst), fake.closed.load(Ordering::SeqCst)), (1, 1));
+        // With nothing listed there is nothing to say.
+        lobby.farewell();
+        assert_eq!(fake.farewells.load(Ordering::SeqCst), 1);
     }
 
     #[test]
