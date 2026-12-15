@@ -282,6 +282,10 @@ mod tests {
                     if hi.y - lo.y < 0.02 {
                         continue;
                     }
+                    // So is a sheet that only leans a little (the Archive's flood spill thinning out over the floor past a doorway).
+                    if (b - a).cross(c - a).normalize_or_zero().y.abs() > 0.9 {
+                        continue;
+                    }
                     for door in &doors {
                         for up in [-1.0f32, 0.0, 1.0] {
                             let p = *door + Vec3::Y * up;
