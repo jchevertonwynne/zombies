@@ -25,7 +25,8 @@ use bevy::prelude::*;
 use crate::economy::perk::Perk;
 use crate::enemies::nav::Gate;
 use crate::maps::geometry::paths::PathGraph;
-use crate::maps::custom_assets::{self, Choice, CustomAssets, CustomProp, ModelShape};
+use crate::storage::map_file::model::AssetKind;
+use crate::maps::custom_assets::{self, Choice, CustomAssets, CustomProp, CustomSound, ModelShape};
 use crate::maps::geometry::Geometry;
 use crate::maps::teleporter::TeleporterPlacement;
 use crate::maps::trap::TrapSpot;
@@ -888,7 +889,12 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
         water: leak(zones.water),
         tide,
         props: leak(props),
-        custom: CustomAssets { props: leak(custom_props), bed, stings: leak(stings) },
+        custom: CustomAssets {
+            props: leak(custom_props),
+            bed,
+            stings: leak(stings),
+            sounds: leak(file.map.assets.iter().filter(|asset| asset.kind == AssetKind::Sound).map(|asset| CustomSound { hash: leak_str(&asset.hash), path: leak_str(&custom_assets::path_of(asset)) }).collect()),
+        },
         lamps: leak(lamps),
         fixed_joins: leak(graph.joins.clone()),
         shifting: if quarantined.shifting.is_empty() { leak(pieces) } else { quarantined.shifting },
