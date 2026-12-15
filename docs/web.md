@@ -35,7 +35,7 @@ Every folder under `assets/` is named by some Shipped Map or by the code, so the
 
 ## Building on a Mac
 
-`ring` compiles C for wasm32, and Apple's clang has no wasm backend, so a plain `cargo build --target wasm32-unknown-unknown` fails at link time with undefined symbols such as `ring_core_0_17_14__limbs_mul_add_limb` (#719). `cargo check` never links, so it doesn't show this. Install Homebrew's LLVM once, `brew install llvm`; `web/build.sh` notices that the C compiler can't target wasm32 and sets `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to `/opt/homebrew/opt/llvm/bin/clang` and `llvm-ar` (or `/usr/local/opt/llvm` on an Intel Mac) itself. Without LLVM it stops with that instruction. To run `cargo build --target wasm32-unknown-unknown` by hand, export those two variables yourself.
+`ring` compiles C for wasm32, and Apple's `ar` and `ranlib` don't index wasm objects (and some Apple clangs have no wasm backend), so a plain `cargo build --target wasm32-unknown-unknown` fails at link time with undefined symbols such as `ring_core_0_17_14__limbs_mul_add_limb` (#719). `cargo check` never links, so it doesn't show this. Install Homebrew's LLVM once, `brew install llvm`; `web/build.sh` notices that it is on a Mac (or that the C compiler can't target wasm32) and sets `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to `/opt/homebrew/opt/llvm/bin/clang` and `llvm-ar` (or `/usr/local/opt/llvm` on an Intel Mac) itself. Without LLVM it stops with that instruction. To run `cargo build --target wasm32-unknown-unknown` by hand, export those two variables yourself.
 
 ## Loading page
 
