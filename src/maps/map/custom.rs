@@ -11,6 +11,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use crate::storage::map_file::MapHash;
 use crate::storage::map_file::load::LoadedMap;
 
+use crate::maps::pause::Pause;
 use super::file::{self, Unplayable};
 use super::{Layout, MapId};
 
@@ -46,11 +47,17 @@ pub fn forget_checked(hash: MapHash) {
 /// Validates `loaded` and resolves it into a `Layout`, once for each version. It takes a second or
 /// so on a Map the size of a Shipped one, so lists ask off the main thread.
 pub fn check(loaded: LoadedMap) -> Checked {
+    crate::maps::pause::finish(check_paused(&Pause::never(), loaded))
+}
+
+/// `check`, giving up the rest of a frame at each `pause` point (#743).
+pub async fn check_paused(pause: &Pause, loaded: LoadedMap) -> Checked {
     let hash = loaded.hash;
     if let Some(known) = checked(hash) {
         return known;
     }
-    let (report, built) = crate::maps::validate::inspect(&loaded.map, loaded.source, &loaded.dir);
+    let (report, built) = crate::maps::validate::inspect_paused(pause, &loaded.map, loaded.source, &loaded.dir).await;
+    pause.point().await;
     let errors: Vec<String> = report.errors().map(ToString::to_string).collect();
     let found = match built {
         Some((geometry, graph)) if errors.is_empty() => file::layout_of(loaded, geometry, &graph).map_err(|Unplayable(reasons)| reasons),

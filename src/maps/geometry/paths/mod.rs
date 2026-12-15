@@ -16,6 +16,7 @@ use pathfinding::prelude::{dijkstra, strongly_connected_components};
 
 use crate::enemies::nav::{Edge, Gate, Node};
 use crate::maps::map::BarrierId;
+use crate::maps::pause::Pause;
 use crate::maps::zone::ZoneId;
 use crate::storage::map_file::model::{SpawnKind, Footprint, MapFile};
 use crate::tuning::*;
@@ -693,7 +694,13 @@ pub fn generate(map: &MapFile, geometry: &Geometry) -> PathGraph {
 }
 
 /// `map`'s graph over `scene`, which is `Scene::new`'s and whatever more the caller put in it.
-pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut problems: Vec<PathProblem>) -> PathGraph {
+pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, problems: Vec<PathProblem>) -> PathGraph {
+    crate::maps::pause::finish(generate_over_paused(&Pause::never(), scene, map, geometry, problems))
+}
+
+/// `generate_over`, giving up the rest of a frame at each `pause` point (#743): after each floor's
+/// grid and ledges, and every few nodes linked, which is where the time goes.
+pub async fn generate_over_paused(pause: &Pause, scene: &Scene, map: &MapFile, geometry: &Geometry, mut problems: Vec<PathProblem>) -> PathGraph {
     let covered: f32 = floors(map).flat_map(Footprint::solid_triangles).map(|triangle| ground_area(&triangle.0)).sum();
     if covered > MOST_NODES as f32 * GRID * GRID {
         problems.push(PathProblem::TooBig);
@@ -707,8 +714,14 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut prob
     for zone in map.zones.iter().take(usize::from(u8::MAX) + 1) {
         zone.ramps.iter().for_each(|ramp| making.ramp(&ramp.footprint));
     }
-    floors(map).for_each(|footprint| making.grid(footprint));
-    floors(map).for_each(|footprint| making.ledges(footprint));
+    for footprint in floors(map) {
+        making.grid(footprint);
+        pause.point().await;
+    }
+    for footprint in floors(map) {
+        making.ledges(footprint);
+        pause.point().await;
+    }
     let mut vents = Vec::new();
     let under_vents = map.spawn_points.iter().filter(|spawn| spawn.kind == SpawnKind::Vent).map(|spawn| Vec3::from(spawn.at.at));
     for at in under_vents.filter(|at| sensible(at.x) && sensible(at.y) && sensible(at.z)) {
@@ -721,8 +734,13 @@ pub fn generate_over(scene: &Scene, map: &MapFile, geometry: &Geometry, mut prob
     }
     for i in 0..making.nodes.len() {
         making.link_around(i);
+        if i % 32 == 31 {
+            pause.point().await;
+        }
     }
+    pause.point().await;
     making.repair();
+    pause.point().await;
     for (floor, at) in vents {
         let vent = making.push(at, Kind::Vent);
         making.join(vent, floor, Gate::OneWay);

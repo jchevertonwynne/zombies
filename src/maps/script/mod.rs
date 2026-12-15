@@ -33,13 +33,13 @@ use crate::maps::door::{Door, OpenAllDoors};
 use crate::maps::map::MapId;
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
-use crate::economy::buy::Buyable;
+use crate::economy::buy::{Buyable, Refused};
 use crate::maps::power::{Power, SwitchPowerOn};
 use crate::maps::zone::{PlayerZone, ZoneId};
 use std::collections::HashMap;
 use crate::players::player::Player;
 use crate::run::round::{Round, RoundStarted};
-use crate::state::{GameState, world_runs};
+use crate::state::{GameState, InRun, world_runs};
 use crate::storage::map_file::model::{AssetKind, MapFile};
 
 #[allow(unused_imports, reason = "the module's face; the editor and validation name them")]
@@ -120,6 +120,32 @@ pub struct ScriptText(pub String);
 pub struct ScriptSound(pub Cue);
 
 /// The cue a Script's sound `name` is, if the game has it.
+/// A Script's sound of the Map's own for every Player to hear (`game.play_sound` with a hash): its
+/// place among the Map's sounds (`CustomAssets::sounds`), which every machine that holds the Map
+/// lists alike. Written on the Host, where `play_asset_sounds` plays it; the Host tells clients
+/// (`WorldEvent::ScriptAssetSound`), who play it themselves.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptAssetSound(pub u16);
+
+/// A Door a Script has changed the price of or switched off (`game.set_door_price`,
+/// `game.set_door_enabled`). The Host tells clients how it stands (`WorldEvent::DoorTuned`); a
+/// client marks the Doors it is told of too.
+#[derive(Component)]
+pub struct ScriptTuned;
+
+/// The place among `sounds` of the one `name` names: the whole hash, or the start of it if only one
+/// sound begins so.
+pub fn sound_asset(sounds: &[crate::maps::custom_assets::CustomSound], name: &str) -> Option<u16> {
+    let mut found = sounds.iter().enumerate().filter(|(_, sound)| sound.hash.starts_with(name));
+    let first = found.next()?;
+    let exact = sounds.iter().position(|sound| sound.hash == name);
+    match (exact, found.next()) {
+        (Some(place), _) => u16::try_from(place).ok(),
+        (None, None) => u16::try_from(first.0).ok(),
+        (None, Some(_)) => None,
+    }
+}
+
 pub fn sound_cue(name: &str) -> Option<Cue> {
     Cue::ALL.iter().copied().find(|cue| cue.spec().name == name)
 }
@@ -139,16 +165,37 @@ impl Plugin for MapScriptPlugin {
             .add_message::<SpawnZombie>()
             .add_message::<ScriptText>()
             .add_message::<ScriptSound>()
+            .add_message::<ScriptAssetSound>()
             .add_message::<PlayCue>()
             .add_systems(OnEnter(GameState::Playing), (clear_stop, start_scripts.in_set(HostSimulation)).chain())
             .add_systems(Update, run_events.in_set(HostSimulation).run_if(world_runs))
-            .add_systems(Update, (notice::show, notice::show_text, play_sounds).run_if(world_runs));
+            .add_systems(Update, (notice::show, notice::show_text, play_sounds, play_asset_sounds).run_if(world_runs));
     }
 }
 
 /// Plays each sound a Script asked for, on the Host's own machine.
 fn play_sounds(mut sounds: MessageReader<ScriptSound>, mut cues: MessageWriter<PlayCue>) {
     cues.write_batch(sounds.read().map(|&ScriptSound(cue)| PlayCue::new(cue, None)));
+}
+
+/// Plays each of the Map's own sounds a Script asked for, on this machine.
+fn play_asset_sounds(
+    mut commands: Commands,
+    mut sounds: MessageReader<ScriptAssetSound>,
+    map: Option<Res<MapId>>,
+    server: Option<Res<AssetServer>>,
+    loaded: Option<Res<Assets<AudioSource>>>,
+) {
+    let (Some(map), Some(server), Some(_)) = (map, server, loaded) else {
+        sounds.clear();
+        return;
+    };
+    for &ScriptAssetSound(place) in sounds.read() {
+        if let Some(sound) = map.layout().custom.sounds.get(usize::from(place)) {
+            let settings = bevy::audio::PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.8));
+            commands.spawn((InRun, AudioPlayer::<AudioSource>::new(server.load(sound.path)), settings));
+        }
+    }
 }
 
 fn clear_stop(mut stop: ResMut<ScriptStop>) {
@@ -178,13 +225,15 @@ fn start_scripts(world: &mut World) {
 
 /// Where a Script's effects go.
 #[derive(bevy::ecs::system::SystemParam)]
-struct Effects<'w> {
+struct Effects<'w, 's> {
     bonus: MessageWriter<'w, BonusPoints>,
     open: MessageWriter<'w, OpenAllDoors>,
     power_on: MessageWriter<'w, SwitchPowerOn>,
     spawn: MessageWriter<'w, SpawnZombie>,
     text: MessageWriter<'w, ScriptText>,
     sound: MessageWriter<'w, ScriptSound>,
+    asset_sound: MessageWriter<'w, ScriptAssetSound>,
+    commands: Commands<'w, 's>,
 }
 
 /// Tells the Scripts what happened this frame (Rounds that began, Doors bought, the Power coming
@@ -197,7 +246,7 @@ fn run_events(
     round: Option<Res<Round>>,
     power: Option<Res<Power>>,
     mut was_on: Local<bool>,
-    doors: Query<&Door>,
+    mut doors: Query<(Entity, &mut Door, Has<Refused>)>,
     buyables: Query<&Buyable>,
     zoned: Query<(Entity, &PlayerZone), With<Player>>,
     mut zones: Local<HashMap<Entity, ZoneId>>,
@@ -207,7 +256,7 @@ fn run_events(
     players: Query<Entity, With<Player>>,
     mut out: Effects,
 ) {
-    let Effects { bonus, open, power_on, spawn, text, sound } = &mut out;
+    let Effects { bonus, open, power_on, spawn, text, sound, asset_sound, commands } = &mut out;
     let mut events = Vec::new();
     for _ in rounds.read() {
         if let Some(round) = round.as_ref() {
@@ -218,7 +267,7 @@ fn run_events(
         if let Ok(buyable) = buyables.get(purchase.buyable) {
             events.push(ScriptEvent::BuyableUsed { price: buyable.price.unwrap_or(0) });
         }
-        if let Some(price) = doors.get(purchase.buyable).ok().and_then(|door| door.price) {
+        if let Some(price) = doors.get(purchase.buyable).ok().and_then(|(_, door, _)| door.price) {
             events.push(ScriptEvent::DoorBought { price });
         }
     }
@@ -263,6 +312,34 @@ fn run_events(
                         sound.write(ScriptSound(cue));
                     }
                 }
+                ScriptEffect::PlayAsset(name) => {
+                    let sounds = map.as_ref().map_or(&[][..], |map| map.layout().custom.sounds);
+                    match sound_asset(sounds, &name) {
+                        Some(place) => {
+                            asset_sound.write(ScriptAssetSound(place));
+                        }
+                        None => warn!("a Script asked for the sound {name}, which the Map doesn't have (or is a start of more than one)"),
+                    }
+                }
+                ScriptEffect::DoorPrice { a, b, price } => {
+                    for entity in doors_between(map.as_deref(), &mut doors, &a, &b) {
+                        if let Ok((_, mut door, _)) = doors.get_mut(entity) {
+                            door.price = Some(u64::from(price));
+                            commands.entity(entity).insert(ScriptTuned);
+                        }
+                    }
+                }
+                ScriptEffect::DoorEnabled { a, b, on } => {
+                    for entity in doors_between(map.as_deref(), &mut doors, &a, &b) {
+                        let mut entity = commands.entity(entity);
+                        entity.insert(ScriptTuned);
+                        if on {
+                            entity.remove::<Refused>();
+                        } else {
+                            entity.insert(Refused);
+                        }
+                    }
+                }
                 ScriptEffect::SpawnZombies(count) => {
                     spawn.write_batch((0..count).map(|_| SpawnZombie {
                         kind: RequestedKind::Walker,
@@ -294,4 +371,23 @@ fn fire(scripts: &mut MapScripts, stop: &mut ScriptStop, event: ScriptEvent) -> 
             Vec::new()
         }
     }
+}
+
+/// The Doors still shut and for sale that join the Zones called `a` and `b`, either way round. A
+/// name the Map has no Zone by finds none, and is logged.
+fn doors_between(map: Option<&MapId>, doors: &mut Query<(Entity, &mut Door, Has<Refused>)>, a: &str, b: &str) -> Vec<Entity> {
+    let Some(map) = map else { return Vec::new() };
+    let zones = map.layout().zones;
+    let ids = |name: &str| -> Vec<ZoneId> { zones.iter().enumerate().filter(|(_, zone)| zone.name == name).map(|(at, _)| ZoneId(at as u8)).collect() };
+    let (from, to) = (ids(a), ids(b));
+    if from.is_empty() || to.is_empty() {
+        warn!("a Script named a Zone the Map doesn't have: {a:?} or {b:?}");
+        return Vec::new();
+    }
+    doors
+        .iter()
+        .filter(|(_, door, _)| !door.open && door.price.is_some())
+        .filter(|(_, door, _)| door.route().is_some_and(|(x, y)| (from.contains(&x) && to.contains(&y)) || (from.contains(&y) && to.contains(&x))))
+        .map(|(entity, ..)| entity)
+        .collect()
 }

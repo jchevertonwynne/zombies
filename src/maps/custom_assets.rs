@@ -446,6 +446,17 @@ pub struct CustomAssets {
     pub bed: Option<&'static str>,
     /// Sounds that play now and then, from nowhere.
     pub stings: &'static [Slot],
+    /// Every sound the Map carries, in the order `assets` lists them: what `game.play_sound` can
+    /// name by hash, and what Co-op tells a client by place in this list (ADR 0013).
+    pub sounds: &'static [CustomSound],
+}
+
+/// One of a Map's own sounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CustomSound {
+    pub hash: &'static str,
+    /// The asset path (see [`path_of`]).
+    pub path: &'static str,
 }
 
 /// The model asset of `map` that `name` (a Prop's `model`) names by hash, if it is one.
