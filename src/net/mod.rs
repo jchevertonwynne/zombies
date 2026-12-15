@@ -24,6 +24,9 @@ pub mod zombies;
 #[cfg(test)]
 mod movement;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod loopback;
+
 #[cfg(test)]
 mod tests {
     use super::link::{Event, Hub, Link};
