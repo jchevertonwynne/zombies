@@ -63,7 +63,7 @@ Run Records and settings are saved under `~/.zombies` (`%APPDATA%\zombies` on Wi
 
 ## Web build (early)
 
-The game also builds for the browser ([ADR 0012](docs/adr/0012-the-web-build-is-the-same-crate-behind-cfg.md), [#529](https://github.com/jchevertonwynne/zombies/issues/529)). It is not yet played in a browser or published anywhere, and it is solo only: no Co-op ([#716](https://github.com/jchevertonwynne/zombies/issues/716)), nothing saved between visits ([#717](https://github.com/jchevertonwynne/zombies/issues/717)), and only the Shipped Maps ([#718](https://github.com/jchevertonwynne/zombies/issues/718)).
+The game also builds for the browser ([ADR 0012](docs/adr/0012-the-web-build-is-the-same-crate-behind-cfg.md), [#529](https://github.com/jchevertonwynne/zombies/issues/529)). It is not yet played in a browser or published anywhere. Its Co-op is the same iroh link as the downloaded game's, carried by relays, so a browser and a native Player can share a Run ([ADR 0014](docs/adr/0014-coop-in-the-browser-is-iroh-over-relays.md), [#716](https://github.com/jchevertonwynne/zombies/issues/716)); that too waits on a browser to try it in.
 
 ```sh
 rustup target add wasm32-unknown-unknown

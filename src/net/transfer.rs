@@ -15,10 +15,14 @@
 //! held to its caps (a texture's size, a model's triangles) when the Map is checked to be played,
 //! which the Room does as soon as the transfer is done (`library::here`), so a Host can't send a
 //! Player a file that is more than a Map may hold.
+//!
+//! Every file goes through `storage::vfs`, so the web build keeps its transfers in `localStorage`
+//! as it does its own Custom Maps (ADR 0014). The one difference is an asset on its way in: natively
+//! it is written to its `.part` file a piece at a time, and in a browser, where a key can't be
+//! appended to, it is held in memory until it is whole.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -30,6 +34,7 @@ use crate::storage::map_file::load::{self, ASSETS_DIR, MAP_RON, MAX_ASSET_BYTES,
 use crate::storage::map_file::model::{AssetRef, MapFile};
 use crate::storage::map_file::{Hashing, MapHash};
 use crate::storage::records::MapKey;
+use crate::storage::vfs;
 
 /// How many pieces one Player is sent each time the Room is polled.
 pub const BURST: usize = 4;
@@ -47,7 +52,7 @@ impl Served {
     /// names, as the Player will check what it gets.
     fn open(room: &RoomMap, save_dir: Option<&Path>) -> Option<Self> {
         let loaded = library::locate(room, save_dir)?;
-        let ron = fs::read(loaded.dir.join(MAP_RON)).ok()?;
+        let ron = vfs::read(&loaded.dir.join(MAP_RON)).ok()?;
         let hashes = loaded.map.assets.iter().map(|asset| asset.hash.parse::<MapHash>()).collect::<Result<Vec<_>, _>>().ok()?;
         (MapHash::of(&ron, hashes) == loaded.hash).then(|| Served {
             hash: *loaded.hash.as_bytes(),
@@ -62,7 +67,7 @@ impl Served {
 /// asks for it); an asset is read from disk a piece at a time, so a big one is never held in memory.
 enum Source {
     Bytes(Arc<Vec<u8>>),
-    Disk { file: File, len: usize },
+    Disk { file: Box<dyn Read + Send + Sync>, len: usize },
 }
 
 impl Source {
@@ -127,10 +132,13 @@ impl Sender {
                 continue;
             };
             // Hashed as it is wanted, a piece at a time, so a file changed since the Map was opened
-            // isn't sent; then read from the start again as it is sent.
-            let Ok(mut file) = File::open(served.dir.join(ASSETS_DIR).join(asset.file_name())) else { continue };
-            let Ok((read, len)) = MapHash::of_reader(&mut file) else { continue };
-            if read.as_bytes() == hash && len <= MAX_ASSET_BYTES && file.seek(SeekFrom::Start(0)).is_ok() {
+            // isn't sent; then read from the start again as it is sent (the Player hashes it again).
+            let path = served.dir.join(ASSETS_DIR).join(asset.file_name());
+            let Ok((read, len)) = vfs::open(&path).and_then(MapHash::of_reader) else { continue };
+            if read.as_bytes() == hash
+                && len <= MAX_ASSET_BYTES
+                && let Ok(file) = vfs::open(&path)
+            {
                 found.push(Outgoing { map, file: Wanted::Asset(*hash), source: Source::Disk { file, len: len as usize }, at: 0 });
             }
         }
@@ -203,15 +211,57 @@ struct Part {
     total: Option<u32>,
 }
 
-/// An asset still to come. It is written to disk as its pieces arrive and hashed on the way, so
-/// one is never held whole in memory.
+/// An asset still to come. It is kept as its pieces arrive (`PartFile`) and hashed on the way.
 struct Missing {
     asset: AssetRef,
     total: Option<u32>,
     got: u32,
     /// Opened when its first piece arrives.
-    file: Option<File>,
+    file: Option<PartFile>,
     hashing: Hashing,
+}
+
+/// An asset's bytes as they arrive. Natively they are written to its `.part` file at once, so a big
+/// one is never held whole in memory.
+#[cfg(not(target_arch = "wasm32"))]
+struct PartFile(std::fs::File);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PartFile {
+    fn create(part: &Path) -> std::io::Result<Self> {
+        std::fs::File::create(part).map(PartFile)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        std::io::Write::write_all(&mut self.0, bytes)
+    }
+
+    /// It is whole and has hashed right: it takes its own name.
+    fn finish(self, part: &Path, whole: &Path) -> std::io::Result<()> {
+        drop(self.0);
+        vfs::rename(part, whole)
+    }
+}
+
+/// An asset's bytes as they arrive. In a browser a file is one `localStorage` value, which can't be
+/// appended to, so they are held here and written once, when whole (a browser's Maps are small).
+#[cfg(target_arch = "wasm32")]
+struct PartFile(Vec<u8>);
+
+#[cfg(target_arch = "wasm32")]
+impl PartFile {
+    fn create(_part: &Path) -> std::io::Result<Self> {
+        Ok(PartFile(Vec::new()))
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn finish(self, _part: &Path, whole: &Path) -> std::io::Result<()> {
+        vfs::write(whole, &self.0)
+    }
 }
 
 impl Missing {
@@ -249,7 +299,7 @@ pub struct Fetch {
 impl Drop for Fetch {
     fn drop(&mut self) {
         // Nothing half-received is left behind: after a move to the cache there is nothing to remove.
-        let _ = fs::remove_dir_all(&self.incoming);
+        let _ = vfs::remove_dir_all(&self.incoming);
     }
 }
 
@@ -258,7 +308,7 @@ impl Fetch {
     pub fn start(room: RoomMap, save_dir: &Path) -> Option<Self> {
         let hash = MapHash::from_bytes(room.hash?);
         let incoming = save_dir.join("incoming").join(hash.to_string());
-        let _ = fs::remove_dir_all(&incoming);
+        let _ = vfs::remove_dir_all(&incoming);
         Some(Fetch {
             room,
             hash,
@@ -319,8 +369,8 @@ impl Fetch {
                         return Err(format!("an asset didn't hash to {hash}"));
                     }
                     let (part, whole) = load::asset_paths(&self.incoming, &missing.asset).map_err(|error| error.to_string())?;
-                    drop(missing.file);
-                    fs::rename(part, whole).map_err(|error| error.to_string())?;
+                    let file = missing.file.expect("its first piece opened it");
+                    file.finish(&part, &whole).map_err(|error| error.to_string())?;
                     if self.missing.is_empty() {
                         self.finish()?;
                         fed.done = true;
@@ -364,7 +414,7 @@ impl Fetch {
         if MapKey::of(&map) != self.room.key {
             return Err("the Host's map.ron is another Map than the Room named".into());
         }
-        fs::create_dir_all(self.incoming.join(ASSETS_DIR)).map_err(|error| error.to_string())?;
+        vfs::create_dir_all(&self.incoming.join(ASSETS_DIR)).map_err(|error| error.to_string())?;
         let mut ask = Vec::new();
         for (asset, hash) in map.assets.iter().zip(assets) {
             if self.missing.contains_key(&hash) {
@@ -389,16 +439,16 @@ impl Fetch {
     fn have(&self, asset: &AssetRef) -> Option<Vec<u8>> {
         let name = asset.file_name();
         let mut places = vec![load::player_map_dir(&self.save_dir, self.room.key.id)];
-        if let Ok(cached) = fs::read_dir(self.save_dir.join("cache")) {
-            places.extend(cached.filter_map(Result::ok).map(|entry| entry.path()));
+        if let Ok(cached) = vfs::list(&self.save_dir.join("cache")) {
+            places.extend(cached);
         }
         places.into_iter().find_map(|place| {
             let path = place.join(ASSETS_DIR).join(&name);
-            let meta = fs::symlink_metadata(&path).ok()?;
-            if !meta.is_file() || meta.len() > MAX_ASSET_BYTES {
+            // Only a plain file (natively, not a link to one), and not one over the cap.
+            if vfs::file_len(&path).ok()? > MAX_ASSET_BYTES {
                 return None;
             }
-            let bytes = fs::read(&path).ok()?;
+            let bytes = vfs::read(&path).ok()?;
             (MapHash::of_bytes(&bytes).to_string() == asset.hash).then_some(bytes)
         })
     }
@@ -407,18 +457,18 @@ impl Fetch {
     /// File (which checks every hash again) and moved into the cache.
     fn finish(&mut self) -> Result<(), String> {
         let io = |error: std::io::Error| error.to_string();
-        fs::write(self.incoming.join(MAP_RON), &self.ron.bytes).map_err(io)?;
+        vfs::write(&self.incoming.join(MAP_RON), &self.ron.bytes).map_err(io)?;
         let loaded = load::load_dir(&self.incoming, MapSource::Cache).map_err(|error| error.to_string())?;
         if loaded.hash != self.hash {
             return Err("the Map received isn't the one the Room named".into());
         }
         let target = load::cache_map_dir(&self.save_dir, self.hash);
-        if target.exists() {
+        if vfs::exists(&target) {
             // Already cached, by another route: the same version, which is all that is wanted.
             return Ok(());
         }
-        fs::create_dir_all(target.parent().expect("the cache is inside the save folder")).map_err(io)?;
-        fs::rename(&self.incoming, &target).map_err(io)
+        vfs::create_dir_all(target.parent().expect("the cache is inside the save folder")).map_err(io)?;
+        vfs::rename(&self.incoming, &target).map_err(io)
     }
 }
 
@@ -452,10 +502,10 @@ fn append_to_disk(missing: &mut Missing, piece: &Piece, incoming: &Path, limit: 
     }
     if missing.file.is_none() {
         let (part, _) = load::asset_paths(incoming, &missing.asset).map_err(|error| error.to_string())?;
-        missing.file = Some(File::create(part).map_err(|error| error.to_string())?);
+        missing.file = Some(PartFile::create(&part).map_err(|error| error.to_string())?);
     }
     let file = missing.file.as_mut().expect("it was just opened");
-    file.write_all(&piece.bytes).map_err(|error| error.to_string())?;
+    file.write(&piece.bytes).map_err(|error| error.to_string())?;
     missing.hashing.update(&piece.bytes);
     missing.got += piece.bytes.len() as u32;
     Ok((missing.got, piece.total))
@@ -464,6 +514,7 @@ fn append_to_disk(missing: &mut Missing, piece: &Piece, incoming: &Path, limit: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::maps::library::tests::fork_of_the_greybox;
     use crate::storage::map_file::model::AssetKind;
     use crate::storage::save::tests::TempDir;

@@ -29,7 +29,7 @@ pub trait Vfs {
     /// The whole file.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// A reader over the file, for hashing it in chunks.
-    fn open(&self, path: &Path) -> io::Result<Box<dyn Read>>;
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send + Sync>>;
     /// The size of a plain file. `NotFound` if there is none, `InvalidInput` if it isn't a plain
     /// file (a folder, or a symlink, which is never followed).
     fn file_len(&self, path: &Path) -> io::Result<u64>;
@@ -59,7 +59,7 @@ impl Vfs for NativeFs {
         std::fs::read(path)
     }
 
-    fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send + Sync>> {
         Ok(Box::new(std::fs::File::open(path)?))
     }
 
@@ -160,8 +160,8 @@ impl<K: KeyValue> Vfs for KvFs<K> {
         self.get(path)?.ok_or_else(|| not_found(path))
     }
 
-    fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
-        self.read(path).map(|bytes| Box::new(Cursor::new(bytes)) as Box<dyn Read>)
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send + Sync>> {
+        self.read(path).map(|bytes| Box::new(Cursor::new(bytes)) as Box<dyn Read + Send + Sync>)
     }
 
     fn file_len(&self, path: &Path) -> io::Result<u64> {
@@ -339,7 +339,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     backend().read(path)
 }
 
-pub fn open(path: &Path) -> io::Result<Box<dyn Read>> {
+pub fn open(path: &Path) -> io::Result<Box<dyn Read + Send + Sync>> {
     backend().open(path)
 }
 
