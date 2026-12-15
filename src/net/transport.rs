@@ -83,6 +83,8 @@ fn quality(connection: &Connection) -> Option<Quality> {
 pub struct Transport {
     /// The Host this end dials, if it is a Player's.
     dial: Option<String>,
+    /// Whether this end stays on this machine: no relays, dialled by the address it binds.
+    local: bool,
     out: UnboundedSender<Out>,
     events: Mutex<Receiver<Event>>,
     /// What other games dial to reach this one, once it is known.
@@ -101,7 +103,24 @@ impl Transport {
         Self::start(Some(address.to_string()))
     }
 
+    /// A Host's end that is dialled over this machine's loopback only, with no relay or lookup, so
+    /// that tests can run a real Host and Player over real sockets with no network.
+    #[cfg(test)]
+    pub fn host_local() -> Self {
+        Self::begin(None, true)
+    }
+
+    /// A Player's end dialling a `host_local`'s `address` over loopback.
+    #[cfg(test)]
+    pub fn join_local(address: &str) -> Self {
+        Self::begin(Some(address.to_string()), true)
+    }
+
     fn start(dial: Option<String>) -> Self {
+        Self::begin(dial, false)
+    }
+
+    fn begin(dial: Option<String>, local: bool) -> Self {
         let (out, outgoing) = unbounded_channel();
         let (tell, events) = channel();
         let dialled = dial.clone();
@@ -111,8 +130,8 @@ impl Transport {
         let measuring = measured.clone();
         runtime().spawn(async move {
             let ran = match dial {
-                Some(host) => join(&host, outgoing, tell.clone(), measuring).await,
-                None => host(outgoing, tell.clone(), known, measuring).await,
+                Some(host) => join(&host, local, outgoing, tell.clone(), measuring).await,
+                None => host(local, outgoing, tell.clone(), known, measuring).await,
             };
             if let Err(error) = ran {
                 let _ = tell.send(Event::Failed(format!("{error:#}")));
@@ -120,6 +139,7 @@ impl Transport {
         });
         Transport {
             dial: dialled,
+            local,
             out,
             events: Mutex::new(events),
             address,
@@ -158,7 +178,7 @@ impl Link for Transport {
             return false;
         };
         // Letting go of the old end closes what is left of its connection.
-        *self = Self::start(Some(host));
+        *self = Self::begin(Some(host), self.local);
         true
     }
 }
@@ -190,7 +210,21 @@ fn quic() -> Result<QuicTransportConfig> {
         .build())
 }
 
-async fn endpoint() -> Result<Endpoint> {
+async fn endpoint(local: bool) -> Result<Endpoint> {
+    #[cfg(test)]
+    if local {
+        use iroh::RelayMode;
+        return Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .transport_config(quic()?)
+            .alpns(vec![ALPN.to_vec()])
+            .bind_addr("127.0.0.1:0")
+            .context("a loopback address")?
+            .bind()
+            .await
+            .context("opening the loopback network");
+    }
+    let _ = local;
     Endpoint::builder(presets::N0)
         .transport_config(quic()?)
         .alpns(vec![ALPN.to_vec()])
@@ -248,13 +282,23 @@ async fn read(
 
 async fn join(
     host: &str,
+    local: bool,
     mut outgoing: UnboundedReceiver<Out>,
     tell: Sender<Event>,
     measured: Measured,
 ) -> Result<()> {
+    // A local host's address is its key and the socket it listens on, `key@ip:port`.
+    let (host, direct) = match host.split_once('@') {
+        Some((key, socket)) => (key, Some(socket)),
+        None => (host, None),
+    };
     let host: EndpointId = host.parse().context("the host's address")?;
-    let endpoint = endpoint().await?;
-    let connection = tokio::time::timeout(DIAL_WAIT, endpoint.connect(host, ALPN))
+    let endpoint = endpoint(local).await?;
+    let mut target = iroh::EndpointAddr::new(host);
+    if let Some(socket) = direct {
+        target = target.with_ip_addr(socket.parse().context("the host's socket")?);
+    }
+    let connection = tokio::time::timeout(DIAL_WAIT, endpoint.connect(target, ALPN))
         .await
         .context("the host didn't answer")?
         .context("reaching the host")?;
@@ -307,15 +351,21 @@ async fn join(
 }
 
 async fn host(
+    local: bool,
     mut outgoing: UnboundedReceiver<Out>,
     tell: Sender<Event>,
     address: Arc<OnceLock<String>>,
     measured: Measured,
 ) -> Result<()> {
-    let endpoint = endpoint().await?;
-    // Until it has a relay to be found through, nobody could dial it.
-    endpoint.online().await;
-    let _ = address.set(endpoint.id().to_string());
+    let endpoint = endpoint(local).await?;
+    if local {
+        let socket = endpoint.bound_sockets().into_iter().next().context("a socket to listen on")?;
+        let _ = address.set(format!("{}@{socket}", endpoint.id()));
+    } else {
+        // Until it has a relay to be found through, nobody could dial it.
+        endpoint.online().await;
+        let _ = address.set(endpoint.id().to_string());
+    }
     type Players = Arc<Mutex<HashMap<Peer, (Connection, UnboundedSender<Vec<u8>>)>>>;
     let players: Players = Arc::default();
     let accepting = async {
