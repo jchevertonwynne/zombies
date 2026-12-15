@@ -631,6 +631,19 @@ pub struct Joining<L: Link> {
     checking: Option<(RoomMap, Arc<AtomicBool>)>,
 }
 
+/// Runs `job` somewhere it doesn't hold up the frame it is asked in: on its own thread natively.
+/// A browser has no threads (`std::thread::spawn` panics there), so in the web build it runs on
+/// the browser's event loop once the system asking has returned. There is only the one thread, so
+/// a big Map's check still holds up a frame by its second or so; the Room goes through the same
+/// `Checking` state as natively, and nothing panics. A Web Worker would take it off the thread
+/// (#743).
+fn off_the_frame(job: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(job);
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move { job() });
+}
+
 /// Whether this Player has the Room's Map.
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
@@ -707,7 +720,7 @@ impl<L: Link> Joining<L> {
             let over = Arc::new(AtomicBool::new(false));
             self.checking = Some((room.clone(), Arc::clone(&over)));
             self.here = None;
-            std::thread::spawn(move || {
+            off_the_frame(move || {
                 // Set whichever way the check ends, even by a panic.
                 struct Done(Arc<AtomicBool>);
                 impl Drop for Done {

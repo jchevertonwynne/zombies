@@ -7,8 +7,14 @@
 //!
 //! A Player's game opens one stream to the Host for what must arrive (each message
 //! with its length before it) and both send datagrams for what needn't. iroh wants
-//! an async runtime and the game hasn't one, so all of this runs on `runtime`'s
-//! threads and talks to the game through channels.
+//! an async runtime and the game hasn't one, so all of this runs off the frame (`spawn`)
+//! and talks to the game through channels: natively on `runtime`'s threads, and in the
+//! web build on the browser's event loop.
+//!
+//! The web build is the same code (ADR 0014). A browser can't open a UDP socket, so its
+//! endpoint reaches every other only by way of a relay, over a WebSocket; a native game it
+//! meets talks to it through that relay too. Both speak the same ALPN and wire format, so a
+//! browser and a native game can share a Run.
 //!
 //! A Host that leaves closes its connections and is heard to have `Left`; one that
 //! is only heard from no more is `Lost`, and its Player's game dials it again
@@ -27,6 +33,8 @@ use iroh::endpoint::{
     presets,
 };
 use iroh::{Endpoint, EndpointId};
+use n0_future::time::{sleep, timeout};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -43,7 +51,8 @@ const MAX_MESSAGE: usize = 64 * 1024;
 /// How long a game is given to reach its Host.
 const DIAL_WAIT: Duration = Duration::from_secs(20);
 
-/// The threads everything that waits on the network runs on.
+/// The threads everything that waits on the network runs on, natively.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -56,6 +65,21 @@ pub fn runtime() -> &'static Runtime {
             .build()
             .expect("threads for the network")
     })
+}
+
+/// Runs `work` off the frame until it ends: on `runtime`'s threads natively, and on the
+/// browser's event loop in the web build, where there are no threads to run it on. Inside it
+/// (natively on `runtime`), `n0_future`'s `spawn`, `sleep` and `timeout` work on either.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn(work: impl Future<Output = ()> + Send + 'static) {
+    runtime().spawn(work);
+}
+
+/// Runs `work` off the frame until it ends: on `runtime`'s threads natively, and on the
+/// browser's event loop in the web build, where there are no threads to run it on.
+#[cfg(target_arch = "wasm32")]
+pub fn spawn(work: impl Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(work);
 }
 
 /// How often the ways to the other games are looked at.
@@ -84,6 +108,7 @@ pub struct Transport {
     /// The Host this end dials, if it is a Player's.
     dial: Option<String>,
     /// Whether this end stays on this machine: no relays, dialled by the address it binds.
+    #[cfg(test)]
     local: bool,
     out: UnboundedSender<Out>,
     events: Mutex<Receiver<Event>>,
@@ -103,8 +128,8 @@ impl Transport {
         Self::start(Some(address.to_string()))
     }
 
-    /// A Host's end that is dialled over this machine's loopback only, with no relay or lookup, so
-    /// that tests can run a real Host and Player over real sockets with no network.
+    /// A Host's end dialled over this machine's loopback only, with no relay or lookup, so tests
+    /// can run a real Host and Player over real sockets with no network.
     #[cfg(test)]
     pub fn host_local() -> Self {
         Self::begin(None, true)
@@ -128,7 +153,7 @@ impl Transport {
         let known = address.clone();
         let measured = Measured::default();
         let measuring = measured.clone();
-        runtime().spawn(async move {
+        spawn(async move {
             let ran = match dial {
                 Some(host) => join(&host, local, outgoing, tell.clone(), measuring).await,
                 None => host(local, outgoing, tell.clone(), known, measuring).await,
@@ -139,6 +164,7 @@ impl Transport {
         });
         Transport {
             dial: dialled,
+            #[cfg(test)]
             local,
             out,
             events: Mutex::new(events),
@@ -178,7 +204,11 @@ impl Link for Transport {
             return false;
         };
         // Letting go of the old end closes what is left of its connection.
-        *self = Self::begin(Some(host), self.local);
+        #[cfg(test)]
+        let local = self.local;
+        #[cfg(not(test))]
+        let local = false;
+        *self = Self::begin(Some(host), local);
         true
     }
 }
@@ -298,7 +328,7 @@ async fn join(
     if let Some(socket) = direct {
         target = target.with_ip_addr(socket.parse().context("the host's socket")?);
     }
-    let connection = tokio::time::timeout(DIAL_WAIT, endpoint.connect(target, ALPN))
+    let connection = timeout(DIAL_WAIT, endpoint.connect(target, ALPN))
         .await
         .context("the host didn't answer")?
         .context("reaching the host")?;
@@ -311,7 +341,7 @@ async fn join(
         .await
         .context("greeting the host")?;
     let (messages, queued) = unbounded_channel();
-    tokio::spawn(write(send, queued));
+    n0_future::task::spawn(write(send, queued));
     tell.send(Event::Joined(HOST))?;
     let reading = read(HOST, connection.clone(), receive, tell.clone());
     let writing = async {
@@ -328,7 +358,7 @@ async fn join(
             if let Some(quality) = quality(&connection) {
                 measured.lock().unwrap().insert(HOST, quality);
             }
-            tokio::time::sleep(MEASURED_EVERY).await;
+            sleep(MEASURED_EVERY).await;
         }
     };
     tokio::select! {
@@ -373,7 +403,7 @@ async fn host(
         while let Some(incoming) = endpoint.accept().await {
             joined += 1;
             let (peer, players, tell) = (joined, players.clone(), tell.clone());
-            tokio::spawn(async move {
+            n0_future::task::spawn(async move {
                 let met = async {
                     let connection = incoming.await.context("a player connecting")?;
                     let (send, mut receive) =
@@ -387,7 +417,7 @@ async fn host(
                         bail!("a greeting of {greeting:?}");
                     }
                     let (messages, queued) = unbounded_channel();
-                    tokio::spawn(write(send, queued));
+                    n0_future::task::spawn(write(send, queued));
                     players
                         .lock()
                         .unwrap()
@@ -431,7 +461,7 @@ async fn host(
                 .filter_map(|(peer, (connection, _))| Some((*peer, quality(connection)?)))
                 .collect();
             *measured.lock().unwrap() = now;
-            tokio::time::sleep(MEASURED_EVERY).await;
+            sleep(MEASURED_EVERY).await;
         }
     };
     tokio::select! {
