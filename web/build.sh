@@ -26,6 +26,26 @@ if [[ "$have" != "$wanted" ]]; then
   exit 1
 fi
 
+# ring (a dependency) compiles C for wasm32, and Apple's clang has no wasm backend, so the link
+# fails with undefined ring_core_* symbols. If the C compiler cannot target wasm32, use Homebrew's
+# LLVM, or stop and say so.
+cc_wasm="${CC_wasm32_unknown_unknown:-${CC:-cc}}"
+if ! printf 'int main(void){return 0;}\n' | "$cc_wasm" --target=wasm32-unknown-unknown -c -x c - -o /dev/null >/dev/null 2>&1; then
+  llvm=""
+  for prefix in /opt/homebrew/opt/llvm /usr/local/opt/llvm; do
+    if [[ -x "$prefix/bin/clang" && -x "$prefix/bin/llvm-ar" ]]; then llvm="$prefix"; break; fi
+  done
+  if [[ -z "$llvm" ]]; then
+    echo "the C compiler ('$cc_wasm') cannot target wasm32 (Apple's clang can't), and ring needs one:" >&2
+    echo "  brew install llvm" >&2
+    echo "then run this script again (see docs/web.md)." >&2
+    exit 1
+  fi
+  export CC_wasm32_unknown_unknown="$llvm/bin/clang"
+  export AR_wasm32_unknown_unknown="$llvm/bin/llvm-ar"
+  echo "using $llvm for C code built for wasm32" >&2
+fi
+
 # CARGO_BUILD_TARGET may name the native target (see the Mac's ~/.zshrc); --target wins over it.
 cargo build --profile "$profile" --target wasm32-unknown-unknown
 dir="$profile"

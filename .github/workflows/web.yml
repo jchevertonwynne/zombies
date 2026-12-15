@@ -50,6 +50,28 @@ jobs:
       - name: Check for wasm32
         run: cargo check --target wasm32-unknown-unknown --locked
 
+  # `cargo check` never links, so link errors (ring's C for wasm32, #719) only show in a real build.
+  # Manual runs link in `build` below.
+  link:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32-link
+      # ubuntu-latest's clang targets wasm32; make sure it and llvm-ar are there.
+      - name: Install clang and llvm
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+      - name: Build (and link) for wasm32
+        run: cargo build --target wasm32-unknown-unknown --locked
+
   build:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
