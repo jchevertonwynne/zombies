@@ -109,6 +109,17 @@ impl Resolve<'_> {
         if look.floating_pages > 200 {
             self.refuse("the Map floats more than 200 pages");
         }
+        if let Some(spill) = &look.flood_spill {
+            let unit = |fall: [f32; 2]| finite(&fall) && (fall[0].abs() + fall[1].abs() - 1.0).abs() < 1e-4 && (fall[0] == 0.0 || fall[1] == 0.0);
+            let patch_wrong = |patch: &model::SpillPatch| {
+                !finite(&[patch.min[0], patch.min[1], patch.max[0], patch.max[1], patch.floor]) || patch.min[0] >= patch.max[0] || patch.min[1] >= patch.max[1] || patch.fall.is_some_and(|fall| !unit(fall))
+            };
+            if self.map.zones.get(usize::from(spill.zone)).is_none_or(|zone| zone.pools.is_empty()) {
+                self.refuse("the flood spill carries on a Pool in a Zone that has none");
+            } else if spill.patches.iter().any(patch_wrong) {
+                self.refuse("a sheet of the flood spill isn't a rectangle sloping along an axis");
+            }
+        }
         if let Some(mark) = &look.tide_mark {
             let flat = |band: &model::TideBand| (band.from[0] - band.to[0]).abs() < 1e-4 || (band.from[1] - band.to[1]).abs() < 1e-4;
             if usize::from(mark.zone) >= self.map.zones.len() {
@@ -151,7 +162,7 @@ mod tests {
     #[test]
     fn dressing_that_cant_be_drawn_is_refused() {
         type Change = fn(&mut MapFile);
-        let cases: [(&str, Change); 9] = [
+        let cases: [(&str, Change); 11] = [
             ("isn't a glTF", |map| map.look.garnish[0].parts[0].item = GarnishItem::Model("../secrets.gltf".into())),
             ("there is no Prop called", |map| map.look.garnish[0].kind = "Dragon".into()),
             ("garnish rule is in Zone 99", |map| map.look.garnish[0].zones.push(99)),
@@ -160,6 +171,8 @@ mod tests {
             ("unit direction", |map| map.look.daylight.as_mut().map(|daylight: &mut Daylight| daylight.gratings[0].into = [0.0, 0.0]).unwrap()),
             ("lattice", |map| map.look.lattices.push([1.0, 1.0, 0.0, 0.0])),
             ("along an axis", |map| map.look.tide_mark.as_mut().unwrap().bands.push(TideBand { from: [0.0, 0.0], to: [1.0, 1.0], high: None })),
+            ("Pool in a Zone that has none", |map| map.look.flood_spill.as_mut().unwrap().zone = 0),
+            ("sloping along an axis", |map| map.look.flood_spill.as_mut().unwrap().patches[1].fall = Some([0.6, 0.8])),
             ("more than 200 pages", |map| map.look.floating_pages = 1000),
         ];
         for (why, change) in cases {

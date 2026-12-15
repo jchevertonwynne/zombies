@@ -446,6 +446,11 @@ pub fn drifters(pool: &Pool, keep_out: &[(Vec2, Vec2)], reach: f32, count: usize
     out
 }
 
+/// The material of a Shallow pool's surface under `look`, for water drawn beside it that must match (the Archive's flood spill).
+pub(crate) fn shallow_material(look: &crate::maps::look::Look) -> StandardMaterial {
+    surface_material(water_colour(look, SHALLOW))
+}
+
 fn surface_material(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour,

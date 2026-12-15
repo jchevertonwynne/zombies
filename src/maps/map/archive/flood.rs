@@ -10,7 +10,7 @@
 //! the ripples are code-built, the pages are `DecalPiece`s that wait for their file or are left
 //! out, and the tide mark is a textured box that stays plain paint until its material loads.
 
-use crate::storage::map_file::model::TideMark;
+use crate::storage::map_file::model::{SpillPatch, TideMark};
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::light::NotShadowCaster;
@@ -123,8 +123,9 @@ impl FloatingPage {
     }
 }
 
-/// Builds the pages and the ripple rings.
+/// Builds the pages, the ripple rings and the spill.
 pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, layout: &Layout) {
+    spawn_spill(commands, meshes, materials, layout);
     for page in pages(layout) {
         commands.spawn((InRun, DecalPiece(Decal::Page), page.transform(0.0), page));
     }
@@ -141,6 +142,62 @@ pub fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut
             NotShadowCaster,
         ));
     }
+}
+
+// ---------------------------------------------------------------- The spill
+
+/// How far over the floor a sheet of spill ends where it thins out.
+const SPILL_LIFT: f32 = 0.02;
+
+/// The corners of a sheet of spill, in order round it, with the Pool's surface at `surface`. Level, all four are at
+/// `surface`; with a `fall` the two on the side it runs away from are at `surface` and the other two at `patch.floor`
+/// (a hand's width over it).
+pub fn spill_corners(patch: &SpillPatch, surface: f32) -> [Vec3; 4] {
+    let (min, max) = (Vec2::from(patch.min), Vec2::from(patch.max));
+    let low = patch.floor + SPILL_LIFT;
+    let height = |corner: Vec2| match patch.fall.map(Vec2::from) {
+        None => surface,
+        Some(fall) => {
+            let middle = (min + max) / 2.0;
+            if (corner - middle).dot(fall) > 0.0 { low } else { surface }
+        }
+    };
+    [Vec2::new(min.x, min.y), Vec2::new(max.x, min.y), Vec2::new(max.x, max.y), Vec2::new(min.x, max.y)].map(|corner| Vec3::new(corner.x, height(corner), corner.y))
+}
+
+/// The height of the spill over (x, z) if a sheet of it is there.
+pub fn spill_height_at(patch: &SpillPatch, surface: f32, at: Vec2) -> Option<f32> {
+    let (min, max) = (Vec2::from(patch.min), Vec2::from(patch.max));
+    if !(at.cmpge(min).all() && at.cmple(max).all()) {
+        return None;
+    }
+    let Some(fall) = patch.fall.map(Vec2::from) else { return Some(surface) };
+    let (lo, hi) = if fall.x != 0.0 { (min.x, max.x) } else { (min.y, max.y) };
+    let along = if fall.x + fall.y > 0.0 { (at.dot(fall.abs()) - lo) / (hi - lo) } else { (hi - at.dot(fall.abs())) / (hi - lo) };
+    let along = along.clamp(0.0, 1.0);
+    Some(surface + (patch.floor + SPILL_LIFT - surface) * along)
+}
+
+/// Draws the spill (`look.flood_spill`): each sheet continues the first Pool's surface past its edge, in its own material.
+/// Only drawn: no collider, and `water_at` doesn't see it, so nothing about walking or wading changes.
+fn spawn_spill(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, layout: &Layout) {
+    let Some(spill) = &layout.file.map.look.flood_spill else { return };
+    let Some(pool) = layout.water.iter().find(|pool| pool.zone == ZoneId(spill.zone)) else { return };
+    let surface = pool.surface(layout.canals(), Default::default());
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut indices = Vec::new();
+    for patch in &spill.patches {
+        let first = positions.len() as u32;
+        positions.extend(spill_corners(patch, surface).map(|corner| corner.to_array()));
+        indices.extend([first, first + 2, first + 1, first, first + 3, first + 2]);
+    }
+    let count = positions.len();
+    let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; count])
+        .with_inserted_indices(bevy::mesh::Indices::U32(indices));
+    commands.spawn((InRun, Mesh3d(meshes.add(mesh)), MeshMaterial3d(materials.add(crate::maps::water::shallow_material(&layout.look))), Transform::default(), NotShadowCaster));
 }
 
 /// The pages drift and bob.
@@ -350,6 +407,151 @@ mod tests {
             for door_at in [Vec2::new(20.0, 10.0), Vec2::new(-10.0, 20.0), Vec2::new(10.0, 20.0)] {
                 assert!(!(door_at.cmpgt(centre - half).all() && door_at.cmplt(centre + half).all()), "a band crosses the doorway at {door_at}");
             }
+        }
+    }
+
+    // ------------------------------------------------------------ The spill (#655)
+
+    /// The highest floor under (x, z) up to a metre over the Pool's surface: a Zone's floor, its sunken part or one of its ramps.
+    fn ground(at: Vec2) -> Option<f32> {
+        let layout = archive();
+        layout
+            .file
+            .map
+            .zones
+            .iter()
+            .flat_map(|zone| std::iter::once(&zone.floor).chain(&zone.sunken).chain(zone.ramps.iter().map(|ramp| &ramp.footprint)))
+            .filter_map(|footprint| footprint.height_at(at))
+            .filter(|&height| height < layout.water[0].surface(layout.canals(), Default::default()) + 1.0)
+            .reduce(f32::max)
+    }
+
+    fn spill() -> &'static crate::storage::map_file::model::FloodSpill {
+        archive().file.map.look.flood_spill.as_ref().expect("a flood spill")
+    }
+
+    /// Every way through the Pool's walls at the floor of its bed: where the water would flow on. (Doors high on the same
+    /// walls, onto other storeys, are left out.)
+    fn doorways() -> Vec<(Vec2, Vec2, Vec2)> {
+        let layout = archive();
+        let pool = layout.water[0];
+        let geometry = &layout.file.geometry;
+        let cuts = geometry.doors.iter().map(|door| (door.run, door.cut)).chain(geometry.openings.iter().map(|opening| (opening.run, opening.cut)));
+        cuts.filter_map(|(run, cut)| {
+            let (wet, dry) = (run.point(cut.middle(), 0.6), run.point(cut.middle(), -0.6));
+            let (wet, dry) = if pool.covers(wet) && !pool.covers(dry) { (wet, dry) } else if pool.covers(dry) && !pool.covers(wet) { (dry, wet) } else { return None };
+            ((cut.bottom - pool.bed).abs() < 0.5).then(|| {
+                let middle = run.point(cut.middle(), 0.0);
+                let _ = (wet, dry);
+                (middle, run.point(cut.start, 0.0), run.point(cut.end, 0.0))
+            })
+        })
+        .collect()
+    }
+
+    fn inside(patch: &SpillPatch, at: Vec2) -> bool {
+        const EPS: f32 = 0.01;
+        at.cmpge(Vec2::from(patch.min) - Vec2::splat(EPS)).all() && at.cmple(Vec2::from(patch.max) + Vec2::splat(EPS)).all()
+    }
+
+    #[test]
+    fn every_doorway_the_pool_would_flow_through_has_water_running_on_from_its_surface() {
+        let layout = archive();
+        let pool = layout.water[0];
+        let surface = pool.surface(layout.canals(), Default::default());
+        let doorways = doorways();
+        // D9, D10, the Power Door and the Well Stair's foot.
+        assert_eq!(doorways.len(), 4, "{doorways:?}");
+        for (middle, from, to) in doorways {
+            let patch = spill().patches.iter().find(|patch| inside(patch, from) && inside(patch, to) && inside(patch, middle)).unwrap_or_else(|| panic!("the doorway at {middle} has no spill"));
+            // It starts on the Pool's own edge, at the Pool's own height, so the two surfaces are one.
+            assert!(pool.covers(middle), "{middle}");
+            let at_door = spill_height_at(patch, surface, middle).unwrap();
+            assert!((at_door - surface).abs() < 1e-4, "{middle}: {at_door} against {surface}");
+        }
+    }
+
+    #[test]
+    fn the_spill_shows_no_void_and_never_lies_under_the_floor_or_deeper_than_the_pool() {
+        let layout = archive();
+        let pool = layout.water[0];
+        let surface = pool.surface(layout.canals(), Default::default());
+        for patch in &spill().patches {
+            let (min, max) = (Vec2::from(patch.min), Vec2::from(patch.max));
+            let mut samples = 0;
+            let mut at = min;
+            while at.x <= max.x + 1e-4 {
+                at.y = min.y;
+                while at.y <= max.y + 1e-4 {
+                    let at_here = at.min(max);
+                    let water = spill_height_at(patch, surface, at_here).expect("inside");
+                    let floor = ground(at_here).unwrap_or_else(|| panic!("the spill at {at_here} shows void: no floor under it"));
+                    assert!(floor <= water + 1e-3, "the floor at {at_here} ({floor}) pokes over the spill ({water}) as a hole");
+                    assert!(water - floor <= surface - pool.bed + 1e-3, "the spill at {at_here} is deeper than the Pool");
+                    samples += 1;
+                    at.y += 0.1;
+                }
+                at.x += 0.1;
+            }
+            assert!(samples > 10);
+        }
+    }
+
+    #[test]
+    fn each_sheet_runs_on_from_the_pools_edge_and_none_overlaps_it() {
+        let pool = archive().water[0];
+        for (n, patch) in spill().patches.iter().enumerate() {
+            let (min, max) = (Vec2::from(patch.min), Vec2::from(patch.max));
+            let overlap = min.x < pool.max.x && max.x > pool.min.x && min.y < pool.max.y && max.y > pool.min.y;
+            assert!(!overlap, "{patch:?} lies over the Pool");
+            let touches = |a: f32, b: f32| (a - b).abs() < 1e-3;
+            let along_x = min.y < pool.max.y && max.y > pool.min.y && (touches(max.x, pool.min.x) || touches(min.x, pool.max.x));
+            let along_z = min.x < pool.max.x && max.x > pool.min.x && (touches(max.y, pool.min.y) || touches(min.y, pool.max.y));
+            // Or, for the treads under the water line, the edge of an earlier sheet that does.
+            let after_another = spill().patches[..n].iter().any(|other| {
+                let (lo, hi) = (Vec2::from(other.min), Vec2::from(other.max));
+                other.fall.is_none() && patch.fall.is_none() && min.x < hi.x && max.x > lo.x && (touches(min.y, hi.y) || touches(max.y, lo.y))
+            });
+            assert!(along_x || along_z || after_another, "{patch:?} doesn't touch the Pool's edge");
+            // A fall runs away from the Pool: its high side is the one on the edge.
+            if let Some(fall) = patch.fall.map(Vec2::from) {
+                let middle = (min + max) / 2.0;
+                let pool_middle = (pool.min + pool.max) / 2.0;
+                assert!((middle - pool_middle).dot(fall) > 0.0, "{patch:?} falls toward the Pool");
+            }
+        }
+    }
+
+    #[test]
+    fn the_spill_is_only_drawn_so_walking_and_wading_stay_as_they_were() {
+        let layout = archive();
+        // Still the one Pool over the Cellar's own plan, the only water `water_at` knows.
+        assert_eq!(layout.water.len(), 1);
+        let pool = layout.water[0];
+        assert_eq!((pool.min, pool.max, pool.bed, pool.zone), (Vec2::new(-20.0, 0.0), Vec2::new(20.0, 20.0), 0.0, zones::FLOODED_CELLAR));
+        for patch in &spill().patches {
+            let middle = (Vec2::from(patch.min) + Vec2::from(patch.max)) / 2.0;
+            let feet = Vec3::new(middle.x, ground(middle).unwrap(), middle.y);
+            assert_eq!(crate::maps::water::water_at(layout, Default::default(), feet), None, "{patch:?}");
+        }
+    }
+
+    #[test]
+    fn a_level_sheet_is_at_the_surface_and_a_falling_one_thins_to_the_floor() {
+        let level = SpillPatch { min: [0.0, 0.0], max: [2.0, 1.0], fall: None, floor: 0.0 };
+        assert!(spill_corners(&level, 0.5).iter().all(|corner| corner.y == 0.5));
+        for fall in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+            let patch = SpillPatch { min: [0.0, 0.0], max: [2.0, 1.0], fall: Some(fall), floor: 0.1 };
+            let corners = spill_corners(&patch, 0.5);
+            let (high, low): (Vec<&Vec3>, Vec<&Vec3>) = corners.iter().partition(|corner| corner.y == 0.5);
+            assert_eq!((high.len(), low.len()), (2, 2), "{fall:?}");
+            assert!(low.iter().all(|corner| (corner.y - (0.1 + SPILL_LIFT)).abs() < 1e-6));
+            // The height read anywhere agrees with the corners, and runs from the surface to the floor across it.
+            for corner in corners {
+                let read = spill_height_at(&patch, 0.5, Vec2::new(corner.x, corner.z)).unwrap();
+                assert!((read - corner.y).abs() < 1e-5, "{fall:?} {corner}");
+            }
+            assert_eq!(spill_height_at(&patch, 0.5, Vec2::new(5.0, 5.0)), None);
         }
     }
 }
