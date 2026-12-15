@@ -162,11 +162,22 @@ mod tests {
         assert_eq!(why, Refusal::Version);
     }
 
+    /// The Host now tells every Player a Script's own-sound plays and Door changes
+    /// (`WorldEvent::ScriptAssetSound` and `DoorTuned`, #733), which a game on the version before,
+    /// 30, can't read, so it is refused.
+    #[test]
+    fn a_player_on_the_version_before_script_doors_and_map_sounds_is_refused() {
+        let ToPlayer::Refused(why) = join_with(30) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
     /// The Room now names its Map by key, name and hash, so that it can be a Custom Map (#567),
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 30);
+        assert_eq!(PROTOCOL, 31);
         let ToPlayer::Refused(why) = join_with(25) else {
             panic!("expected a refusal");
         };
