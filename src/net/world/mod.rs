@@ -523,6 +523,9 @@ pub fn add(app: &mut App) {
     // What the systems below read and write exists in a Run's app already; saying so again here
     // keeps them valid in an app that has only some of its machines.
     app.add_message::<Heard>()
+        .add_message::<crate::maps::script::ScriptText>()
+        .add_message::<crate::maps::script::ScriptSound>()
+        .add_message::<crate::audio::PlayCue>()
         .add_message::<RefusedByPlayer>()
         .add_message::<UseRequest>()
         .add_message::<Purchased>()
