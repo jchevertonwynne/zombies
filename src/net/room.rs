@@ -636,7 +636,7 @@ pub struct Joining<L: Link> {
 /// the browser's event loop once the system asking has returned. There is only the one thread, so
 /// a big Map's check still holds up a frame by its second or so; the Room goes through the same
 /// `Checking` state as natively, and nothing panics. A Web Worker would take it off the thread
-/// (#716's follow-up).
+/// (#743).
 fn off_the_frame(job: impl FnOnce() + Send + 'static) {
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(job);
