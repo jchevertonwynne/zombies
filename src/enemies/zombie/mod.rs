@@ -1308,6 +1308,25 @@ fn personal(entity: Entity, salt: u64) -> f32 {
     ((bits >> 40) & 0xFFFF) as f32 / 32767.5 - 1.0
 }
 
+/// How far a Zombie weaves at `secs` into the Run, as a share of `ZOMBIE_WEAVE_STRENGTH`: a
+/// number in -1..=1 that is the same for `entity` at any one time, two sines at the Zombie's own
+/// rates and phases. The Host steers every Zombie and Co-op clients are sent where it ends up, so
+/// they agree.
+pub fn weave(entity: Entity, secs: f32) -> f32 {
+    let rate = |range: (f32, f32), salt| range.0 + (range.1 - range.0) * (personal(entity, salt) * 0.5 + 0.5);
+    let phase = |salt| personal(entity, salt) * std::f32::consts::PI;
+    0.5 * ((secs * rate(ZOMBIE_WEAVE_SLOW_RATE, 3) + phase(4)).sin() + (secs * rate(ZOMBIE_WEAVE_FAST_RATE, 5) + phase(6)).sin())
+}
+
+/// `heading` (a unit vector) bent sideways by the weave `wave` (-1..=1), faded to nothing within
+/// `ZOMBIE_WEAVE_FADE_DIST` of `distance` to go; still a unit vector, and never more than
+/// `atan(ZOMBIE_WEAVE_STRENGTH)` off the line.
+pub fn weaved(heading: Vec3, wave: f32, distance: f32) -> Vec3 {
+    let across = Vec3::new(-heading.z, 0.0, heading.x);
+    let fade = (distance / ZOMBIE_WEAVE_FADE_DIST).clamp(0.0, 1.0);
+    (heading + across * wave * ZOMBIE_WEAVE_STRENGTH * fade).normalize_or_zero()
+}
+
 /// Which way a Zombie walks along the line to the Player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heading {
@@ -1457,6 +1476,14 @@ fn chase(
             route.bend_for = None;
             let skip = look_ahead(&route.waypoints, feet, |to| walk(transform.translation, to + Vec3::Y * half));
             route.waypoints.drain(..skip);
+            let line = horizontal(route.waypoints.first().copied().unwrap_or(target_feet) - feet).normalize_or_zero();
+            let across = Vec3::new(-line.z, 0.0, line.x) * ZOMBIE_WEAVE_PROBE;
+            let here = transform.translation;
+            route.weave_ok = line != Vec3::ZERO
+                && walk(here, here + across)
+                && walk(here, here - across)
+                && walk(here + across, here + across + line * ZOMBIE_WEAVE_PROBE)
+                && walk(here - across, here - across + line * ZOMBIE_WEAVE_PROBE);
         }
 
         // Its own sideways shift off the line through the next node, where there's room.
@@ -1520,6 +1547,9 @@ fn chase(
         let mut heading = horizontal(goal - feet).normalize_or_zero();
         let neighbours = positions.iter().filter(|(other, _)| *other != entity).map(|(_, at)| *at);
         heading = (heading + separation(transform.translation, neighbours) * ZOMBIE_SEPARATION_WEIGHT).normalize_or_zero();
+        if head == Heading::Toward && route.weave_ok {
+            heading = weaved(heading, weave(entity, time.elapsed_secs()), horizontal(goal - feet).length());
+        }
 
         // A Player in Last Stand is left alone: Zombies walk straight away until they're well off.
         let planted = head == Heading::Stay;
@@ -2170,6 +2200,55 @@ mod tests {
     use super::*;
 
     const STEP: f32 = 0.1;
+
+    #[test]
+    fn weave_varies_per_zombie_stays_bounded_and_is_deterministic() {
+        let (a, b) = (Entity::from_raw_u32(7).unwrap(), Entity::from_raw_u32(8).unwrap());
+        let (mut lo, mut hi, mut differs) = (f32::MAX, f32::MIN, false);
+        for i in 0..2000 {
+            let t = i as f32 * 0.05;
+            let w = weave(a, t);
+            assert!((-1.0..=1.0).contains(&w));
+            assert_eq!(w, weave(a, t), "same entity and time, same weave");
+            lo = lo.min(w);
+            hi = hi.max(w);
+            differs |= (w - weave(b, t)).abs() > 0.05;
+        }
+        assert!(lo < -0.3 && hi > 0.3, "the weave swings both ways: {lo}..{hi}");
+        assert!(differs, "two Zombies weave differently");
+    }
+
+    #[test]
+    fn a_weaved_heading_is_bounded_fades_near_the_goal_and_still_closes_in() {
+        let line = Vec3::X;
+        let cap = 1.0 / (1.0 + ZOMBIE_WEAVE_STRENGTH * ZOMBIE_WEAVE_STRENGTH).sqrt();
+        for wave in [-1.0_f32, -0.4, 0.0, 0.7, 1.0] {
+            let out = weaved(line, wave, 50.0);
+            assert!((out.length() - 1.0).abs() < 1e-4);
+            assert!(out.x >= cap - 1e-4, "it never turns off the line by more than the cap");
+        }
+        assert_eq!(weaved(line, 1.0, 0.0), line, "no weave on top of the goal");
+        assert!(weaved(line, 1.0, 1.0).z.abs() < weaved(line, 1.0, 50.0).z.abs(), "the weave fades in the last stretch");
+    }
+
+    /// Walking a straight run with the weave on, a Zombie wanders off the line but stays within a
+    /// bounded lane and arrives.
+    #[test]
+    fn a_weaving_walk_strays_a_bounded_amount_and_arrives() {
+        let e = Entity::from_raw_u32(3).unwrap();
+        let (goal, speed, dt) = (Vec3::new(40.0, 0.0, 0.0), 3.0, 1.0 / 60.0);
+        let (mut at, mut t, mut max_off) = (Vec3::ZERO, 0.0_f32, 0.0_f32);
+        while at.distance(goal) > 0.3 && t < 60.0 {
+            let line = (goal - at).normalize_or_zero();
+            let h = weaved(line, weave(e, t), at.distance(goal));
+            at += h * speed * dt;
+            t += dt;
+            max_off = max_off.max(at.z.abs());
+        }
+        assert!(at.distance(goal) <= 0.3, "it arrives, at {at}");
+        assert!(max_off > 0.1, "it strays off the straight line: {max_off}");
+        assert!(max_off < 3.0, "but only a little: {max_off}");
+    }
 
     /// Zombies that burn (a Zombie, a Hellhound) are slowed to ×0.6 while their feet are in a Lit Blaze and freed the moment the line is
     /// Shut; a Napalm, the Sapper and a Boss keep their pace.

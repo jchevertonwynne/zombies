@@ -1128,10 +1128,13 @@ fn a_zombie_rounds_the_corners_of_the_greybox_without_more_turning_than_before()
     // Map before it (a textured stair tread, a decal) shifts the path a little. Allow for that,
     // while still catching a Zombie that zig-zags more than it used to.
     const NOISE: f32 = 1.1;
+    // The weave (#590) sways a Zombie on purpose, so it turns this much more for every second walked.
+    const WEAVE_TURN_PER_SEC: f32 = 0.3;
     for ((name, trace), before) in greybox_crossing().iter().zip(before) {
         assert!(trace.len() < 60 * 45, "{name}: gave up before reaching the Player");
         let (_, turning) = trace_stats(trace);
-        assert!(turning <= before * NOISE, "{name}: turned {turning:.2} rad, was {before}");
+        let allowed = before * NOISE + WEAVE_TURN_PER_SEC * trace.len() as f32 / 60.0;
+        assert!(turning <= allowed, "{name}: turned {turning:.2} rad, was {before}, allowed {allowed:.2}");
     }
 }
 
