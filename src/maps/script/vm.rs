@@ -46,6 +46,12 @@ pub enum ScriptEvent {
     PowerOn,
     /// A Zombie died: `game.on("zombie_killed", function(headshot) ... end)`.
     ZombieKilled { headshot: bool },
+    /// A Player walked into the Zone called `zone`: `game.on("zone_entered", function(zone) ... end)`.
+    /// Told when a Player's Zone changes, not when the Run puts them in the first one.
+    ZoneEntered { zone: &'static str },
+    /// A Buyable was used (bought, or pressed like the Power Switch): `game.on("buyable_used",
+    /// function(price) ... end)`, `price` 0 when it has none. A Door bought is this and `door_bought`.
+    BuyableUsed { price: u64 },
 }
 
 impl ScriptEvent {
@@ -56,16 +62,24 @@ impl ScriptEvent {
             ScriptEvent::DoorBought { .. } => "door_bought",
             ScriptEvent::PowerOn => "power_on",
             ScriptEvent::ZombieKilled { .. } => "zombie_killed",
+            ScriptEvent::ZoneEntered { .. } => "zone_entered",
+            ScriptEvent::BuyableUsed { .. } => "buyable_used",
         }
     }
 }
 
 /// The names `game.on` accepts.
-const EVENTS: &[&str] = &["round_started", "door_bought", "power_on", "zombie_killed"];
+const EVENTS: &[&str] = &["round_started", "door_bought", "power_on", "zombie_killed", "zone_entered", "buyable_used"];
+
+/// The sounds `game.play_sound` knows, by name: the game's own cues for a Round beginning or
+/// ending, an offer and so on, which every machine has. (A Map's own sound assets come later.)
+pub const SOUNDS: &[&str] = &["round_start", "round_end", "boon_offer", "pact_offer", "offer_pick", "game_over"];
+/// The most characters one `game.show_text` may show.
+pub const MAX_TEXT_CHARS: usize = 120;
 
 /// Something a Script asks of the Run. The Host carries it out as it would the same thing done
 /// any other way, so in Co-op every machine sees it through what the Host already sends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptEffect {
     /// `game.award_points(amount)`: every Player is paid `amount` Points, as a bonus.
     AwardPoints(u64),
@@ -77,6 +91,12 @@ pub enum ScriptEffect {
     /// `game.spawn_zombies(count)`: `count` ordinary Zombies enter through a Barrier in an Active
     /// Zone, outside the Horde and the Alive Cap. Zombies are in every client's snapshot.
     SpawnZombies(u8),
+    /// `game.show_text(text)`: every Player reads a line of up to `MAX_TEXT_CHARS` characters
+    /// across the top of the screen for a few seconds. Told to clients as `WorldEvent::ScriptText`.
+    ShowText(String),
+    /// `game.play_sound(name)`: every Player hears the sound called `name` (one of `SOUNDS`).
+    /// Told to clients as `WorldEvent::ScriptSound`.
+    PlaySound(&'static str),
 }
 
 /// The most Zombies one `game.spawn_zombies` may bring.
@@ -140,6 +160,8 @@ game.award_points = fx.award_points
 game.open_all_doors = fx.open_all_doors
 game.switch_power_on = fx.switch_power_on
 game.spawn_zombies = fx.spawn_zombies
+game.show_text = fx.show_text
+game.play_sound = fx.play_sound
 game.random = fx.random
 return function(event, ...)
   local list = handlers[event]
@@ -210,6 +232,28 @@ impl ScriptHost {
                             Some(n) => Ok(ScriptEffect::SpawnZombies(n as u8)),
                             None => Err(format!("game.spawn_zombies wants a whole number from 1 to {MAX_SPAWN}")),
                         }
+                    }),
+                )?;
+                fx.set(
+                    ctx,
+                    "show_text",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let wrong = || format!("game.show_text wants a string of 1 to {MAX_TEXT_CHARS} characters");
+                        let Value::String(text) = stack.consume::<Value>(ctx).map_err(|why| why.to_string())? else { return Err(wrong()) };
+                        let text = std::str::from_utf8(text.as_bytes()).map_err(|_| wrong())?;
+                        if text.is_empty() || text.chars().count() > MAX_TEXT_CHARS || text.chars().any(char::is_control) {
+                            return Err(wrong());
+                        }
+                        Ok(ScriptEffect::ShowText(text.to_string()))
+                    }),
+                )?;
+                fx.set(
+                    ctx,
+                    "play_sound",
+                    effect(ctx, &asked, |ctx, stack| {
+                        let wrong = || format!("game.play_sound wants one of: {}", SOUNDS.join(", "));
+                        let Value::String(name) = stack.consume::<Value>(ctx).map_err(|why| why.to_string())? else { return Err(wrong()) };
+                        SOUNDS.iter().find(|sound| sound.as_bytes() == name.as_bytes()).map(|&sound| ScriptEffect::PlaySound(sound)).ok_or_else(wrong)
                     }),
                 )?;
                 let rng = rng.clone();
@@ -285,6 +329,8 @@ impl ScriptHost {
                 ScriptEvent::DoorBought { price } => Executor::start(ctx, dispatch, (event.name(), price as i64)),
                 ScriptEvent::PowerOn => Executor::start(ctx, dispatch, (event.name(),)),
                 ScriptEvent::ZombieKilled { headshot } => Executor::start(ctx, dispatch, (event.name(), headshot)),
+                ScriptEvent::ZoneEntered { zone } => Executor::start(ctx, dispatch, (event.name(), zone)),
+                ScriptEvent::BuyableUsed { price } => Executor::start(ctx, dispatch, (event.name(), price as i64)),
             };
             ctx.stash(executor)
         });

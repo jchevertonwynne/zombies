@@ -5,7 +5,9 @@
 use bevy::prelude::*;
 
 use super::{Heard, Mirror, SeatReturned, Tell, WorldEvent};
-use crate::maps::script::ScriptStop;
+use crate::audio::PlayCue;
+use crate::audio::cues::Cue;
+use crate::maps::script::{ScriptSound, ScriptStop, ScriptText};
 
 /// Tells everyone, once, that the Scripts stopped and why.
 pub fn tell_stop(mut tell: Tell, mut mirror: ResMut<Mirror>, stop: Option<Res<ScriptStop>>) {
@@ -33,6 +35,35 @@ pub fn hear_stop(mut heard: MessageReader<Heard>, stop: Option<ResMut<ScriptStop
     for Heard(event) in heard.read() {
         if let WorldEvent::ScriptsStopped(reason) = *event {
             stop.0 = Some(reason);
+        }
+    }
+}
+
+/// Tells everyone each line and sound a Script asked for, which only the Host's Scripts can make.
+pub fn tell_effects(mut tell: Tell, mut lines: MessageReader<ScriptText>, mut sounds: MessageReader<ScriptSound>) {
+    for ScriptText(line) in lines.read() {
+        tell.all(&WorldEvent::ScriptText(line.clone()));
+    }
+    for &ScriptSound(cue) in sounds.read() {
+        if let Some(code) = Cue::ALL.iter().position(|&known| known == cue) {
+            tell.all(&WorldEvent::ScriptSound(code as u8));
+        }
+    }
+}
+
+/// A client shows and plays what the Host told of.
+pub fn hear_effects(mut heard: MessageReader<Heard>, mut lines: MessageWriter<ScriptText>, mut cues: MessageWriter<PlayCue>) {
+    for Heard(event) in heard.read() {
+        match event {
+            WorldEvent::ScriptText(line) => {
+                lines.write(ScriptText(line.clone()));
+            }
+            WorldEvent::ScriptSound(code) => {
+                if let Some(&cue) = Cue::ALL.get(usize::from(*code)) {
+                    cues.write(PlayCue::new(cue, None));
+                }
+            }
+            _ => {}
         }
     }
 }

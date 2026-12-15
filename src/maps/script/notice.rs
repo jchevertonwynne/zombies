@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use super::ScriptStop;
+use super::{ScriptStop, ScriptText};
 use crate::state::InRun;
 use crate::ui::hud::text;
 
@@ -51,4 +51,42 @@ pub fn show(
         None => *shown = false,
         _ => {}
     }
+}
+
+/// How long a Script's line stays up.
+pub const TEXT_SECS: f32 = 5.0;
+
+#[derive(Component)]
+pub struct ScriptLine {
+    left: f32,
+}
+
+/// Shows each line a Script asked every Player to read (`game.show_text`), below the stop notice's
+/// place, for `TEXT_SECS`; a new line replaces the last. The Host writes `ScriptText` itself and a
+/// client when the Host says so (`WorldEvent::ScriptText`).
+pub fn show_text(mut commands: Commands, mut lines: MessageReader<ScriptText>, mut shown: Query<(Entity, &mut ScriptLine)>, time: Option<Res<Time>>) {
+    let dt = time.map_or(0.0, |time| time.delta_secs());
+    for (entity, mut line) in &mut shown {
+        line.left -= dt;
+        if line.left <= 0.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+    let Some(ScriptText(line)) = lines.read().last().cloned() else { return };
+    for (entity, _) in &shown {
+        commands.entity(entity).despawn();
+    }
+    commands
+        .spawn((
+            InRun,
+            ScriptLine { left: TEXT_SECS },
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.0),
+                top: percent(14.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .with_child(text(line, 30.0, Color::WHITE));
 }
