@@ -740,7 +740,7 @@ pub fn layout_of(loaded: LoadedMap, geometry: Geometry, graph: &PathGraph) -> Re
     let garnish = resolve.garnish();
     let extra_probes = resolve.probes();
     let drips = resolve.drips();
-    let scenery = (map.look.skyline.is_some() || map.look.daylight.is_some() || map.look.floating_pages > 0 || !drips.is_empty()).then_some(scenery::draw as super::Scenery);
+    let scenery = (map.look.skyline.is_some() || map.look.daylight.is_some() || map.look.floating_pages > 0 || map.look.flood_spill.is_some() || !drips.is_empty()).then_some(scenery::draw as super::Scenery);
     let lamps: Vec<(ZoneId, Vec3)> = map
         .lamps
         .iter()
