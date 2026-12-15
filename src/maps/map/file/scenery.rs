@@ -30,7 +30,7 @@ pub(super) fn draw(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials
     if let Some(daylight) = &look.daylight {
         crate::maps::map::archive::daylight::spawn(commands, meshes, materials, daylight);
     }
-    if look.floating_pages > 0 || !layout.sound.drips.is_empty() {
+    if look.floating_pages > 0 || look.flood_spill.is_some() || !layout.sound.drips.is_empty() {
         crate::maps::map::archive::flood::spawn(commands, meshes, materials, layout);
     }
 }

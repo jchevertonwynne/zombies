@@ -5991,6 +5991,18 @@
             ],
         )),
         floating_pages: 24,
+        flood_spill: Some((
+            zone: 10,
+            patches: [
+                // The Well Stair's foot, which the Pool would fill: its landing, and the treads under the water line.
+                (min: (-24.0, 0.0), max: (-20.0, 2.6)),
+                (min: (-23.7, 2.6), max: (-20.3, 3.4)),
+                // D9, D10 and the Power Door: the water runs through each doorway and thins out over the dry floor.
+                (min: (20.0, 8.8), max: (21.6, 11.2), fall: Some((1.0, 0.0))),
+                (min: (-11.2, 20.0), max: (-8.8, 21.6), fall: Some((0.0, 1.0))),
+                (min: (8.8, 20.0), max: (11.2, 21.6), fall: Some((0.0, 1.0))),
+            ],
+        )),
     ),
     ambient: (
         bed: None,

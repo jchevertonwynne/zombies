@@ -732,6 +732,9 @@ pub struct Look {
     /// How many loose pages float on the first Pool, off its keep-out.
     #[serde(default)]
     pub floating_pages: u32,
+    /// Water that spills out of the first Pool's doorways onto the dry floor beyond. Only drawn.
+    #[serde(default)]
+    pub flood_spill: Option<FloodSpill>,
     /// Boxes and drums drawn past or over the walls (a hill, a chimney, a lamp housing). Only drawn:
     /// none has a collider.
     #[serde(default)]
@@ -896,6 +899,29 @@ pub struct TideBand {
     pub to: Xz,
     #[serde(default)]
     pub high: Option<f32>,
+}
+
+/// Water drawn past a Pool's edge where it would flow on: through a doorway, or down a stair. Only
+/// drawn (no collider, and `water_at` doesn't see it), so how a Player or Zombie walks is unchanged.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct FloodSpill {
+    /// The Zone of the Pool whose surface it carries on.
+    pub zone: u8,
+    pub patches: Vec<SpillPatch>,
+}
+
+/// One sheet of spill, a rectangle on the ground plane. Level at the Pool's surface, or with a
+/// `fall` it runs down from the surface at the side away from `fall` to `floor` at the far side.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct SpillPatch {
+    pub min: Xz,
+    pub max: Xz,
+    /// A unit direction along an axis, which way the sheet slopes down; `None` for level.
+    #[serde(default)]
+    pub fall: Option<Xz>,
+    /// The height of the floor the sheet settles on (used with a `fall`).
+    #[serde(default)]
+    pub floor: f32,
 }
 
 /// A place the ceiling drips: a ripple spreads from `at` and a drip sounds there.
