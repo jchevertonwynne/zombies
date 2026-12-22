@@ -484,7 +484,7 @@ mod tests {
                 assert_eq!(custom_assets::read(&dir, &asset).unwrap(), b"\x89PNG not really");
 
                 // Another asset of the same bytes is the same file; a changed one no longer loads.
-                kv.0.set(&format!("vfs:{}/assets/{}", dir.display(), asset.file_name()), &encode(b"changed")).unwrap();
+                kv.0.set(&key_of(&dir.join("assets").join(asset.file_name())), &encode(b"changed")).unwrap();
                 assert!(matches!(load::load_dir(&dir, MapSource::Player), Err(MapFileError::AssetHashMismatch { .. })));
 
                 library::delete(&dir, Some(save)).unwrap();
