@@ -152,7 +152,7 @@ pub fn pick_spot(
     graph: &NavGraph,
     players: &[(ZoneId, Vec3)],
     nav: NavState,
-    shuffle: impl FnOnce(&mut Vec<usize>),
+    shuffle: impl FnOnce(&mut [usize]),
 ) -> Option<(Vec3, ZoneId)> {
     let layout = graph.map.layout();
     let mut order: Vec<usize> = (0..graph.nodes.len())
@@ -175,7 +175,7 @@ pub fn pick_spot(
 }
 
 /// Puts `items` in a random order.
-fn shuffled(items: &mut Vec<usize>) {
+fn shuffled(items: &mut [usize]) {
     for i in (1..items.len()).rev() {
         items.swap(i, rand::random_range(0..=i));
     }
@@ -410,6 +410,7 @@ pub fn show_mark(
         commands.spawn((
             InRun,
             Name::new("Hold ring"),
+            bevy::light::NotShadowCaster,
             HoldMark(hold.centre()),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material.clone()),

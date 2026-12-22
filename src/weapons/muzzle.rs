@@ -582,6 +582,7 @@ fn start_shockwaves(
             });
             commands.spawn((
                 InRun,
+                bevy::light::NotShadowCaster,
                 Shockwave { age: -THUNDERGUN_WAVE_GAP_SECS * ring as f32, from, aim: *direction, reach, material: material.clone() },
                 Mesh3d(assets.ring.clone()),
                 MeshMaterial3d(material),
