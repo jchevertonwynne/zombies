@@ -14,6 +14,7 @@ pub(crate) mod commendations;
 pub(crate) mod duos;
 pub(crate) mod elite;
 pub mod heat;
+pub(crate) mod hotspot;
 pub mod kits;
 mod pact;
 pub(crate) mod procs;
@@ -389,6 +390,7 @@ impl Plugin for GauntletPlugin {
                     commendations::spawn_banner,
                     arc::spawn_boss_hud,
                     variety::spawn_hud,
+                    (hotspot::reset, hotspot::spawn_hud),
                 )
                     .chain()
                     .run_if(gauntlet),
@@ -401,6 +403,7 @@ impl Plugin for GauntletPlugin {
                             variety::begin_round,
                             variety::track_challenge,
                             variety::end_round,
+                            hotspot::end_round,
                             tools::grant_banishes,
                             schedule_offer,
                             open_offer.run_if(world_runs),
@@ -415,6 +418,9 @@ impl Plugin for GauntletPlugin {
                             hold_intermission,
                         )
                             .chain(),
+                        (hotspot::begin_round, hotspot::open_hold, hotspot::run_hold, hotspot::surge_hold)
+                            .chain()
+                            .run_if(world_runs),
                         track_purchases,
                         kits::spend_first_buys,
                         blood_money,
@@ -466,6 +472,13 @@ impl Plugin for GauntletPlugin {
                     (sets::show_set_banner, sets::draw_set_flashes, sets::draw_frost_patches),
                     (sets::fade_patches, duos::fly_shell_views, procs::thaw_puppets).run_if(in_state(Authority::Client)),
                     (duos::announce_duos, duos::show_duo_banner).chain(),
+                    (
+                        hotspot::run_shown_hold.run_if(in_state(Authority::Client)).run_if(world_runs),
+                        hotspot::announce,
+                        hotspot::show_mark,
+                        hotspot::update_hud,
+                    )
+                        .chain(),
                     commendations::show_banner,
                     record_run_meta,
                 )
@@ -1025,8 +1038,10 @@ fn apply_entries(
             || variety::is_twist_source(source)
             || heat::is_heat_source(source)
     };
+    let count = players.iter().count();
     let arc_entries = round.map_or_else(Vec::new, |round| {
         let mut entries = arc::arc_entries_with(round.number, &round.phase, heat.boss_horde_factor());
+        entries.extend(arc::coop_entries(round.number, count));
         entries.extend(variety.entries(round.number, &round.phase));
         entries
     });

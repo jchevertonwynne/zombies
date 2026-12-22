@@ -384,6 +384,9 @@ pub enum WorldEvent {
     /// it). Told on a change, at most `CHALLENGE_TELL_PER_SEC` times a second unless the standing
     /// changed, and to a Player who comes back.
     Challenge { standing: u8, kills: u16, horde: u16, blitz_left_ds: Option<u16> },
+    /// The Round's Hold, or that there's none: told when it goes up, is stood in or left, or is
+    /// decided, every `GENERATOR_CHARGE_TELL_SECS` while its clocks run, and to a Player who comes back.
+    Hold(Option<crate::run::gauntlet::hotspot::Hold>),
     /// The Map's Scripts have stopped, and why: told once, and to a Player who comes back. Every
     /// Player reads it (ADR 0013).
     ScriptsStopped(crate::maps::script::StopReason),
@@ -461,6 +464,9 @@ pub struct Mirror {
     /// The Challenge as last told (standing, kills, horde, whether Blitz's clock runs), and when.
     challenge: Option<(u8, u16, u16, bool)>,
     challenge_told: Option<f32>,
+    /// The Hold as last told, and the seconds since.
+    hold: Option<crate::run::gauntlet::hotspot::Hold>,
+    hold_told: f32,
     /// Each Seat's Points as last told, and the seconds since.
     points: HashMap<Seat, (u32, f32)>,
     /// Each Seat's tallies (kills, headshots, downs, revives) as last told, and the seconds since.
@@ -621,11 +627,11 @@ pub fn add(app: &mut App) {
                 catch_up_world,
                 catch_up_player,
                 catch_up_tags.after(tell_tags).after(tell_elites_killed).after(tell_taint).after(tell_dev).after(tell_time_scale),
-                (cosmetics::tell_frosts, cosmetics::tell_capstones, cosmetics::tell_cues, bosses::tell_boss_health, choice::tell_choice, choice::tell_challenge, scripts::tell_stop, scripts::tell_effects, scripts::tell_doors),
+                (cosmetics::tell_frosts, cosmetics::tell_capstones, cosmetics::tell_cues, bosses::tell_boss_health, choice::tell_choice, (choice::tell_challenge, hotspot::tell_hold), scripts::tell_stop, scripts::tell_effects, scripts::tell_doors),
                 scripts::catch_up_stop.after(scripts::tell_stop),
                 bosses::catch_up_boss.after(bosses::tell_boss_health),
                 choice::catch_up_choice.after(choice::tell_choice).after(catch_up_world),
-                cosmetics::catch_up_capstones.after(cosmetics::tell_capstones),
+                (cosmetics::catch_up_capstones.after(cosmetics::tell_capstones), hotspot::catch_up_hold.after(hotspot::tell_hold)),
             )
                 .after(HostSimulation)
                 .after(hear_requests)
@@ -671,7 +677,7 @@ pub fn add(app: &mut App) {
         )
         .add_systems(
             Update,
-            (hear_tags, hear_elites_killed, hear_taint, hear_dev, hear_time_scale, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, bosses::hear_boss_health, scripts::hear_stop, scripts::hear_effects, scripts::hear_doors, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
+            (hear_tags, hear_elites_killed, hear_taint, hear_dev, hear_time_scale, cosmetics::hear_capstones, cosmetics::hear_cues, cosmetics::hear_frosts, (bosses::hear_boss_health, hotspot::hear_hold), scripts::hear_stop, scripts::hear_effects, scripts::hear_doors, choice::hear_choice.run_if(resource_exists::<crate::run::gauntlet::RoundVariety>))
                 .after(release_events)
                 .run_if(resource_exists::<Prediction>)
                 .run_if(resource_exists::<NetIds>)
@@ -2639,6 +2645,7 @@ fn show_box_prices(active: Res<ActivePowerUps>, mut boxes: Query<&mut MysteryBox
 mod dev_tests;
 #[cfg(test)]
 mod downs;
+mod hotspot;
 #[cfg(test)]
 mod reconnect;
 #[cfg(test)]

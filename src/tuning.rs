@@ -2504,6 +2504,36 @@ pub const GAUNTLET_PROC_FLASH_CAP: usize = 8;
 /// Thinning: past this many accent rings alive, a Proc gets none.
 pub const GAUNTLET_ACCENT_RING_CAP: usize = 4;
 
+// Co-op pressure. A Round's Zombies come no faster for more Players, so each Player of two met half
+// what one alone does. By how many Players are in the Run, 1 to 4 (invented; for playtest):
+/// A factor on the seconds between a Gauntlet Round's spawns.
+pub const GAUNTLET_COOP_SPAWN_DELAY_FACTOR: [f32; 4] = [1.0, 0.6, 0.45, 0.38];
+/// A factor on its Horde.
+pub const GAUNTLET_COOP_HORDE_FACTOR: [f32; 4] = [1.0, 1.3, 1.3, 1.3];
+/// Added to its Alive Cap, never past `ALIVE_CAP_MAX`.
+pub const GAUNTLET_COOP_ALIVE_CAP_BONUS: u32 = 8;
+
+// Hotspots: the Hold (invented; for playtest)
+pub const GAUNTLET_HOLD_FIRST_ROUND: u32 = 8;
+/// Seconds into its Round that a Hold goes up, and between tries while there's nowhere to put it.
+pub const GAUNTLET_HOLD_DELAY_SECS: f32 = 10.0;
+pub const GAUNTLET_HOLD_RETRY_SECS: f32 = 5.0;
+/// Seconds to win it in, not counting those spent holding, and the seconds of holding it takes.
+pub const GAUNTLET_HOLD_TIME_LIMIT_SECS: f32 = 40.0;
+pub const GAUNTLET_HOLD_SECS: f32 = 20.0;
+/// The ring's radius, and how far off its floor feet may be and still count (a jump).
+pub const GAUNTLET_HOLD_RADIUS_M: f32 = 3.5;
+pub const GAUNTLET_HOLD_REACH_UP_M: f32 = 1.5;
+/// How far it's put from every Player, on foot and in a straight line.
+pub const GAUNTLET_HOLD_MIN_WALK_M: f32 = 18.0;
+pub const GAUNTLET_HOLD_MIN_GAP_M: f32 = 10.0;
+/// The extra Zombies that come while it's held: how often, and how many alive at once.
+pub const GAUNTLET_HOLD_SURGE_GAP_SECS: f32 = 1.2;
+pub const GAUNTLET_HOLD_SURGE_MAX: u32 = 8;
+pub const GAUNTLET_HOLD_SURGE_PER_EXTRA_PLAYER: u32 = 3;
+pub const GAUNTLET_HOLD_MARK_ALPHA: f32 = 0.35;
+pub const GAUNTLET_HOLD_BEAM_M: f32 = 8.0;
+
 // The Gauntlet Run arc (spec #182: The Run arc; Threats: Bosses; Appendix B1)
 /// A Run is this many Acts of `GAUNTLET_ACT_ROUNDS` Rounds; the last Round of each is a Boss Round,
 /// and clearing the last Act's is the Win.

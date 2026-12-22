@@ -29,7 +29,7 @@ use crate::enemies::target::Players;
 use crate::enemies::zombie::{Attack, DamageZombie, Dying, Heavyweight, HitZone, Pay, Zombie};
 use crate::modifier::{Effect, Modifier, Source, Stat};
 use crate::players::player::{LocalPlayer, Player, PlayerHit, Seat};
-use crate::run::round::{ReservedRounds, Round, RoundEnded, RoundPhase, RoundStarted, zombie_health};
+use crate::run::round::{ReservedRounds, Round, RoundEnded, RoundPhase, RoundStarted, alive_cap, zombie_health};
 use crate::state::{GameState, InRun, Pause, RunType};
 use crate::storage::records::RunWon;
 use crate::tuning::*;
@@ -227,9 +227,28 @@ pub const BOSS_SHARE: Heavyweight = Heavyweight {
 /// The source of the Boss Round's Horde entry.
 const BOSS_ROUND_SOURCE: Source = Source("Boss Round");
 
+/// The source of what more Players add to a Round.
+const COOP_SOURCE: Source = Source("Co-op");
+
 /// Whether a stat entry is the Run arc's.
 pub fn is_arc_source(source: Source) -> bool {
-    source == BOSS_ROUND_SOURCE
+    source == BOSS_ROUND_SOURCE || source == COOP_SOURCE
+}
+
+/// What `players` in the Run add to Round `round`, so each meets about what they would alone: faster
+/// spawns, a bigger Horde, and more alive at once up to the ramp's own top. None in Solo.
+pub fn coop_entries(round: u32, players: usize) -> Vec<Modifier> {
+    if players <= 1 {
+        return Vec::new();
+    }
+    let at = players.min(GAUNTLET_COOP_HORDE_FACTOR.len()) - 1;
+    let room = ALIVE_CAP_MAX.saturating_sub(alive_cap(round, ALIVE_CAP_COOP));
+    let entry = |stat, effect| Modifier { stat, source: COOP_SOURCE, effect };
+    vec![
+        entry(Stat::SpawnDelay, Effect::Mult(GAUNTLET_COOP_SPAWN_DELAY_FACTOR[at])),
+        entry(Stat::HordeSize, Effect::Mult(GAUNTLET_COOP_HORDE_FACTOR[at])),
+        entry(Stat::AliveCap, Effect::Flat(GAUNTLET_COOP_ALIVE_CAP_BONUS.min(room) as f32)),
+    ]
 }
 
 /// The Run arc's stat entries while Round `round` is in `phase`: the Boss Round's smaller Horde,
@@ -1193,6 +1212,26 @@ mod tests {
     }
 
     /// Boss health is the Round's base Zombie health × the Act's multiplier.
+    /// Two Players meet a Zombie each about as often as one alone does, never past the ramp's top
+    /// (which the snapshot is sized for), and Solo is left as it was.
+    #[test]
+    fn more_players_bring_a_faster_bigger_horde() {
+        use crate::modifier::{resolve, resolve_count};
+        use crate::run::round::{horde_size_for, spawn_delay};
+        assert!(coop_entries(15, 0).is_empty() && coop_entries(15, 1).is_empty());
+        for players in 2..=4 {
+            for round in [1, 8, 15, 22, 40] {
+                let entries = coop_entries(round, players);
+                let each = resolve(Stat::SpawnDelay, spawn_delay(round), &entries) * players as f32;
+                assert!((1.0..=1.7).contains(&(each / spawn_delay(round))), "{players} Players, Round {round}: {each}");
+                let cap = resolve_count(Stat::AliveCap, alive_cap(round, ALIVE_CAP_COOP), &entries);
+                assert!(cap > ALIVE_CAP_COOP && cap <= ALIVE_CAP_MAX, "{players} Players, Round {round}: {cap}");
+                let horde = horde_size_for(round, players as u32);
+                assert!(resolve_count(Stat::HordeSize, horde, &entries) > horde);
+            }
+        }
+    }
+
     #[test]
     fn boss_health_comes_from_the_base_round_health() {
 use crate::enemies::request::requested_health;

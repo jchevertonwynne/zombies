@@ -365,7 +365,7 @@ pub(crate) fn begin_requested_round(
     for zombie in &zombies {
         commands.entity(zombie).despawn();
     }
-    let entries: Vec<Modifier> = players.iter().flat_map(|modifiers| modifiers.0.iter().copied()).collect();
+    let entries = world_entries(players.iter());
     let mut schedule = round.schedule;
     schedule.skip_to(number, || rand::random_range(HELLHOUND_ROUND_GAPS));
     *round = Round::begin_in(
@@ -423,6 +423,7 @@ fn spawn_horde(
         return;
     }
 
+    let delay = spawn_delay(round.number) * resolve(Stat::SpawnDelay, 1.0, &modifiers.0);
     // Where the Players new arrivals are placed round: those who are up, or all if none is.
     let anchors: Vec<Vec3> = players.spawn_anchors().iter().map(|spot| spot.centre).collect();
     let hound_points = || {
@@ -457,7 +458,7 @@ fn spawn_horde(
             let health = hellhound_health(round.hellhound_tier());
             spawn_hellhound(&mut commands, &hound_assets, points[rand::random_range(0..points.len())], health);
             round.left_to_spawn -= 1;
-            round.spawn_timer = spawn_delay(round.number);
+            round.spawn_timer = delay;
             return;
         }
     }
@@ -477,7 +478,7 @@ fn spawn_horde(
             let (at, kind) = points[rand::random_range(0..points.len())];
             spawn_nova_crawler(&mut commands, &nova_assets, kind, at, nova_crawler_health(round.number));
             round.left_to_spawn -= 1;
-            round.spawn_timer = spawn_delay(round.number);
+            round.spawn_timer = delay;
             return;
         }
     }
@@ -500,7 +501,7 @@ fn spawn_horde(
         face_nearest(&mut commands, zombie, point.translation, &anchors);
     }
     round.left_to_spawn -= 1;
-    round.spawn_timer = spawn_delay(round.number);
+    round.spawn_timer = delay;
 }
 
 /// Whether a Spawn Point of `kind` at `at` sends the Horde's Zombies: a Window or a Riser always,
@@ -595,6 +596,19 @@ fn last_zombie_sprints(round: Res<Round>, mut alive: Query<&mut Zombie, (Without
     }
 }
 
+/// The entries a new Round is sized by: every Player's, each counted once. What sizes a Horde (a Boss
+/// Round, a Twist, a Drawback) is on every Player alike, and one source's multipliers add up, so
+/// counted per Player a Boss Round's half Horde would be none at all for two.
+fn world_entries<'a>(players: impl IntoIterator<Item = &'a Modifiers>) -> Vec<Modifier> {
+    let mut entries: Vec<Modifier> = Vec::new();
+    for entry in players.into_iter().flat_map(|modifiers| &modifiers.0) {
+        if !entries.contains(entry) {
+            entries.push(*entry);
+        }
+    }
+    entries
+}
+
 /// The Round ends with its last Zombie, not counting any that carry over. In a Hellhound Round,
 /// the last hound drops a Max Ammo, outside the per-Round cap.
 fn end_round(
@@ -639,7 +653,7 @@ fn run_intermission(
     }
     let left = left - time.delta_secs();
     if left <= 0.0 {
-        let entries: Vec<Modifier> = player.iter().flat_map(|modifiers| modifiers.0.iter().copied()).collect();
+        let entries = world_entries(player.iter());
         *round = Round::begin_in(
             round.number.saturating_add(1),
             round.schedule,
@@ -1054,6 +1068,17 @@ mod tests {
         assert_eq!(resolve_count(Stat::HordeSize, horde_size(10), &bigger), (horde_size(10) as f32 * 1.25).ceil() as u32);
         let cap = [Modifier { stat: Stat::AliveCap, source: Source("A"), effect: Effect::Flat(8.0) }];
         assert_eq!(resolve_count(Stat::AliveCap, ALIVE_CAP, &cap), 32);
+    }
+
+    /// Two Players both carry the Boss Round's half Horde: it's halved once, not twice to nothing.
+    #[test]
+    fn an_entry_every_player_carries_sizes_the_horde_once() {
+        use crate::modifier::{Effect, Source};
+        let boss = || Modifiers(vec![Modifier { stat: Stat::HordeSize, source: Source("Boss Round"), effect: Effect::Mult(0.5) }]);
+        let players = [boss(), boss(), boss()];
+        for count in 1..=3 {
+            assert_eq!(resolve(Stat::HordeSize, 40.0, &world_entries(&players[..count])), 20.0, "{count} Players");
+        }
     }
 
     #[test]

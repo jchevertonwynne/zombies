@@ -89,6 +89,8 @@ pub enum Stat {
     HordeSize,
     /// The most normal Zombies in play at once.
     AliveCap,
+    /// A factor on the seconds between a Round's normal spawns (base 1).
+    SpawnDelay,
     /// How fast Zombies move.
     ZombieSpeed,
     /// The chance a Zombie spawns a Sprinter whatever the Round rolls (base 0).
