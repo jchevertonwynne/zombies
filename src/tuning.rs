@@ -1145,6 +1145,13 @@ pub const THUNDERGUN_KNOCKDOWN_DAMAGE: f32 = 30.0;
 pub const THUNDERGUN_KNOCKDOWN_SECS: f32 = 1.5;
 /// How fast the blast flings a Zombie it knocks down, slowing to a stop as it lies (approx).
 pub const THUNDERGUN_FLING_SPEED: f32 = 8.0;
+/// The blast as it's seen (invented): this many rings, this far apart, each flying out over
+/// `THUNDERGUN_WAVE_SECS` and widening to `THUNDERGUN_WAVE_RADIUS`.
+pub const THUNDERGUN_WAVE_RINGS: u32 = 4;
+pub const THUNDERGUN_WAVE_GAP_SECS: f32 = 0.05;
+pub const THUNDERGUN_WAVE_SECS: f32 = 0.5;
+pub const THUNDERGUN_WAVE_RADIUS: f32 = 3.0;
+pub const THUNDERGUN_WAVE_COLOUR: Color = Color::srgb(0.45, 0.65, 1.0);
 /// The Crossbow's bolt explodes this long after it sticks; the Awful Lawton's waits longer and
 /// pulls Zombies like a Monkey Bomb meanwhile.
 pub const CROSSBOW_FUSE_SECS: f32 = 1.5;
@@ -1582,6 +1589,10 @@ pub const NOVA_CRAWLER_IDLE_SECS: std::ops::RangeInclusive<f32> = 2.0..=4.0;
 pub const HELLHOUND_IDLE_SECS: std::ops::RangeInclusive<f32> = 2.0..=4.0;
 /// A Zombie due a vocal with no voice free tries again this soon (invented).
 pub const IDLE_VOCAL_RETRY_SECS: f32 = 0.5;
+/// A spatial sound fades with the square of its distance, from full at 1 m: a shot 10 m off would
+/// play at a hundredth of its volume. A teammate's gunshots are heard as if from this share of
+/// their distance, so they are at full volume to 10 m and a quarter of it at 20 m.
+pub const TEAMMATE_SHOT_SPATIAL_SCALE: f32 = 0.1;
 /// At most this many voices of one gunshot cue sound at once, the Player's own and every
 /// teammate's together. A clip that outlasts its fire interval would otherwise stack its tails
 /// over each new shot's attack (#422); past the cap the oldest voice is cut (invented).
@@ -2740,8 +2751,6 @@ pub const IMPACT_PUFF_CAP: usize = 64;
 pub const TRACER_EVERY: u32 = 3;
 pub const TRACER_SECS: f32 = 0.05;
 pub const TRACER_WIDTH: f32 = 0.012;
-/// How far a teammate's tracer reaches along their aim, in metres. Theirs has no impact to end at.
-pub const TEAMMATE_TRACER_LENGTH: f32 = 14.0;
 /// With sprites loaded, a flash card is this much longer than it is wide, and an impact sprite is
 /// this many times the edge of the cube it replaces.
 pub const MUZZLE_FLASH_CARD_ASPECT: f32 = 1.6;
