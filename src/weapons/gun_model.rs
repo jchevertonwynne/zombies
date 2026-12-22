@@ -100,6 +100,8 @@ pub struct GunModels {
     /// Attachments on a Weapon with a magazine: those replace the magazine (see `magazine_with`).
     attachments: Vec<[Option<Part>; 10]>,
     /// As it floats in the world, lying along X, magazine and all.
+    /// Where the left hand, then the right, holds each Weapon at the world scale, by id.
+    hands: Vec<[Vec3; 2]>,
     world: Vec<Handle<Mesh>>,
     /// The Knife, and the Bowie Knife, in a right hand: the hand at the origin, the blade along −Z.
     pub knife: Handle<Mesh>,
@@ -167,6 +169,11 @@ impl GunModels {
         self.left_hand[id as usize].as_ref()
     }
 
+    /// Where the left hand, then the right, holds `id` at the world scale, from its receiver.
+    pub fn hands(&self, id: WeaponId) -> [Vec3; 2] {
+        self.hands[id as usize]
+    }
+
     pub fn world(&self, id: WeaponId) -> Handle<Mesh> {
         self.world[id as usize].clone()
     }
@@ -189,11 +196,13 @@ impl FromWorld for GunModels {
         let mut dual_magazine = Vec::new();
         let mut attachments = Vec::new();
         let mut left_hand = Vec::new();
+        let mut held_at = Vec::new();
         let mut world_meshes = Vec::new();
         let mut sight_points = Vec::new();
         for row in &WEAPONS {
             let mut gun = Gun::new(row.class);
             let hands = build(&mut gun, row.id, row.class);
+            held_at.push([hands.left, hands.right].map(|at| at * WORLD_SCALE));
             sight_points.push(gun.sight());
             let mut add = |(mesh, rest): (Mesh, Transform)| Part { mesh: meshes.add(mesh), rest };
             let swapped = gun.magazine.as_ref().map(|(_, rest)| *rest);
@@ -274,6 +283,7 @@ impl FromWorld for GunModels {
             dual_magazine,
             attachments,
             left_hand,
+            hands: held_at,
             world: world_meshes,
             knife,
             bowie,

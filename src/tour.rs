@@ -13,6 +13,8 @@
 //! `jogger`, `sprinter`, `crawler`, `napalm`, `shrieker`, `nova`, `hellhound` or `sapper`). They are asked for with a `SpawnZombie`
 //! request, so Classic spawns them as it does any, then held where they stand, facing the Player, mid-swing; they harm no one.
 //! Without it no Zombie is ever about.
+//! `ZOMBIES_TOUR_TEAMMATES=<pose>[,<pose>...]` stands a teammate a pose, up to three, in front of the camera in every view:
+//! `stand`, `aim`, `crouch`, `prone`, `run`, `down`, `reload` or `revive`. They are bodies only, and nothing plays them.
 //! `ZOMBIES_TOUR_ONLY=<text>[,<text>...]` keeps only the views whose name contains one of the texts, to shoot a few views again.
 //! A tour writes only into `ZOMBIES_TOUR_OUT`, and saves no Run Record.
 //! Build with `--release`, and run with a scratch `HOME` so no Run Record is kept. Run the built binary (not `cargo run`: a scratch
@@ -608,7 +610,7 @@ impl Plugin for TourPlugin {
             .add_systems(PreUpdate, clear.run_if(in_state(GameState::Playing)))
             .add_systems(
                 Update,
-                (shoot, give_boons, give_weapon, keep_unrecorded, stand_zombies.after(shoot), pose_zombies.after(stand_zombies), hold_generators, throw_switch, hold_tide)
+                (stand_teammates.after(shoot), shoot, give_boons, give_weapon, keep_unrecorded, stand_zombies.after(shoot), pose_zombies.after(stand_zombies), hold_generators, throw_switch, hold_tide)
                     .run_if(in_state(GameState::Playing)),
             )
             // Whatever the Zombies' own systems did in a step, they are back where the view stands them.
@@ -747,6 +749,63 @@ fn throw_switch(tour: Res<Tour>, power: Option<ResMut<Power>>) {
 /// Run is not Tainted.)
 fn keep_unrecorded(mut recorded: ResMut<crate::storage::records::RunRecorded>) {
     recorded.0 = true;
+}
+
+/// A teammate the tour stands in its views, and how far right of the middle.
+#[derive(Component)]
+struct TourTeammate(f32);
+
+/// Stands the teammates `ZOMBIES_TOUR_TEAMMATES` asks for in front of the camera, side on by turns.
+fn stand_teammates(
+    mut commands: Commands,
+    mut done: Local<bool>,
+    camera: Option<Single<&GlobalTransform, With<PlayerCamera>>>,
+    mut bodies: Query<(&TourTeammate, &mut Transform, &crate::players::teammate::Pose), Without<LocalPlayer>>,
+    player: Option<Single<&Transform, (With<LocalPlayer>, Without<TourTeammate>)>>,
+) {
+    use crate::players::player::{MoveInput, PlayerName, Seat, Stance};
+    use crate::players::teammate::{Action, HeldWeapon, Pose, Shots, Told};
+    let (Some(camera), Some(player)) = (camera, player) else { return };
+    if !*done {
+        *done = true;
+        let Ok(poses) = std::env::var("ZOMBIES_TOUR_TEAMMATES") else { return };
+        let poses: Vec<&str> = poses.split(',').take(3).collect();
+        let guns = [WeaponId::Galil, WeaponId::M1911, WeaponId::TrenchGun];
+        for (i, name) in poses.iter().enumerate() {
+            let mut pose = Pose::default();
+            match *name {
+                "stand" => {}
+                "aim" => pose.aiming = true,
+                "crouch" => pose.stance = Stance::Crouched,
+                "prone" => pose.stance = Stance::Prone,
+                "run" => pose.sprinting = true,
+                "down" => pose.last_stand = true,
+                "reload" => pose.action = Action::Reload,
+                "revive" => pose.action = Action::Revive,
+                other => panic!("ZOMBIES_TOUR_TEAMMATES={other}: stand, aim, crouch, prone, run, down, reload or revive"),
+            }
+            let id = if pose.last_stand { WeaponId::M1911 } else { guns[i] };
+            commands.spawn((
+                crate::state::InRun,
+                TourTeammate((i as f32 - (poses.len() - 1) as f32 / 2.0) * 1.3),
+                Player,
+                Seat(i as u8 + 1),
+                PlayerName(format!("P{}", i + 2)),
+                (pose, Shots::default(), HeldWeapon { id, ..default() }, Told, MoveInput::default()),
+                Transform::default(),
+                Visibility::default(),
+            ));
+        }
+        return;
+    }
+    let ahead = camera.forward().with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let right = ahead.cross(Vec3::Y);
+    let floor = player.translation.y - Stance::Standing.half_height();
+    for (at, mut transform, pose) in &mut bodies {
+        let place = player.translation.with_y(floor + pose.feet_below_centre()) + ahead * 2.6 + right * at.0;
+        // Facing the camera, turned a little so the Weapon shows.
+        *transform = Transform::from_translation(place).looking_to(-ahead + right * 0.9, Vec3::Y);
+    }
 }
 
 /// Hands the Player the Weapon `ZOMBIES_TOUR_WEAPON` names, once, well before the first shot.
