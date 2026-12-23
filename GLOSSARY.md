@@ -438,7 +438,7 @@ _Avoid_: objective, mission
 
 **Hold**: A Hotspot: a ring on the floor to reach in time and stand in until its meter fills, while extra Zombies come through the windows round it. Its clock stops while any Player who is up stands in it, and leaving loses none of the meter. Missed, an Elite for each Player comes as the next Round starts. Not the Challenge Hold the Line.
 
-**Hunt**: A Hotspot: a Quarry to kill before its time runs out. If it gets away, it costs the same as a missed Hold.
+**Hunt**: A Hotspot: a Quarry to kill before its time runs out. Turning it counts as the kill. If it gets away, it costs the same as a missed Hold.
 
 **Quarry**: The tough Armoured Elite of a Hunt, tougher for more Players. It runs from place to place away from the Players instead of going after them, with its place marked on every Player's screen, and leaves the Map if it isn't killed in time. It is not part of the Horde, so the Round doesn't wait for it.
 

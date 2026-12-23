@@ -26,6 +26,7 @@ use crate::weapons::explosive::in_sight;
 use crate::ui::hud::overlay::{Overlay, Overlays};
 use crate::maps::map::{MapId, SpawnKind, SpawnPoint};
 use crate::enemies::nav::Route;
+use crate::modifier::Modifiers;
 use crate::players::player::{LocalPlayer, Player, PlayerCamera, PlayerHit};
 use crate::enemies::target::Players;
 use crate::economy::points::BonusPoints;
@@ -459,6 +460,7 @@ fn spawn_special(
     mut round: ResMut<Round>,
     alive: Query<(), (With<Zombie>, Without<Dying>)>,
     spawn_points: Query<(&Transform, &SpawnPoint)>,
+    modifiers: Single<&Modifiers, With<LocalPlayer>>,
     players: Players,
     active: Res<ActiveZones>,
     zombie_assets: ZombieAssetsParam,
@@ -480,7 +482,7 @@ fn spawn_special(
     }
     if round.phase != RoundPhase::Active
         || round.horde_spawned() < plan.at
-        || alive.iter().count() as u32 >= round.alive_cap()
+        || alive.iter().count() as u32 >= round.alive_cap_with(&modifiers.0)
     {
         return;
     }
@@ -1448,5 +1450,32 @@ mod tests {
         sim.world_mut().get_mut::<MoveInput>(teammate).unwrap().crouch = false;
         sim.run(10);
         assert_eq!(blast(&mut sim), [teammate], "the blast missed the standing Player");
+    }
+
+    /// The Horde fills to the Alive Cap its stat entries give, so a special waits for a place under
+    /// that one: under the Round's own it would never come in a Co-op Gauntlet.
+    #[test]
+    fn a_special_comes_under_the_same_alive_cap_as_the_horde() {
+        use crate::enemies::zombie::headless::Sim;
+        use crate::modifier::{Effect, Modifier, Modifiers, Source, Stat};
+        use bevy::ecs::system::RunSystemOnce;
+        for (alive, comes) in [(35, true), (40, false)] {
+            let mut sim = Sim::new(60.0, |app| {
+                app.insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
+                    .init_resource::<Settings>()
+                    // Its own Alive Cap is 32.
+                    .insert_resource(Round::in_progress(9));
+            });
+            let world = sim.world_mut();
+            let mut modifiers = world.query::<&mut Modifiers>().single_mut(world).unwrap();
+            modifiers.0.push(Modifier { stat: Stat::AliveCap, source: Source("A"), effect: Effect::Flat(8.0) });
+            for _ in 0..alive {
+                world.spawn(Zombie::new_for_test(100.0));
+            }
+            world.run_system_once(load_assets).unwrap();
+            world.insert_resource(SpecialPlan { round: 9, kind: Some(SpecialKind::Shrieker), at: 0 });
+            world.run_system_once(spawn_special).unwrap();
+            assert_eq!(world.resource::<SpecialPlan>().kind.is_none(), comes, "with {alive} alive");
+        }
     }
 }

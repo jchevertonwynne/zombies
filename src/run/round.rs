@@ -15,6 +15,7 @@ use crate::maps::water::{TideLevel, wading_point_active};
 use crate::modifier::{Modifier, Modifiers, Stat, resolve, resolve_count};
 use crate::enemies::nova::{NovaAssetsParam, nova_crawler_entry, nova_crawler_health, spawn_nova_crawler, spawns_nova_crawler};
 use crate::players::player::{LocalPlayer, Player, SpawnPlayers};
+use crate::players::respawn::{Disconnected, connected};
 use crate::maps::power::Power;
 use crate::economy::power_up::{DropPowerUp, PowerUp};
 use crate::storage::settings::Settings;
@@ -260,6 +261,12 @@ impl Round {
         alive_cap(self.number, if self.players > 1 { ALIVE_CAP_COOP } else { ALIVE_CAP })
     }
 
+    /// The Alive Cap once the `LocalPlayer`'s stat `entries` have changed it. Everything that waits
+    /// for a place under the cap asks this, or it waits on a different one from the Horde.
+    pub fn alive_cap_with(&self, entries: &[Modifier]) -> u32 {
+        resolve_count(Stat::AliveCap, self.alive_cap(), entries)
+    }
+
     /// How many Zombies make up this Round's Horde.
     pub fn horde(&self) -> u32 {
         self.horde
@@ -330,13 +337,13 @@ impl Plugin for RoundPlugin {
 fn start_first_round(
     mut commands: Commands,
     settings: Res<Settings>,
-    players: Query<(), With<Player>>,
+    players: Query<Option<&Disconnected>, With<Player>>,
     reserved: Res<ReservedRounds>,
     mut started: MessageWriter<RoundStarted>,
 ) {
     let schedule = HellhoundSchedule::new(rand::random_range(HELLHOUND_FIRST_ROUNDS));
     let hounds_on = settings.special_zombies.hellhounds;
-    let players = players.iter().count() as u32;
+    let players = connected(players);
     commands.insert_resource(Round::begin_in(1, schedule, &[], hounds_on, players, &reserved));
     commands.insert_resource(IntermissionHold::default());
     started.write(RoundStarted);
@@ -351,7 +358,7 @@ pub(crate) fn begin_requested_round(
     mut requests: MessageReader<BeginRound>,
     round: Option<ResMut<Round>>,
     zombies: Query<Entity, With<Zombie>>,
-    players: Query<&Modifiers, With<Player>>,
+    players: Query<(&Modifiers, Option<&Disconnected>), With<Player>>,
     settings: Res<Settings>,
     reserved: Res<ReservedRounds>,
     mut started: MessageWriter<RoundStarted>,
@@ -365,7 +372,7 @@ pub(crate) fn begin_requested_round(
     for zombie in &zombies {
         commands.entity(zombie).despawn();
     }
-    let entries = world_entries(players.iter());
+    let entries = world_entries(players.iter().map(|(modifiers, _)| modifiers));
     let mut schedule = round.schedule;
     schedule.skip_to(number, || rand::random_range(HELLHOUND_ROUND_GAPS));
     *round = Round::begin_in(
@@ -373,7 +380,7 @@ pub(crate) fn begin_requested_round(
         schedule,
         &entries,
         settings.special_zombies.hellhounds,
-        players.iter().count() as u32,
+        connected(players.iter().map(|(_, dropped)| dropped)),
         &reserved,
     );
     started.write(RoundStarted);
@@ -417,7 +424,7 @@ fn spawn_horde(
     let cap = if round.hellhound.is_some() {
         hellhound_alive_cap(players.up_count())
     } else {
-        resolve_count(Stat::AliveCap, round.alive_cap(), &modifiers.0)
+        round.alive_cap_with(&modifiers.0)
     };
     if round.spawn_timer > 0.0 || alive().count() as u32 >= cap {
         return;
@@ -638,7 +645,7 @@ fn end_round(
 fn run_intermission(
     mut round: ResMut<Round>,
     hold: Res<IntermissionHold>,
-    player: Query<&Modifiers, With<Player>>,
+    players: Query<(&Modifiers, Option<&Disconnected>), With<Player>>,
     settings: Res<Settings>,
     reserved: Res<ReservedRounds>,
     mut started: MessageWriter<RoundStarted>,
@@ -653,13 +660,13 @@ fn run_intermission(
     }
     let left = left - time.delta_secs();
     if left <= 0.0 {
-        let entries = world_entries(player.iter());
+        let entries = world_entries(players.iter().map(|(modifiers, _)| modifiers));
         *round = Round::begin_in(
             round.number.saturating_add(1),
             round.schedule,
             &entries,
             settings.special_zombies.hellhounds,
-            player.iter().count() as u32,
+            connected(players.iter().map(|(_, dropped)| dropped)),
             &reserved,
         );
         started.write(RoundStarted);
@@ -1084,5 +1091,48 @@ mod tests {
     #[test]
     fn speed_roll_never_wraps() {
         assert_eq!(*speed_roll_range(u32::MAX).end(), u32::MAX);
+    }
+
+    /// Every way a Round begins sizes it by the Players connected (#121): not one who has dropped, but
+    /// one whose game is back, who is in the world again as it starts.
+    #[test]
+    fn a_dropped_player_doesnt_size_a_round_unless_they_are_back() {
+        use crate::players::respawn::Disconnected;
+        for (dropped, players) in [(None, 2), (Some(Disconnected { back: false }), 1), (Some(Disconnected { back: true }), 2)] {
+            let app = |round: Option<Round>| {
+                let mut app = begin_app(Round::in_progress(9));
+                app.init_resource::<Time>().init_resource::<IntermissionHold>();
+                app.world_mut().spawn((Player, Modifiers::default()));
+                let mut teammate = app.world_mut().spawn((Player, Modifiers::default()));
+                if let Some(dropped) = dropped {
+                    teammate.insert(dropped);
+                }
+                if let Some(round) = round {
+                    app.insert_resource(round);
+                }
+                app
+            };
+            let sized = |app: &App| {
+                let round = app.world().resource::<Round>();
+                (round.players(), round.horde())
+            };
+
+            let mut first = app(None);
+            first.add_systems(Update, start_first_round);
+            first.update();
+            assert_eq!(sized(&first), (players, horde_size_for(1, players)), "the first Round, {dropped:?}");
+
+            let mut begun = app(None);
+            begun.world_mut().write_message(BeginRound(10));
+            begun.update();
+            assert_eq!(sized(&begun), (players, horde_size_for(10, players)), "a Round asked for, {dropped:?}");
+
+            let mut over = Round::in_progress(9);
+            over.phase = RoundPhase::Intermission(0.0);
+            let mut next = app(Some(over));
+            next.add_systems(Update, run_intermission);
+            next.update();
+            assert_eq!(sized(&next), (players, horde_size_for(10, players)), "after an Intermission, {dropped:?}");
+        }
     }
 }

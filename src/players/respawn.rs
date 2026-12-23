@@ -39,6 +39,12 @@ pub struct Disconnected {
     pub back: bool,
 }
 
+/// How many Players a Round that begins now is sized for: every one connected, and each who has
+/// dropped but whose game is back, since they are in the world again as it starts.
+pub fn connected<'a>(players: impl IntoIterator<Item = Option<&'a Disconnected>>) -> u32 {
+    players.into_iter().filter(|dropped| dropped.is_none_or(|dropped| dropped.back)).count() as u32
+}
+
 /// The way to a Player's game has broken, as the Host hears it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeatDropped {

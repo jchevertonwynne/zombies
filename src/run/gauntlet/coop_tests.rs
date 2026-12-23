@@ -883,3 +883,21 @@ fn no_win_choice_within_thirty_seconds_counts_as_keep_going() {
     assert!(has_offer(&mut sim, local) && has_offer(&mut sim, teammate), "the Boss Offer follows, as for Keep going");
     assert!(sim.world_mut().resource::<RunArc>().won, "and the Run stays a Win");
 }
+
+/// What Co-op adds follows the Round's own Player count: it holds through a Round someone drops out
+/// of, and the next one is sized for who is left.
+#[test]
+fn a_dropped_player_adds_nothing_to_the_next_round() {
+    let (mut sim, local, teammate) = gauntlet_players();
+    let added = |sim: &mut Sim| {
+        sim.run(2);
+        sim.world_mut().get::<Modifiers>(local).unwrap().0.iter().any(|entry| entry.source == Source("Co-op"))
+    };
+    assert!(added(&mut sim), "two Players");
+    sim.world_mut().entity_mut(teammate).insert(Disconnected::default());
+    assert!(added(&mut sim), "the Round under way keeps its size");
+    sim.world_mut().resource_mut::<Round>().phase = RoundPhase::Intermission(INTERMISSION_SECS);
+    assert!(!added(&mut sim), "the next Round is one Player's");
+    sim.world_mut().get_mut::<Disconnected>(teammate).unwrap().back = true;
+    assert!(added(&mut sim), "they'll be in it after all");
+}
