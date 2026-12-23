@@ -93,6 +93,15 @@ VARIANTS = {
         pants="cortu_cargo_pants/cortu_cargo_pants.mhclo",
         arm_stretch=1.25,
     ),
+    # A living Player's body, as their teammates see it (see tools/player): fit, in a tee and cargo
+    # trousers, with a helmet, goggles, a vest, a pack, gloves and boots.
+    "survivor": dict(
+        name="Survivor",
+        macro={"gender": 1.0, "age": 0.5, "muscle": 0.72, "weight": 0.5, "proportions": 0.6, "height": 0.58},
+        shirt="toigo_basic_tucked_t-shirt/toigo_basic_tucked_t-shirt.mhclo",
+        pants="cortu_cargo_pants/cortu_cargo_pants.mhclo",
+        fit_arms=True,
+    ),
 }
 
 
@@ -286,7 +295,15 @@ GEAR_PARTS = {
     "MaskHead": False,
     "LensHead": True,
     "Canister": True,
+    # The survivor's. The game tells them apart by name.
+    "Kit": False,
+    "Vest": False,
+    "Lens": False,
 }
+
+
+# The survivor's parts that are dressed in a material of their own, by name.
+SURVIVOR_MATERIALS = {"Kit", "Vest", "Lens", "Helmet"}
 
 
 def bone_pos(arm, name, tail=False):
@@ -433,6 +450,119 @@ def nova_gear(arm, prefix):
     gear_object(arm, prefix + "Canister", "spine_03", canisters)
 
 
+def grown(obj, by, smooth=0):
+    """Swells `obj` along its normals by `by`, first ironing it out `smooth` times, so a boot has no toes."""
+    select_only(obj)
+    if smooth:
+        mod = obj.modifiers.new("iron", "SMOOTH")
+        mod.factor, mod.iterations = 0.6, smooth
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    mod = obj.modifiers.new("grow", "DISPLACE")
+    mod.direction, mod.strength, mod.mid_level = "NORMAL", by, 0.0
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def survivor_gear(arm, prefix):
+    chest = bone_pos(arm, "spine_02")
+    top = bone_pos(arm, "spine_03", tail=True)
+    # Boots: the skin of the feet and ankles, each half wrapped in its hull, so a boot has no toes.
+    for side in "LR":
+        leg = bpy.data.objects[prefix + "Leg" + side]
+        for part, low, high in (("foot", -1.0, 0.11), ("shaft", 0.07, 0.24)):
+            piece = leg.copy()
+            piece.data = leg.data.copy()
+            bpy.context.collection.objects.link(piece)
+            piece.name = prefix + "Kit.boot" + side + part
+            bm = bmesh.new()
+            bm.from_mesh(piece.data)
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not low < v.co.z < high], context="VERTS")
+            hull = bmesh.ops.convex_hull(bm, input=list(bm.verts))
+            shell = {f for f in hull["geom"] if isinstance(f, bmesh.types.BMFace)}
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in shell], context="FACES")
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+            bm.to_mesh(piece.data)
+            bm.free()
+            grown(piece, 0.012)
+        # The bare foot inside goes.
+        bpy.data.objects.remove(split_off(leg, prefix + "bare" + side, lambda f, m=leg: f.center.z < 0.15))
+    torso = bpy.data.objects[prefix + "Torso"]
+    # A vest: the shirt's trunk again, stood off it, open at the neck and the arms.
+    shirt = bpy.data.objects[prefix + "Shirt"]
+    whole = shirt.copy()
+    whole.data = shirt.data.copy()
+    bpy.context.collection.objects.link(whole)
+    low = chest.z - 0.06
+    arm_of = [(dominant_bone(whole, v) or "").startswith("upperarm") for v in whole.data.vertices]
+
+    def trunk(f):
+        x, z = abs(f.center.x), f.center.z
+        return z > low and x < 0.15 and not any(arm_of[i] for i in f.vertices) and not (x < 0.075 and z > top.z - 0.05)
+
+    vest = split_off(whole, prefix + "Vest", trunk)
+    bpy.data.objects.remove(whole)
+    grown(vest, 0.02, smooth=4)
+    # A belt over the gap between the shirt and the trousers.
+    waist = bone_pos(arm, "spine_01").z + 0.01
+    near = [v.co for v in torso.data.vertices if abs(v.co.z - waist) < 0.04 and abs(v.co.x) < 0.25]
+    if near:
+        rx = max(abs(c.x) for c in near) + 0.03
+        ys = (min(c.y for c in near) - 0.03, max(c.y for c in near) + 0.03)
+        belt_at = Matrix.Translation(Vector((0, sum(ys) / 2, waist))) @ Matrix.Diagonal(Vector((rx, (ys[1] - ys[0]) / 2, 1, 1)))
+        gear_object(arm, prefix + "Kit.belt", "pelvis", lambda bm: bmesh.ops.create_cone(bm, cap_ends=False, segments=24, radius1=1, radius2=1, depth=0.09, matrix=belt_at))
+    front = torso_back(prefix, low, chest.z + 0.1, -1)
+    back = torso_back(prefix, chest.z, top.z, 1)
+
+    def soft_box(bm, centre, size):
+        before = set(bm.verts)
+        add_box(bm, centre, size)
+        new = [v for v in bm.verts if v not in before]
+        edges = {e for v in new for e in v.link_edges}
+        bmesh.ops.bevel(bm, geom=list(edges), offset=min(size) * 0.2, segments=2, affect="EDGES")
+
+    def pouches(bm):
+        for x in (-0.12, -0.04, 0.04, 0.12):
+            soft_box(bm, Vector((x, front - 0.06 + abs(x) * 0.3, low + 0.05)), (0.07, 0.05, 0.13))
+
+    def pack(bm):
+        soft_box(bm, Vector((0, back + 0.1, chest.z + 0.1)), (0.3, 0.15, 0.36))
+        for x in (-0.17, 0.17):
+            soft_box(bm, Vector((x, back + 0.09, chest.z + 0.02)), (0.06, 0.1, 0.18))
+
+    gear_object(arm, prefix + "Kit.pouches", "spine_01", pouches)
+    gear_object(arm, prefix + "Kit.pack", "spine_03", pack)
+    # A steel helmet with a short brim, and goggles over the eyes.
+    centre, radius, lo, hi = head_box(prefix)
+    dome_at = Vector((centre.x, centre.y + radius * 0.02, centre.z + radius * 0.2))
+
+    def helmet(bm):
+        add_dome(bm, dome_at, radius * 1.08, 0.95, cut=-radius * 0.12)
+        add_cylinder(bm, dome_at - Vector((0, radius * 0.06, radius * 0.1)), radius * 1.2, 0.035, top=radius * 1.06, segments=24)
+
+    gear_object(arm, prefix + "Helmet", "Head", helmet)
+    eyes = Vector((centre.x, lo.y, centre.z + radius * 0.02))
+
+    def lens(bm):
+        for x in (-0.3, 0.3):
+            m = Matrix.Translation(eyes + Vector((x * radius, radius * 0.22, 0))) @ Matrix.Diagonal(Vector((1.25, 0.9, 1.0, 1.0)))
+            bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=radius * 0.25, matrix=m)
+
+    gear_object(arm, prefix + "Lens", "Head", lens)
+
+    def strap(bm):
+        bmesh.ops.create_cone(
+            bm, cap_ends=False, segments=24, radius1=radius * 0.84, radius2=radius * 0.84, depth=0.03,
+            matrix=Matrix.Translation(Vector((centre.x, centre.y - radius * 0.05, eyes.z))) @ Matrix.Diagonal(Vector((0.86, 1.08, 1, 1))),
+        )
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < centre.y - radius * 0.45], context="VERTS")
+
+    gear_object(arm, prefix + "Kit.strap", "Head", strap)
+    # The skin under the shirt, which would only poke through it as the shoulders move.
+    neck = bone_pos(arm, "neck_01").z
+    sleeve = world_bounds(shirt)[1].x - 0.04
+    hidden = split_off(torso, prefix + "hidden", lambda f: abs(f.center.x) < sleeve and bone_pos(arm, "pelvis").z < f.center.z < neck - 0.05)
+    bpy.data.objects.remove(hidden)
+
+
 GEAR = {
     "labourer": lambda arm, prefix: None,
     "soldier": lambda arm, prefix: None,
@@ -441,6 +571,7 @@ GEAR = {
     "shrieker": shrieker_gear,
     "sapper": sapper_gear,
     "nova": nova_gear,
+    "survivor": survivor_gear,
 }
 
 
@@ -618,6 +749,37 @@ def main():
                     continue
                 v.co.x = side * (shoulder_x + (d * stretch if d < wrist_x else wrist_x * stretch + (d - wrist_x)))
 
+    # Arms made to the rig's own length, and weighted again there: MakeHuman's are shorter, so its palms
+    # follow the forearm, which shows once hands are posed round something.
+    if variant.get("fit_arms"):
+        shoulder_x = arm.data.bones["upperarm_l"].head_local.x
+        tip = max(v.co.x for v in human.data.vertices)
+        wanted = max(v.co.x for v in mannequin.data.vertices)
+        k = (wanted - shoulder_x) / (tip - shoulder_x)
+        print("FIT ARMS", k)
+        for part in parts:
+            for v in part.data.vertices:
+                d = abs(v.co.x) - shoulder_x
+                if d > 0:
+                    v.co.x = math.copysign(shoulder_x + d * k, v.co.x)
+        t_posed = mannequin.copy()
+        t_posed.data = mannequin.data.copy()
+        t_posed.modifiers.clear()
+        bpy.context.collection.objects.link(t_posed)
+        for part in parts:
+            select_only(part)
+            part.vertex_groups.clear()
+            for g in t_posed.vertex_groups:
+                part.vertex_groups.new(name=g.name)
+            mod = part.modifiers.new("transfer", "DATA_TRANSFER")
+            mod.object = t_posed
+            mod.use_vert_data = True
+            mod.data_types_verts = {"VGROUP_WEIGHTS"}
+            mod.vert_mapping = "POLYINTERP_NEAREST"
+            bpy.ops.object.datalayout_transfer(modifier=mod.name)
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.data.objects.remove(t_posed)
+
     # Bulk (a Napalm's, the Sapper's): the trunk and legs widened about the body's middle, by how much
     # each vertex follows the spine, pelvis, thighs and calves, so the arms, hands and head keep their size.
     bulk = variant.get("bulk")
@@ -665,7 +827,9 @@ def main():
             continue
         obj.data.materials.clear()
         kind = obj.name.split("_", 1)[-1].split(".")[0]
-        if kind in GEAR_PARTS:
+        if kind in SURVIVOR_MATERIALS and a["variant"] == "survivor":
+            obj.data.materials.append(make_material("Survivor" + kind, (0.3, 0.3, 0.3)))
+        elif kind in GEAR_PARTS:
             obj.data.materials.append(glow_m if GEAR_PARTS[kind] else gear_m)
         else:
             obj.data.materials.append(skin if "Shirt" not in obj.name and "Pants" not in obj.name else (shirt_m if "Shirt" in obj.name else pants_m))

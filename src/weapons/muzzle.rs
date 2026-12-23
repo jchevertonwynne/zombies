@@ -22,8 +22,9 @@ use crate::weapons::weapon::zombie_for;
 
 use crate::weapons::arsenal::WeaponClass;
 use crate::weapons::gun_model::{WORLD_SCALE, model_length};
-use crate::state::world_runs;
+use crate::state::{InRun, world_runs};
 use crate::players::teammate::{TeammateGun, TeammateShot};
+use crate::players::player::PlayerCamera;
 use crate::tuning::*;
 use crate::weapons::weapon::{ShotFired, ViewModel};
 
@@ -41,6 +42,18 @@ pub struct BulletImpact {
     pub at: Vec3,
     pub normal: Vec3,
     pub kind: ImpactKind,
+    /// The Player's own bullet, whose tracer comes from the gun in their hands. A teammate's has
+    /// its own, from theirs.
+    pub own: bool,
+}
+
+/// Whether a class fires bullets, which leave tracers and puffs where they land. The rest send out
+/// something of their own.
+pub fn fires_bullets(class: WeaponClass) -> bool {
+    !matches!(
+        class,
+        WeaponClass::Launcher | WeaponClass::RayGun | WeaponClass::Thundergun | WeaponClass::Crossbow | WeaponClass::BallisticKnife
+    )
 }
 
 /// How a class's muzzle flash looks: its size and colour.
@@ -217,6 +230,28 @@ struct Tracer {
     age: f32,
 }
 
+/// One ring of a Thundergun's blast, flying out along its aim, widening and fading as it goes.
+#[derive(Component)]
+struct Shockwave {
+    /// Seconds since it set off: negative while it waits behind the ring ahead of it.
+    age: f32,
+    from: Vec3,
+    aim: Vec3,
+    /// How far it flies: the blast's range, or to the wall in its way.
+    reach: f32,
+    material: Handle<StandardMaterial>,
+}
+
+/// Where a ring `age` seconds old is, out of `reach` metres: how far along its aim, how wide
+/// (its radius) and how strong (1 to 0).
+fn shockwave_at(age: f32, reach: f32) -> (f32, f32, f32) {
+    let t = (age / THUNDERGUN_WAVE_SECS).clamp(0.0, 1.0);
+    let out = 1.0 - (1.0 - t) * (1.0 - t);
+    let along = (out * THUNDERGUN_RANGE).min(reach);
+    let radius = 0.3 + (THUNDERGUN_WAVE_RADIUS - 0.3) * out;
+    (along, radius, fade(age.max(0.0), THUNDERGUN_WAVE_SECS))
+}
+
 /// One sprite image, drawn once it has loaded.
 struct Sprite {
     image: Handle<Image>,
@@ -237,6 +272,8 @@ struct EffectAssets {
     cards: Handle<Mesh>,
     /// One quad facing +Z.
     quad: Handle<Mesh>,
+    /// A ring a metre in radius, lying flat (its axis +Y).
+    ring: Handle<Mesh>,
     /// Each sprite whose file is on disk.
     sprites: HashMap<&'static str, Sprite>,
     impact_sprites: Vec<(ImpactKind, ImpactSprite)>,
@@ -261,6 +298,7 @@ impl Plugin for MuzzlePlugin {
                     start_flash,
                     start_teammate_flash,
                     teammate_impacts,
+                    (start_shockwaves, update_shockwaves).chain(),
                     update_flash,
                     spawn_impacts,
                     update_puffs,
@@ -341,6 +379,7 @@ fn setup_assets(
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         cards: meshes.add(cards_mesh()),
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
+        ring: meshes.add(Torus { minor_radius: 0.07, major_radius: 1.0 }),
         sprites,
         impact_sprites,
         dust: materials.add(unlit(Color::srgb(0.55, 0.53, 0.5))),
@@ -485,9 +524,8 @@ fn start_flash(
     }
 }
 
-/// A teammate's shot lights the flash on their gun, and every few draw a tracer along their aim.
+/// A teammate's shot lights the flash on their gun.
 fn start_teammate_flash(
-    mut commands: Commands,
     mut shots: MessageReader<TeammateShot>,
     children: Query<&Children>,
     mut flashes: Query<
@@ -507,13 +545,75 @@ fn start_teammate_flash(
                 }
             }
         }
-        if shot.tracer {
+    }
+}
+
+/// A Thundergun's blast is seen on every machine: the Player's own from their eye, and a
+/// teammate's from their muzzle, off the same messages that light the flash.
+fn start_shockwaves(
+    mut commands: Commands,
+    mut own: MessageReader<ShotFired>,
+    mut teammates: MessageReader<TeammateShot>,
+    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    spatial: SpatialQuery,
+    assets: Res<EffectAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut blasts: Vec<(Vec3, Vec3)> = Vec::new();
+    for shot in own.read() {
+        if shot.underbarrel.is_none()
+            && shot.weapon.stats().class == WeaponClass::Thundergun
+            && let Ok(eye) = camera.single()
+        {
+            blasts.push((eye.translation(), *eye.forward()));
+        }
+    }
+    blasts.extend(teammates.read().filter(|shot| shot.class == WeaponClass::Thundergun).map(|shot| (shot.muzzle, shot.aim)));
+    let filter = SpatialQueryFilter::from_mask(GameLayer::World);
+    for (from, aim) in blasts {
+        let Ok(direction) = Dir3::new(aim) else { continue };
+        let reach = spatial.cast_ray(from, direction, THUNDERGUN_RANGE, true, &filter).map_or(THUNDERGUN_RANGE, |hit| hit.distance);
+        for ring in 0..THUNDERGUN_WAVE_RINGS {
+            let material = materials.add(StandardMaterial {
+                base_color: THUNDERGUN_WAVE_COLOUR,
+                unlit: true,
+                alpha_mode: AlphaMode::Add,
+                ..default()
+            });
             commands.spawn((
-                Tracer { age: 0.0 },
-                Mesh3d(assets.cube.clone()),
-                MeshMaterial3d(assets.tracer.clone()),
-                tracer_transform(shot.muzzle, shot.muzzle + shot.aim * TEAMMATE_TRACER_LENGTH, TRACER_WIDTH),
+                InRun,
+                bevy::light::NotShadowCaster,
+                Shockwave { age: -THUNDERGUN_WAVE_GAP_SECS * ring as f32, from, aim: *direction, reach, material: material.clone() },
+                Mesh3d(assets.ring.clone()),
+                MeshMaterial3d(material),
+                Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *direction)),
+                Visibility::Hidden,
             ));
+        }
+    }
+}
+
+fn update_shockwaves(
+    mut commands: Commands,
+    mut waves: Query<(Entity, &mut Shockwave, &mut Transform, &mut Visibility)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    time: Res<Time>,
+) {
+    for (entity, mut wave, mut transform, mut visibility) in &mut waves {
+        wave.age += time.delta_secs();
+        if wave.age >= THUNDERGUN_WAVE_SECS {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if wave.age < 0.0 {
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
+        let (along, radius, strength) = shockwave_at(wave.age, wave.reach);
+        transform.translation = wave.from + wave.aim * along;
+        transform.scale = Vec3::splat(radius);
+        if let Some(mut material) = materials.get_mut(&wave.material) {
+            material.base_color = (THUNDERGUN_WAVE_COLOUR.to_linear() * strength).into();
         }
     }
 }
@@ -544,15 +644,28 @@ fn update_flash(
 /// a ray (without the spread the shooter's own machine rolled), so every machine in a Co-op Run
 /// draws the same kinds of impact. Pellets share the one ray.
 fn teammate_impacts(
+    mut commands: Commands,
     mut shots: MessageReader<TeammateShot>,
     spatial: SpatialQuery,
     hit_areas: Query<(&HitArea, &ChildOf)>,
+    assets: Res<EffectAssets>,
     mut impacts: MessageWriter<BulletImpact>,
 ) {
     let filter = SpatialQueryFilter::from_mask([GameLayer::World, GameLayer::ZombieHitArea]);
-    for shot in shots.read() {
+    for shot in shots.read().filter(|shot| fires_bullets(shot.class)) {
         let Ok(direction) = Dir3::new(shot.aim) else { continue };
-        if let Some(first) = spatial.cast_ray(shot.muzzle, direction, HITSCAN_RANGE, true, &filter) {
+        let first = spatial.cast_ray(shot.muzzle, direction, HITSCAN_RANGE, true, &filter);
+        // Every few draw a tracer from their gun, no farther than what the bullet hit.
+        if shot.tracer {
+            let length = first.as_ref().map_or(HITSCAN_RANGE, |hit| hit.distance);
+            commands.spawn((
+                Tracer { age: 0.0 },
+                Mesh3d(assets.cube.clone()),
+                MeshMaterial3d(assets.tracer.clone()),
+                tracer_transform(shot.muzzle, shot.muzzle + *direction * length, TRACER_WIDTH),
+            ));
+        }
+        if let Some(first) = first {
             impacts.write(BulletImpact {
                 at: shot.muzzle + *direction * first.distance,
                 normal: first.normal,
@@ -561,12 +674,13 @@ fn teammate_impacts(
                     Some(_) => ImpactKind::Zombie,
                     None => ImpactKind::World,
                 },
+                own: false,
             });
         }
     }
 }
 
-/// Each bullet that lands throws puffs, within the cap, and every few draw a tracer.
+/// Each bullet that lands throws puffs, within the cap, and every few of the Player's own draw a tracer.
 fn spawn_impacts(
     mut commands: Commands,
     mut impacts: MessageReader<BulletImpact>,
@@ -614,6 +728,9 @@ fn spawn_impacts(
                 MeshMaterial3d(material),
                 Transform::from_translation(impact.at + impact.normal * 0.02).with_scale(Vec3::splat(size)),
             ));
+        }
+        if !impact.own {
+            continue;
         }
         *landed += 1;
         if landed.is_multiple_of(TRACER_EVERY)
@@ -690,6 +807,84 @@ mod tests {
         assert!(size(WeaponClass::Shotgun) > size(WeaponClass::Rifle));
         assert!(size(WeaponClass::Lmg) > size(WeaponClass::Pistol));
         assert!(size(WeaponClass::Rifle) > size(WeaponClass::Pistol));
+    }
+
+    #[test]
+    fn a_shockwave_flies_out_widening_and_fading_and_stops_at_a_wall() {
+        let (near, narrow, strong) = shockwave_at(0.0, THUNDERGUN_RANGE);
+        let (far, wide, weak) = shockwave_at(THUNDERGUN_WAVE_SECS * 0.8, THUNDERGUN_RANGE);
+        assert!(near < far && narrow < wide && strong > weak, "{near} {far} {narrow} {wide} {strong} {weak}");
+        assert_eq!(shockwave_at(THUNDERGUN_WAVE_SECS, 6.0).0, 6.0, "never through the wall in its way");
+        assert!(wide <= THUNDERGUN_RADIUS, "no wider than the blast that hits");
+    }
+
+    /// Both the shooter's own shot and a teammate's put up the blast's rings, and no other gun does.
+    #[test]
+    fn a_thundergun_blast_shows_for_its_shooter_and_for_a_teammate() {
+        use crate::weapons::arsenal::WeaponId;
+        let rings = |own: Option<WeaponId>, teammate: Option<WeaponClass>| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, PhysicsPlugins::default()))
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .init_asset::<Image>()
+                .add_message::<ShotFired>()
+                .add_message::<TeammateShot>()
+                .add_systems(Startup, setup_assets)
+                .add_systems(Update, start_shockwaves);
+            app.finish();
+            app.world_mut().spawn((PlayerCamera, Transform::default(), GlobalTransform::default()));
+            app.update();
+            if let Some(weapon) = own {
+                app.world_mut().write_message(ShotFired { weapon, upgraded: false, underbarrel: None });
+            }
+            if let Some(class) = teammate {
+                app.world_mut().write_message(TeammateShot { gun: Entity::PLACEHOLDER, class, muzzle: Vec3::ZERO, aim: Vec3::NEG_Z, tracer: false });
+            }
+            app.update();
+            app.world_mut().query::<&Shockwave>().iter(app.world()).count() as u32
+        };
+        assert_eq!(rings(Some(WeaponId::Thundergun), None), THUNDERGUN_WAVE_RINGS);
+        assert_eq!(rings(None, Some(WeaponClass::Thundergun)), THUNDERGUN_WAVE_RINGS);
+        assert_eq!(rings(Some(WeaponId::Mp40), Some(WeaponClass::Smg)), 0);
+    }
+
+    /// A teammate's bullets never draw a tracer from the Player's own gun, and their own stops at
+    /// the wall it hits.
+    #[test]
+    fn a_teammates_tracer_runs_from_their_gun_to_the_wall_and_none_from_the_players() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, PhysicsPlugins::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<Image>()
+            .add_message::<BulletImpact>()
+            .add_message::<TeammateShot>()
+            .add_systems(Startup, setup_assets)
+            .add_systems(Update, (teammate_impacts, spawn_impacts).chain());
+        app.finish();
+        let wall = CollisionLayers::new(GameLayer::World, LayerMask::ALL);
+        app.world_mut().spawn((RigidBody::Static, Collider::cuboid(10.0, 10.0, 1.0), wall, Transform::from_xyz(0.0, 0.0, -5.5)));
+        // The Player's own gun, well off to the side.
+        let own = MuzzleFlash { material: Handle::default(), size: 0.0, age: MUZZLE_FLASH_SECS, card: false };
+        app.world_mut().spawn((own, Transform::from_xyz(20.0, 0.0, 0.0)));
+        for _ in 0..5 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // A tracer every shot, so `spawn_impacts`' own count comes round too.
+        for _ in 0..TRACER_EVERY {
+            for class in [WeaponClass::Smg, WeaponClass::Thundergun] {
+                app.world_mut().write_message(TeammateShot { gun: Entity::PLACEHOLDER, class, muzzle: Vec3::ZERO, aim: Vec3::NEG_Z, tracer: true });
+            }
+        }
+        app.update();
+        let world = app.world_mut();
+        let tracers: Vec<Transform> = world.query_filtered::<&Transform, With<Tracer>>().iter(world).copied().collect();
+        assert_eq!(tracers.len(), TRACER_EVERY as usize, "one a bullet, and none for the Thundergun");
+        for tracer in tracers {
+            assert!((tracer.scale.z - 5.0).abs() < 0.05 && tracer.translation.x.abs() < 0.01, "{tracer:?}");
+        }
     }
 
     #[test]

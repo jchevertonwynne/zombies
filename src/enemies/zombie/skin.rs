@@ -705,9 +705,9 @@ pub struct Joint {
 /// Every node of a body, parents first, with its rest pose. Built from the body as it spawns, before
 /// any clip has played.
 #[derive(Component)]
-struct Skeleton {
-    entities: Vec<Entity>,
-    joints: Vec<Joint>,
+pub struct Skeleton {
+    pub entities: Vec<Entity>,
+    pub joints: Vec<Joint>,
 }
 
 fn build_skeletons(
@@ -716,41 +716,51 @@ fn build_skeletons(
     nodes: Query<(&Name, &Transform, Option<&Children>)>,
 ) {
     for (root, top) in &roots {
-        let mut entities = Vec::new();
-        let mut joints: Vec<Joint> = Vec::new();
-        let mut stack: Vec<(Entity, Option<usize>)> = top.iter().rev().map(|e| (e, None)).collect();
-        while let Some((entity, parent)) = stack.pop() {
-            let Ok((name, transform, below)) = nodes.get(entity) else { continue };
-            let parent_global = parent.map_or(Quat::IDENTITY, |p| joints[p].rest_global);
-            let at = joints.len();
-            joints.push(Joint {
-                name: name.as_str().to_string(),
-                parent,
-                rest: *transform,
-                rest_global: parent_global * transform.rotation,
-                axis: Vec3::X,
-            });
-            entities.push(entity);
-            if let Some(below) = below {
-                for child in below.iter().rev() {
-                    stack.push((child, Some(at)));
-                }
-            }
+        if let Some(skeleton) = read_skeleton(top.iter(), &nodes) {
+            commands.entity(root).try_insert(skeleton);
         }
-        // The pelvis is there once the scene has spawned: until then, try again.
-        if !joints.iter().any(|joint| joint.name == "pelvis") {
-            continue;
-        }
-        for i in 0..joints.len() {
-            if let Some(child) = (0..joints.len()).find(|&c| joints[c].parent == Some(i)) {
-                let along = joints[child].rest.translation;
-                if along.length() > 1e-4 {
-                    joints[i].axis = along.normalize();
-                }
-            }
-        }
-        commands.entity(root).try_insert(Skeleton { entities, joints });
     }
+}
+
+/// The skeleton under a body's `top` nodes, or `None` until its scene has spawned.
+pub fn read_skeleton(
+    top: impl DoubleEndedIterator<Item = Entity>,
+    nodes: &Query<(&Name, &Transform, Option<&Children>)>,
+) -> Option<Skeleton> {
+    let mut entities = Vec::new();
+    let mut joints: Vec<Joint> = Vec::new();
+    let mut stack: Vec<(Entity, Option<usize>)> = top.rev().map(|e| (e, None)).collect();
+    while let Some((entity, parent)) = stack.pop() {
+        let Ok((name, transform, below)) = nodes.get(entity) else { continue };
+        let parent_global = parent.map_or(Quat::IDENTITY, |p| joints[p].rest_global);
+        let at = joints.len();
+        joints.push(Joint {
+            name: name.as_str().to_string(),
+            parent,
+            rest: *transform,
+            rest_global: parent_global * transform.rotation,
+            axis: Vec3::X,
+        });
+        entities.push(entity);
+        if let Some(below) = below {
+            for child in below.iter().rev() {
+                stack.push((child, Some(at)));
+            }
+        }
+    }
+    // The pelvis is there once the scene has spawned: until then, try again.
+    if !joints.iter().any(|joint| joint.name == "pelvis") {
+        return None;
+    }
+    for i in 0..joints.len() {
+        if let Some(child) = (0..joints.len()).find(|&c| joints[c].parent == Some(i)) {
+            let along = joints[child].rest.translation;
+            if along.length() > 1e-4 {
+                joints[i].axis = along.normalize();
+            }
+        }
+    }
+    Some(Skeleton { entities, joints })
 }
 
 /// The local rotation of every joint for a body posed as `pose` (arms and legs as `rig::pose`

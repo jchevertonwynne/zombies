@@ -331,6 +331,19 @@ mod tests {
     use super::*;
     use crate::audio::cues::Mix;
 
+    /// How loud a spatial sound is `metres` off, heard at `scale`: rodio fades it with the square of
+    /// the distance, from full at 1.
+    fn loudness(metres: f32, scale: f32) -> f32 {
+        (1.0 / (metres * scale).powi(2)).min(1.0)
+    }
+
+    #[test]
+    fn a_teammates_shots_carry_across_a_room_and_still_fade_with_distance() {
+        assert_eq!(loudness(10.0, TEAMMATE_SHOT_SPATIAL_SCALE), 1.0, "a hundredth of it at the plain falloff");
+        assert!(loudness(20.0, TEAMMATE_SHOT_SPATIAL_SCALE) >= 0.2);
+        assert!(loudness(40.0, TEAMMATE_SHOT_SPATIAL_SCALE) < 0.1);
+    }
+
     const ALL_WEAPONS: [WeaponId; 28] = {
         let mut ids = [WeaponId::M1911; 28];
         let mut i = 0;

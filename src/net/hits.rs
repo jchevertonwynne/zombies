@@ -21,7 +21,7 @@ use super::remote::Remote;
 use super::state::Tick;
 use super::zombies::ZombieIds;
 use crate::weapons::ammo_mod::{AmmoModHit, AmmoMods};
-use crate::weapons::arsenal::{Burn, Splash, WeaponId};
+use crate::weapons::arsenal::{Burn, Splash, WeaponClass, WeaponId};
 use crate::weapons::burn::Ignite;
 use crate::authority::HostSimulation;
 use crate::weapons::blast::Blasts;
@@ -401,6 +401,10 @@ fn announce(
     mut wire: ResMut<Wire>,
 ) {
     for launch in launches.read() {
+        // Nothing flies from a Thundergun: its blast is drawn from the shot (`weapons::muzzle`).
+        if matches!(launch.thrown, Thrown::Wonder(shot) if shot.stats.class == WeaponClass::Thundergun) {
+            continue;
+        }
         let bytes = encode(&ToPlayer::Launched(Launched::of(&launch.thrown)));
         for &(peer, _) in &roster.0 {
             wire.0.send(peer, bytes.clone());

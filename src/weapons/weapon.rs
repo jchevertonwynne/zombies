@@ -1530,6 +1530,7 @@ pub(crate) fn fire(
                     Some(_) => ImpactKind::Zombie,
                     None => ImpactKind::World,
                 },
+                own: true,
             });
         }
         let crossings = crossed.iter().map(|hit| match zombie_for(hit.entity, &hit_areas) {

@@ -44,7 +44,7 @@ use crate::players::teammate::{HeldWeapon, Pose, Shots};
 use crate::maps::map::MapId;
 use crate::maps::teleporter::{Teleporter, placement};
 use crate::maps::trap::Trap;
-use crate::tuning::{GUNSHOT_CUT_FADE_SECS, PLAYER_CAPSULE_LENGTH, PLAYER_RADIUS, IDLE_VOCAL_CAP, IDLE_VOCAL_RETRY_SECS, LOW_HEALTH_FRACTION, NAPALM_HEAT_DIST, SHELLSHOCK_MUFFLE_GAIN, SHRIEKER_BLUR_SECS};
+use crate::tuning::{GUNSHOT_CUT_FADE_SECS, PLAYER_CAPSULE_LENGTH, PLAYER_RADIUS, IDLE_VOCAL_CAP, IDLE_VOCAL_RETRY_SECS, LOW_HEALTH_FRACTION, NAPALM_HEAT_DIST, SHELLSHOCK_MUFFLE_GAIN, SHRIEKER_BLUR_SECS, TEAMMATE_SHOT_SPATIAL_SCALE};
 use crate::weapons::weapon::{Loadout, ShotFired};
 use crate::enemies::zombie::{Attack, Dying, Gibbed, Rising, Zombie, ZombieHit, ZombieKilled};
 use cues::{AUDIO_DIR, Cue, FloorFamily, Mix};
@@ -62,6 +62,11 @@ const SPAWN_POOL_GAIN: f32 = 0.5;
 const FLAME_LINGER_SECS: f32 = 0.2;
 /// A Crawler still for this long stops dragging.
 const DRAG_STILL_SECS: f32 = 0.3;
+
+/// `settings` heard from its place, but carrying as a gunshot does (`TEAMMATE_SHOT_SPATIAL_SCALE`).
+fn carrying(settings: PlaybackSettings) -> PlaybackSettings {
+    settings.with_spatial(true).with_spatial_scale(SpatialScale::new(TEAMMATE_SHOT_SPATIAL_SCALE))
+}
 
 /// Asks for a cue: heard from `at` if the cue is spatial, or flat without it, at `pitch` (its
 /// playback speed) and `gain` (a share of its usual volume). Classic asks at 1.0 and 1.0.
@@ -315,7 +320,7 @@ impl Sounds {
         let weapon = match shot {
             Shot::Own(weapon) => weapon,
             Shot::Cue(cue) => match at {
-                Some(at) => return self.play_from(commands, cue, at, speed),
+                Some(at) => return self.play_shot_from(commands, cue, at, speed),
                 None => return self.play_at_speed(commands, cue, None, speed),
             },
         };
@@ -327,7 +332,7 @@ impl Sounds {
         let cue = mix::shot_voice_cue(shot);
         let settings = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(self.gain(cue)));
         let mut voice = match at {
-            Some(at) => commands.spawn((AudioPlayer::new(sound), settings.with_spatial(true), Transform::from_translation(at))),
+            Some(at) => commands.spawn((AudioPlayer::new(sound), carrying(settings), Transform::from_translation(at))),
             None => commands.spawn((AudioPlayer::new(sound), settings)),
         };
         self.tag(cue, &mut voice);
@@ -380,11 +385,22 @@ impl Sounds {
 
     /// `play_from`, at `scale` of the cue's volume.
     fn play_from_scaled(&mut self, commands: &mut Commands, cue: Cue, at: Vec3, speed: f32, scale: f32) {
-        let Some(sound) = self.next(cue) else { return };
         let settings = PlaybackSettings::DESPAWN
             .with_volume(Volume::Linear(self.gain(cue) * scale))
             .with_speed(speed)
             .with_spatial(true);
+        self.spawn_from(commands, cue, at, settings);
+    }
+
+    /// `play_from` for a layer of a teammate's gunshot, which carries (`carrying`).
+    fn play_shot_from(&mut self, commands: &mut Commands, cue: Cue, at: Vec3, speed: f32) {
+        let settings = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(self.gain(cue))).with_speed(speed);
+        self.spawn_from(commands, cue, at, carrying(settings));
+    }
+
+    /// `cue` once, from `at`, as `settings` say.
+    fn spawn_from(&mut self, commands: &mut Commands, cue: Cue, at: Vec3, settings: PlaybackSettings) {
+        let Some(sound) = self.next(cue) else { return };
         let mut voice = commands.spawn((AudioPlayer::new(sound), settings, Transform::from_translation(at)));
         self.tag(cue, &mut voice);
     }
@@ -732,7 +748,7 @@ fn play_teammate_sounds(
         if shots.count() != heard.shots {
             sounds.play_shot(&mut commands, held.id, None, Some(at));
             if held.glint.is_some() {
-                sounds.play_from(&mut commands, Cue::PapShotLayer, at, 1.0);
+                sounds.play_shot_from(&mut commands, Cue::PapShotLayer, at, 1.0);
             }
         }
         if held.id != heard.weapon {

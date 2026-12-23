@@ -173,11 +173,21 @@ mod tests {
         assert_eq!(why, Refusal::Version);
     }
 
+    /// The Host now tells every Player the Round's Hold (`WorldEvent::Hold`), which a game on the version
+    /// before, 31, can't read, so it is refused.
+    #[test]
+    fn a_player_on_the_version_before_holds_is_refused() {
+        let ToPlayer::Refused(why) = join_with(31) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
     /// The Room now names its Map by key, name and hash, so that it can be a Custom Map (#567),
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 31);
+        assert_eq!(PROTOCOL, 32);
         let ToPlayer::Refused(why) = join_with(25) else {
             panic!("expected a refusal");
         };

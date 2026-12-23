@@ -2937,6 +2937,35 @@
       "notes": "1K glTF decimated by tools/props to 1940 triangles, unit 0.95 x 2 x 0.6 m (length, height, depth); textures as KTX2 via texpack"
     },
     {
+      "path": "players/survivor/pants/color.ktx2",
+      "name": "The Player's pants map",
+      "source": "tools/player/make_textures.py from cortu_cargo_pants' cargo_pants_diff.png, dyed (https://files2.makehumancommunity.org/asset_packs/pants01/), via texpack",
+      "licence": "CC0 (the pack states CC0)",
+      "fetched": "2026-12-22"
+    },
+    {
+      "path": "players/survivor/shirt/color.ktx2",
+      "name": "The Player's shirt map",
+      "source": "tools/player/make_textures.py from toigo_basic_tucked_t-shirt's T-shirt_basic.png, dyed (https://files2.makehumancommunity.org/asset_packs/shirts01/), via texpack",
+      "licence": "CC0 (the pack states CC0)",
+      "fetched": "2026-12-22"
+    },
+    {
+      "path": "players/survivor/skin/color.ktx2",
+      "name": "The Player's skin map",
+      "source": "tools/player/make_textures.py from the MakeHuman skin pack skins01, 'blindsaypatten_uniform_skin_texture' (https://files2.makehumancommunity.org/asset_packs/skins01/), via texpack",
+      "licence": "CC0 (the pack states CC0)",
+      "fetched": "2026-12-22"
+    },
+    {
+      "path": "players/survivor/survivor.glb",
+      "name": "The Player's body: a MakeHuman soldier, UAL skeleton",
+      "source": "tools/player/build.sh (tools/zombie/build_bodies.py --variant survivor) from MakeHuman (MPFB 2.0.18 basemesh, https://extensions.blender.org/add-ons/mpfb/), the official CC0 MakeHuman clothes toigo_basic_tucked_t-shirt and cortu_cargo_pants (see tools/zombie/build.sh), gear built in the script, and Quaternius' Universal Animation Library 2 (https://opengameart.org/content/universal-animation-library-2): its skeleton and mannequin skin weights",
+      "licence": "CC0 (MakeHuman exports and official assets; the clothes' .mhclo files state CC0; UAL2's OpenGameArt page and License.txt state CC0 1.0)",
+      "fetched": "2026-12-22",
+      "notes": "The UAL2 copy is the one the Zombies use. Skeleton and weights only: no Quaternius mesh is in the glTF. Textures are not embedded"
+    },
+    {
       "path": "props/aisle_wheel",
       "name": "Aisle wheel (kitbash for the Archive's Ranges)",
       "source": "tools/props/kitbash.py, from https://polyhaven.com/a/rusty_metal_02, https://polyhaven.com/a/metal_plate_02",

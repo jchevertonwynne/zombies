@@ -1,4 +1,5 @@
-//! Teammates on screen: every Player but the `LocalPlayer` is drawn as a slim blocky body, built
+//! Teammates on screen: every Player but the `LocalPlayer` is drawn as a soldier (see `skin`), posed
+//! by a slim blocky body that is all there is to see until the soldier has loaded. That one is built
 //! like the Zombie's (boxes on pivots, posed in code every frame), with a torso in their Seat's
 //! colour, their held Weapon at its world scale, and a name tag over their head.
 //!
@@ -6,6 +7,8 @@
 //! and `HeldWeapon`. On the Host and in a two-Player world `fill_poses` fills them from the
 //! Player's own state; on a client they will come off snapshots instead. The body reads only
 //! those, so it draws the same either way. Purely visual: nothing here is in `HostSimulation`.
+
+mod skin;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -617,6 +620,8 @@ struct Rig {
     glide: StanceGlide,
     /// The tilt the body last headed for.
     tilt: f32,
+    /// Added to where the Weapon sits, for a skinned body's shoulders.
+    gun_lift: Vec3,
 }
 
 /// A teammate's name tag, a label over their head.
@@ -657,6 +662,7 @@ fn spawn_bodies(
             MeshMaterial3d(torso_material),
             Transform::from_xyz(0.0, TORSO.y / 2.0, 0.0),
             ChildOf(torso),
+            skin::BoxPart(player),
         ));
         let head = pivot(&mut commands, Vec3::Y * TORSO.y, torso);
         commands.spawn((
@@ -664,6 +670,7 @@ fn spawn_bodies(
             MeshMaterial3d(head_material),
             Transform::from_xyz(0.0, HEAD / 2.0 + 0.03, 0.0),
             ChildOf(head),
+            skin::BoxPart(player),
         ));
         let aim = pivot(&mut commands, Vec3::Y * SHOULDER_Y, torso);
         let arms = [0, 1].map(|side| {
@@ -674,6 +681,7 @@ fn spawn_bodies(
                 MeshMaterial3d(arm_material.clone()),
                 Transform::from_xyz(0.0, -ARM.y / 2.0, 0.0),
                 ChildOf(arm),
+                skin::BoxPart(player),
             ));
             arm
         });
@@ -685,6 +693,7 @@ fn spawn_bodies(
                 MeshMaterial3d(leg_material.clone()),
                 Transform::from_xyz(0.0, -LEG.y / 2.0, 0.0),
                 ChildOf(leg),
+                skin::BoxPart(player),
             ));
             leg
         });
@@ -754,6 +763,7 @@ fn spawn_bodies(
             prop_shown: Prop::None,
             glide: StanceGlide::default(),
             tilt: 0.0,
+            gun_lift: Vec3::ZERO,
         });
         commands.spawn((
             NameTag(player),
@@ -916,8 +926,9 @@ fn animate(
             set(rig.legs[side], &|t, _| t.rotation = t.rotation.slerp(leg, follow));
         }
         let roll = Quat::from_rotation_z(target.gun_roll);
+        let gun_lift = rig.gun_lift;
         set(rig.gun, &|t, visibility| {
-            t.translation = t.translation.lerp(target.gun, follow);
+            t.translation = t.translation.lerp(target.gun + gun_lift, follow);
             t.rotation = t.rotation.slerp(roll, follow);
             show(visibility, target.gun_shown);
         });
@@ -1037,10 +1048,23 @@ pub struct TeammatePlugin;
 
 impl Plugin for TeammatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<TeammateShot>().add_systems(
-            Update,
-            (fill_poses, spawn_bodies, animate, place_name_tags, draw_trolleys).chain().run_if(world_runs),
-        );
+        app.add_message::<TeammateShot>()
+            .init_resource::<skin::Survivor>()
+            .add_systems(Startup, skin::load)
+            .add_systems(
+                Update,
+                (
+                    fill_poses,
+                    spawn_bodies,
+                    (skin::prepare, skin::attach, skin::dress, skin::read_skeletons).chain(),
+                    animate,
+                    skin::pose_skins,
+                    place_name_tags,
+                    draw_trolleys,
+                )
+                    .chain()
+                    .run_if(world_runs),
+            );
     }
 }
 
