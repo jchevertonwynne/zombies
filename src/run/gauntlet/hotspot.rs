@@ -1,5 +1,6 @@
 //! Hotspots: a timed event somewhere the Players aren't, so a Round can't be spent running one
-//! circle. Winning one betters the next Offer. There are three kinds:
+//! circle. Winning one betters the next Offer. A Round whose Challenge is to stay in your Zone has none.
+//! There are three kinds:
 //!
 //! - **Hold**: get to a marked ring in time and stand in it until its meter fills, while extra Zombies
 //!   come at whoever does. Missed, an Elite a Player comes as the next Round starts.
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arc::is_boss_round;
 use super::elite::{ELITE_TAG, EliteTrait, make_elite};
-use super::variety::{Boost, OwedBoost};
+use super::variety::{Boost, OwedBoost, RoundVariety};
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
 use crate::economy::perk::Perk;
@@ -333,10 +334,12 @@ pub fn reset(mut commands: Commands) {
     commands.insert_resource(Hotspot::default());
 }
 
-/// A Round starts: its Hotspot is due, and Elites come for the one missed last Round.
+/// A Round starts: its Hotspot is due, unless its Challenge would break on going to one, and Elites
+/// come for the one missed last Round.
 pub fn begin_round(
     mut started: MessageReader<RoundStarted>,
     round: Res<Round>,
+    variety: Res<RoundVariety>,
     modifiers: Single<&Modifiers, With<LocalPlayer>>,
     mut hotspot: ResMut<Hotspot>,
     mut spawns: MessageWriter<SpawnZombie>,
@@ -346,7 +349,8 @@ pub fn begin_round(
     }
     hotspot.spot = None;
     hotspot.outage = None;
-    hotspot.due = has_hotspot(round.number, round.hellhound.is_some()).then_some(GAUNTLET_HOLD_DELAY_SECS);
+    let here = has_hotspot(round.number, round.hellhound.is_some()) && !variety.holds_zone(round.number);
+    hotspot.due = here.then_some(GAUNTLET_HOLD_DELAY_SECS);
     if std::mem::take(&mut hotspot.owes_elites) {
         for _ in 0..round.players().max(1) {
             spawns.write(SpawnZombie {
@@ -1234,11 +1238,32 @@ mod sim_tests {
         sim.world_mut().insert_resource(Round::for_bench(9, 1));
         sim.world_mut().spawn((Player, Modifiers::default(), Disconnected::default()));
         *sim.world_mut().resource_mut::<Hotspot>() = Hotspot { owes_elites: true, ..default() };
+        sim.world_mut().init_resource::<RoundVariety>();
         sim.world_mut().init_resource::<Messages<RoundStarted>>();
         sim.world_mut().write_message(RoundStarted);
         sim.world_mut().run_system_once(begin_round).unwrap();
         let sent: Vec<_> = sim.world_mut().resource_mut::<Messages<SpawnZombie>>().drain().collect();
         assert_eq!(sent.len(), 1);
         assert_eq!((sent[0].tag, sent[0].health_factor), (Some(ELITE_TAG), 1.35));
+    }
+
+    #[test]
+    fn a_round_to_hold_your_zone_through_has_no_hotspot() {
+        use crate::run::gauntlet::variety::ChallengeKind;
+        let mut sim = sim();
+        sim.world_mut().init_resource::<Messages<RoundStarted>>();
+        for (round, kind, due) in [
+            (9, ChallengeKind::HoldTheLine, false),
+            (9, ChallengeKind::Standstill, false),
+            (9, ChallengeKind::CleanShots, true),
+            // One chosen for another Round says nothing of this one.
+            (8, ChallengeKind::HoldTheLine, true),
+        ] {
+            sim.world_mut().insert_resource(RoundVariety::with_challenge(round, kind));
+            *sim.world_mut().resource_mut::<Hotspot>() = Hotspot::default();
+            sim.world_mut().write_message(RoundStarted);
+            sim.world_mut().run_system_once(begin_round).unwrap();
+            assert_eq!(sim.world_mut().resource::<Hotspot>().due.is_some(), due, "{kind:?} chosen for Round {round}");
+        }
     }
 }
