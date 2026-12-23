@@ -12,7 +12,8 @@ use crate::players::player::{LocalPlayer, Locomotion, Player, Stance};
 use crate::players::respawn::{AwaitingRespawn, Disconnected};
 use crate::maps::zone::PlayerZone;
 use crate::enemies::zombie::Zombie;
-use crate::maps::zone::ZoneId;
+use crate::maps::map::MapId;
+use crate::maps::zone::{ZoneId, ZoneSet};
 
 /// How far a Player's centre sits above their feet, from their body's shape: the height of the
 /// collider they currently are (the prone one while Down). A Player with no `Locomotion` (a
@@ -93,6 +94,16 @@ impl Players<'_, '_> {
     pub fn spawn_anchors(&self) -> Vec<PlayerSpot> {
         let up: Vec<PlayerSpot> = self.iter().filter(|spot| spot.up).collect();
         if up.is_empty() { self.iter().collect() } else { up }
+    }
+
+    /// The Zones something on `map` spawns near: those its `spawn_anchors` stand in, or the start
+    /// Zone with no Players at all.
+    pub fn spawn_zones(&self, map: MapId) -> ZoneSet {
+        let anchors = self.spawn_anchors();
+        if anchors.is_empty() {
+            return ZoneSet::from_iter([map.layout().start_zone()]);
+        }
+        anchors.iter().map(|spot| spot.zone).collect()
     }
 
     /// How many Players are up.

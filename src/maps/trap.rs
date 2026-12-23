@@ -7,12 +7,12 @@ use crate::maps::map::zones;
 use bevy::prelude::*;
 
 use crate::authority::HostSimulation;
-use crate::economy::buy::{Buyable, Purchased, Refused};
+use crate::economy::buy::{Buyable, Offer, Offers, Purchased, Refused};
 use crate::maps::door::Door;
 use crate::players::last_stand::LastStand;
 use crate::modifier::{Effect, Modifier, Modifiers, Source, Stat, resolve, resolve_points};
 use crate::economy::perk::{Perk, Perks};
-use crate::players::player::{Locomotion, Player, PlayerHit, take_hits};
+use crate::players::player::{LocalPlayer, Locomotion, Player, PlayerHit, take_hits};
 use crate::maps::power::Supply;
 use crate::enemies::sapper::Sabotaged;
 use crate::enemies::target::half_height_above_feet;
@@ -178,7 +178,8 @@ pub fn touches(centre: Vec3, half: Vec3, at: Vec3, radius: f32, half_height: f32
 pub struct Trap {
     joins: (ZoneId, ZoneId),
     phase: TrapPhase,
-    /// The Player who threw the switch that is running it, whose kills it credits.
+    /// The Player who threw the switch that is running it: its kills are credited to them, and it
+    /// cools down by their stat entries.
     activator: Option<Entity>,
 }
 
@@ -326,6 +327,7 @@ fn spawn_traps(
                     trap,
                     use_point: at + facing * 0.1,
                 },
+                Offers::default(),
                 Mesh3d(panel.clone()),
                 MeshMaterial3d(panel_mat.clone()),
                 Textured { material: steel, shape: Shape::Baked },
@@ -355,6 +357,7 @@ fn use_switches(
     for &Purchased { player, buyable } in purchases.read() {
         if let Ok(switch) = switches.get(buyable)
             && let Ok(mut trap) = traps.get_mut(switch.trap)
+            && trap.phase == TrapPhase::Idle
         {
             trap.phase.start();
             trap.activator = Some(player);
@@ -362,39 +365,43 @@ fn use_switches(
     }
 }
 
-/// The cooldown resolves through the modifier seam from the Player's entries. A Sabotaged Trap
-/// goes dead at once, even mid-run, and so does one whose Section loses Power.
+/// The cooldown resolves through the modifier seam from the entries of the Player who threw the
+/// switch. A Sabotaged Trap goes dead at once, even mid-run, and so does one whose Section loses Power.
 fn run_traps(
     mut traps: Query<(&mut Trap, Has<Sabotaged>)>,
-    player: Query<&Modifiers, With<Player>>,
+    players: Query<&Modifiers, With<Player>>,
     supply: Supply,
     time: Res<Time>,
 ) {
-    let cooldown = resolve(Stat::TrapCooldown, TRAP_COOLDOWN_SECS, player.iter().flat_map(|modifiers| &modifiers.0));
     for (mut trap, sabotaged) in &mut traps {
         // A Trap whose Section loses its Generator stops at once.
         let unpowered = supply.cut_off(Some(trap_zone(trap.joins)));
         if sabotaged || unpowered {
             trap.phase = TrapPhase::Idle;
         } else if trap.phase != TrapPhase::Idle {
+            let entries = trap.activator.and_then(|player| players.get(player).ok()).map_or(&[][..], |modifiers| &modifiers.0);
+            let cooldown = resolve(Stat::TrapCooldown, TRAP_COOLDOWN_SECS, entries);
             trap.phase.advance(time.delta_secs(), cooldown);
         }
     }
 }
 
 /// Switches own their Buyables: a buy, the Power refusal, or no Prompt at all (always, while the
-/// Trap is Sabotaged). A lit lamp marks a Trap ready to buy.
+/// Trap is Sabotaged). A lit lamp marks a Trap ready to buy. Each Player's price is from their own
+/// stat entries: the Buyable's is the `LocalPlayer`'s, and the Host judges anyone else by `Offers`.
 fn prompt_switches(
     mut commands: Commands,
-    switches: Query<(Entity, &TrapSwitch, &Children, Option<&Buyable>, Has<Refused>)>,
+    mut switches: Query<(Entity, &TrapSwitch, &Children, Option<&Buyable>, &mut Offers, Has<Refused>)>,
     mut lights: Query<&mut Visibility, With<SwitchLight>>,
     traps: Query<(&Trap, Has<Sabotaged>)>,
     doors: Query<&Door>,
     supply: Supply,
-    player: Query<&Modifiers, With<Player>>,
+    local: Query<&Modifiers, With<LocalPlayer>>,
+    others: Query<(Entity, &Modifiers), (With<Player>, Without<LocalPlayer>)>,
 ) {
-    let price = resolve_points(Stat::TrapPrice, TRAP_PRICE, player.iter().flat_map(|modifiers| &modifiers.0));
-    for (entity, switch, children, buyable, refused) in &switches {
+    let price_for = |entries: &[Modifier]| resolve_points(Stat::TrapPrice, TRAP_PRICE, entries);
+    let price = price_for(local.iter().next().map_or(&[][..], |modifiers| &modifiers.0));
+    for (entity, switch, children, buyable, mut offers, refused) in &mut switches {
         let Ok((trap, sabotaged)) = traps.get(switch.trap) else { continue };
         let door_open = doors.iter().any(|door| door.open && door.joins == Some(trap.joins));
         let want = if sabotaged {
@@ -406,6 +413,17 @@ fn prompt_switches(
             if let Ok(mut light) = lights.get_mut(*child) {
                 let shown = if want == TrapPrompt::Buy { Visibility::Inherited } else { Visibility::Hidden };
                 light.set_if_neq(shown);
+            }
+        }
+        for (player, modifiers) in &others {
+            let offer = |price, refused| Some(Offer { price, tap: true, hold: None, refused });
+            let offer = match want {
+                TrapPrompt::NoPrompt => None,
+                TrapPrompt::NeedsPower => offer(None, true),
+                TrapPrompt::Buy => offer(Some(price_for(&modifiers.0)), false),
+            };
+            if offers.get(player) != Some(offer) {
+                offers.set(player, offer);
             }
         }
         let current = match (buyable.is_some(), refused) {
@@ -862,5 +880,69 @@ mod two_player_tests {
         assert_eq!(world.query_filtered::<(), (With<Zombie>, Without<Dying>)>().iter(world).count(), 0, "it lived");
         assert_eq!(earned(&mut sim, teammate), 0, "the buyer was paid for a Trap kill");
         assert_eq!(earned(&mut sim, local), 0);
+    }
+
+    /// `setup`, priced and run as the game does, with the teammate holding `entries`.
+    fn priced(entries: &[(Stat, f32)]) -> (Sim, Entity, Entity, Entity, Entity) {
+        let (mut sim, local, teammate, trap, switch) = setup();
+        sim.app.add_systems(Update, prompt_switches.after(run_traps));
+        let start = zones::greybox::START_ROOM;
+        let world = sim.world_mut();
+        let mut power = crate::maps::power::Power::default();
+        power.switch_on();
+        world.insert_resource(power);
+        world.spawn(Door { joins: Some((start, start)), price: None, open: true, gate: None });
+        world.spawn((SwitchLight, Visibility::Hidden, ChildOf(switch)));
+        world.entity_mut(switch).insert(crate::economy::buy::Offers::default());
+        let entries = entries.iter().map(|&(stat, factor)| Modifier { stat, source: Source("A"), effect: Effect::Mult(factor) });
+        world.get_mut::<Modifiers>(teammate).unwrap().0.extend(entries);
+        sim.run(2);
+        (sim, local, teammate, trap, switch)
+    }
+
+    /// Has `player` buy the Trap, whatever it was doing: what they paid.
+    fn buy(sim: &mut Sim, trap: Entity, switch: Entity, player: Entity) -> u64 {
+        sim.world_mut().get_mut::<Trap>(trap).unwrap().phase = TrapPhase::Idle;
+        sim.run(2);
+        let before = balance(sim, player);
+        sim.send(UseRequest { player, buyable: switch, hold: false });
+        sim.run(2);
+        assert!(matches!(sim.world_mut().get::<Trap>(trap).unwrap().phase, TrapPhase::Flipping(_)), "it wasn't bought");
+        before - balance(sim, player)
+    }
+
+    #[test]
+    fn a_players_own_trap_price_is_theirs_alone() {
+        let (mut sim, local, teammate, trap, switch) = priced(&[(Stat::TrapPrice, 0.0)]);
+        assert_eq!(sim.world_mut().get::<Buyable>(switch).unwrap().price, Some(TRAP_PRICE), "the local Player's Prompt");
+        assert_eq!(buy(&mut sim, trap, switch, local), TRAP_PRICE);
+        assert_eq!(buy(&mut sim, trap, switch, teammate), 0);
+    }
+
+    #[test]
+    fn a_trap_cools_down_by_the_entries_of_whoever_ran_it() {
+        let (mut sim, local, teammate, trap, switch) = priced(&[(Stat::TrapCooldown, 0.0)]);
+        for (player, cools) in [(local, true), (teammate, false)] {
+            buy(&mut sim, trap, switch, player);
+            sim.world_mut().get_mut::<Trap>(trap).unwrap().phase = TrapPhase::Running(TRAP_RUN_SECS - 0.01);
+            sim.run(5);
+            let phase = sim.world_mut().get::<Trap>(trap).unwrap().phase;
+            assert_eq!(matches!(phase, TrapPhase::Cooling(_)), cools, "{phase:?}");
+        }
+    }
+
+    /// Without the Power, a teammate's request buzzes and costs nothing, as the local Player's does.
+    #[test]
+    fn a_trap_without_power_refuses_every_player() {
+        let (mut sim, local, teammate, trap, switch) = priced(&[]);
+        sim.world_mut().insert_resource(crate::maps::power::Power::default());
+        sim.run(2);
+        for player in [local, teammate] {
+            let before = balance(&mut sim, player);
+            sim.send(UseRequest { player, buyable: switch, hold: false });
+            sim.run(2);
+            assert_eq!(balance(&mut sim, player), before);
+            assert_eq!(sim.world_mut().get::<Trap>(trap).unwrap().phase, TrapPhase::Idle);
+        }
     }
 }

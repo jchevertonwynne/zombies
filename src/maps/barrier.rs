@@ -692,10 +692,12 @@ pub(crate) fn enter_through_windows(
     map: Res<MapId>,
 ) {
     let map = *map;
-    let entries = players.first().and_then(|player| players.modifiers(player.entity)).map_or(&[][..], |modifiers| &modifiers.0[..]);
-    let tear_damage = plank_tear_damage(round.number, entries);
-    // The Player whose entries decide the tear's damage is the one it credits.
-    let tearing_for = players.first().map(|player| player.entity);
+    // What a tear costs its Zombie by each Player's own entries, which is what it credits them with.
+    let tear_damage: Vec<(Entity, f32)> = players
+        .iter()
+        .filter_map(|player| Some((player.entity, plank_tear_damage(round.number, &players.modifiers(player.entity)?.0))))
+        .filter(|&(_, damage)| damage > 0.0)
+        .collect();
     let dt = time.delta_secs();
     let mut taken: Vec<(BarrierId, usize)> = zombies
         .iter()
@@ -769,9 +771,9 @@ pub(crate) fn enter_through_windows(
                             // The top one comes off first; see `show_planks`.
                             plank: barriers.planks(barrier),
                         });
-                        if tear_damage > 0.0 {
+                        for &(player, tear_damage) in &tear_damage {
                             damage.write(DamageZombie {
-                                player: tearing_for,
+                                player: Some(player),
                                 zombie: entity,
                                 damage: tear_damage,
                                 zone: HitZone::Torso,
@@ -1488,5 +1490,45 @@ mod tests {
         assert!((progress(BARRIER_SWIPE_WIND_UP_SECS / 2.0) - 0.5).abs() < 1e-5);
         assert_eq!(progress(0.0), 1.0);
         assert_eq!(BARRIER_SWIPE_WIND_UP_SECS, ZOMBIE_WIND_UP_SECS, "as long as an open-field swipe");
+    }
+
+    /// What each of the two Players (the local one first) is credited with as a Zombie tears one
+    /// Plank off, with `fractions` of its Health as their own `PlankTearDamage`.
+    fn tear_credits(fractions: [f32; 2]) -> [f32; 2] {
+        use crate::modifier::{Effect, Modifiers, Source};
+        let (mut sim, local, teammate) = crate::players::player::two_players::two_players_with(|app| {
+            app.add_message::<PlankTorn>()
+                .add_message::<PlayCue>()
+                .insert_resource(crate::run::round::Round::shown(1, None))
+                .add_systems(FixedUpdate, enter_through_windows);
+        });
+        for (player, fraction) in [local, teammate].into_iter().zip(fractions) {
+            if fraction > 0.0 {
+                let entry = Modifier { stat: Stat::PlankTearDamage, source: Source("A"), effect: Effect::Flat(fraction) };
+                sim.world_mut().get_mut::<Modifiers>(player).unwrap().0.push(entry);
+            }
+        }
+        let barrier = BarrierId(0);
+        let zombie = sim.spawn(spot_at(MapId::Greybox, barrier, 1), None);
+        sim.run(1);
+        sim.world_mut().entity_mut(zombie).insert(Entering { barrier, stage: Stage::AtSpot { spot: 1, next: 0.05 } });
+        let mut credits = [0.0; 2];
+        for _ in 0..30 {
+            sim.run(1);
+            for hit in sim.world_mut().resource_mut::<Messages<DamageZombie>>().drain() {
+                assert_eq!((hit.zombie, hit.attack), (zombie, Attack::Barrier));
+                credits[[local, teammate].iter().position(|&player| Some(player) == hit.player).expect("a Player's")] += hit.damage;
+            }
+        }
+        assert_eq!(sim.world_mut().resource::<Barriers>().planks(barrier), BARRIER_PLANKS - 1, "one Plank came off");
+        credits
+    }
+
+    #[test]
+    fn a_plank_tear_hurts_for_each_player_whose_boon_it_is() {
+        assert_eq!(tear_credits([0.0, 0.0]), [0.0, 0.0]);
+        assert_eq!(tear_credits([0.1, 0.0]), [15.0, 0.0]);
+        assert_eq!(tear_credits([0.0, 0.1]), [0.0, 15.0]);
+        assert_eq!(tear_credits([0.1, 0.2]), [15.0, 30.0], "each for their own");
     }
 }
