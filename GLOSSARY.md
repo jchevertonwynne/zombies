@@ -377,7 +377,7 @@ _Avoid_: stack (a Stack is a copy of a Boon)
 
 **Tipped**: What a Swing does to a Zombie or Hellhound on a Leaf or in its sweep as the turn starts: it is thrown off into the canal and dies as an Unpaid Kill that counts toward the Round and the Run Record. A Napalm, Shrieker or Nova Crawler dies with no death effect. A Sapper is not killed: it loses a Trap's share of its health and is moved to a fresh spawn point.
 
-**Trap**: A Buyable hazard across a doorway that, once switched on, kills every Zombie that walks into it for a short time and can Down the Player too. It then needs a cooldown before it can be bought again.
+**Trap**: A Buyable hazard across a doorway that, once switched on, kills every Zombie that walks into it for a short time and can Down the Player too. It then needs a cooldown before it can be bought again. In Co-op each Player pays their own price, and the cooldown is by the Boons and Pacts of whoever switched it on.
 _Avoid_: electric fence, zapper
 
 **Jump Pad**: A plate in the floor that, once the Power is on, throws a Player who steps onto it up to a fixed spot on a higher floor, over anything in the way. It costs nothing, nothing steers the throw, and Zombies never use one. Only the Quarry has them.

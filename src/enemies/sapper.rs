@@ -114,20 +114,20 @@ impl SapperCadence {
     }
 }
 
-/// The window Spawn Points the Sapper picks from, uniformly: those in Active Zones, the Player's
-/// own Zone's first.
+/// The window Spawn Points the Sapper picks from, uniformly: those in Active Zones, the ones in the
+/// Players' own Zones first.
 pub fn window_candidates<T>(
     points: impl IntoIterator<Item = (ZoneId, T)>,
-    player_zone: ZoneId,
+    player_zones: ZoneSet,
     active: ZoneSet,
 ) -> Vec<T> {
     let open: Vec<(ZoneId, T)> = points
         .into_iter()
         .filter(|(zone, _)| active.contains(*zone))
         .collect();
-    if open.iter().any(|(zone, _)| *zone == player_zone) {
+    if open.iter().any(|(zone, _)| player_zones.contains(*zone)) {
         open.into_iter()
-            .filter(|(zone, _)| *zone == player_zone)
+            .filter(|(zone, _)| player_zones.contains(*zone))
             .map(|(_, at)| at)
             .collect()
     } else {
@@ -621,7 +621,7 @@ fn spawn_sapper(
                 SpawnKind::Window(barrier) => Some((point.zone, (t.translation, barrier))),
                 _ => None,
             }),
-        players.first().map_or_else(|| map.as_deref().copied().unwrap_or_default().layout().start_zone(), |player| player.zone),
+        players.spawn_zones(map.as_deref().copied().unwrap_or_default()),
         active.0,
     );
     if windows.is_empty() || !(round.take_from_horde() || plan.summoned) {
@@ -824,7 +824,8 @@ fn stun_restarts(
 }
 
 /// Every system the Sapper could go for right now, those already Sabotaged left out, and every
-/// Held Generator. Only those in Active Zones count, so it never heads somewhere it can't reach.
+/// Held Generator. A Perk Machine is in use while anyone is `drinking` its Perk. Only those in
+/// Active Zones count, so it never heads somewhere it can't reach.
 #[allow(clippy::too_many_arguments)]
 fn candidates(
     boxes: &Query<(Entity, &MysteryBox, &Transform), Without<Sabotaged>>,
@@ -837,7 +838,7 @@ fn candidates(
     teleporter: Option<(&Teleporter, &TeleporterPlacement)>,
     supply: Powering,
     generators: Option<&Generators>,
-    drinking: Option<Perk>,
+    drinking: &[Perk],
     active: ZoneSet,
     graph: &NavGraph,
 ) -> Vec<Candidate<Target>> {
@@ -868,7 +869,7 @@ fn candidates(
             kind,
             machine.use_point(),
             supply.powers(machine.zone()),
-            drinking == Some(machine.perk),
+            drinking.contains(&machine.perk),
         ));
     }
     for (entity, trap, transform) in traps {
@@ -991,7 +992,7 @@ fn sabotage(
         placement(*map).map(|spots| (&*teleporter, spots)),
         Powering::new(power.is_on(), generators.as_deref()),
         generators.as_deref(),
-        drinking.iter().next().map(|drinking| drinking.perk),
+        &drinking.iter().map(|drinking| drinking.perk).collect::<Vec<_>>(),
         active.0,
         &graph,
     );
@@ -1168,7 +1169,7 @@ impl Outages<'_, '_> {
             None,
             Powering::new(power.is_on(), self.generators.as_deref()),
             None,
-            self.drinking.iter().next().map(|drinking| drinking.perk),
+            &self.drinking.iter().map(|drinking| drinking.perk).collect::<Vec<_>>(),
             graph.map.layout().zone_ids().collect(),
             graph,
         )
@@ -1432,9 +1433,11 @@ mod tests {
     fn the_sapper_comes_through_a_window_in_the_players_zone_first() {
         let active = ZoneSet::from_iter([zones::greybox::START_ROOM, zones::greybox::WEST_HALL]);
         let points = [(zones::greybox::START_ROOM, 1), (zones::greybox::WEST_HALL, 2), (zones::greybox::YARD, 3), (zones::greybox::START_ROOM, 4)];
-        assert_eq!(window_candidates(points, zones::greybox::START_ROOM, active), [1, 4]);
-        assert_eq!(window_candidates(points, zones::greybox::EAST_HALL, active), [1, 2, 4]);
-        assert!(window_candidates([(zones::greybox::YARD, 3)], zones::greybox::START_ROOM, active).is_empty());
+        let from = |zones: &[ZoneId]| window_candidates(points, zones.iter().copied().collect(), active);
+        assert_eq!(from(&[zones::greybox::START_ROOM]), [1, 4]);
+        assert_eq!(from(&[zones::greybox::EAST_HALL]), [1, 2, 4]);
+        assert_eq!(from(&[zones::greybox::EAST_HALL, zones::greybox::WEST_HALL]), [2], "one Player's Zone has a window");
+        assert!(window_candidates([(zones::greybox::YARD, 3)], ZoneSet::from_iter([zones::greybox::START_ROOM]), active).is_empty());
     }
 
     fn at(target: u32, job: impl Into<Job>, x: f32, powered: bool, in_use: bool) -> Candidate<u32> {
@@ -2022,5 +2025,132 @@ mod fuel_line_tests {
         sim.run(10);
         assert_eq!((0..6).filter(|&line| node_of(&mut sim, line).1).count(), 0, "the Sapper's death restores it");
         assert!(sim.world_mut().resource::<FuelLines>().sabotaged() == crate::maps::fire::LitMask::NONE);
+    }
+}
+
+/// The Sapper with two Players: it looks at both of them, whichever comes first.
+#[cfg(test)]
+mod two_player_tests {
+    use super::*;
+    use crate::enemies::request::SpawnAt;
+    use crate::enemies::zombie::headless::Sim;
+    use crate::maps::map::BarrierId;
+    use crate::maps::zone::PlayerZone;
+    use crate::players::last_stand::LastStand;
+    use crate::players::player::two_players::two_players_with;
+    use crate::players::respawn::{AwaitingRespawn, Disconnected};
+    use bevy::ecs::system::RunSystemOnce;
+
+    const ZONES: [ZoneId; 2] = [zones::greybox::START_ROOM, zones::greybox::WEST_HALL];
+
+    #[derive(Component)]
+    struct Later;
+
+    /// Two Players, one in each of `ZONES`, with every Zone Active.
+    fn apart() -> (Sim, [Entity; 2]) {
+        let (mut sim, local, teammate) = two_players_with(|app| {
+            app.insert_resource(ActiveZones(ZoneSet::everything()))
+                .init_resource::<Settings>()
+                .insert_resource(Round::in_progress(9));
+        });
+        for (player, zone) in [local, teammate].into_iter().zip(ZONES) {
+            sim.world_mut().entity_mut(player).insert(PlayerZone(zone));
+        }
+        (sim, [local, teammate])
+    }
+
+    fn zone_of(sim: &mut Sim, barrier: BarrierId) -> ZoneId {
+        let world = sim.world_mut();
+        world.query::<&SpawnPoint>().iter(world).find(|point| point.kind == SpawnKind::Window(barrier)).expect("its Spawn Point").zone
+    }
+
+    /// The Zones of the windows forty requested Zombies come in by.
+    fn entries(sim: &mut Sim) -> ZoneSet {
+        (0..40)
+            .map(|_| {
+                let entered = sim.world_mut().run_system_once(|mut entry: Entry| entry.resolve(SpawnAt::BarrierInActiveZone)).unwrap();
+                zone_of(sim, entered.expect("a window").1.expect("a Barrier"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_requested_zombie_comes_in_by_a_player_who_is_up() {
+        for out in 0..2 {
+            let (mut sim, players) = apart();
+            assert_eq!(entries(&mut sim), ZoneSet::from_iter(ZONES), "both are up");
+            let up = ZoneSet::from_iter([ZONES[1 - out]]);
+            sim.world_mut().entity_mut(players[out]).insert(AwaitingRespawn);
+            assert_eq!(entries(&mut sim), up, "one waits to Respawn");
+            sim.world_mut().entity_mut(players[out]).remove::<AwaitingRespawn>().insert(Disconnected::default());
+            assert_eq!(entries(&mut sim), up, "one has dropped");
+            let last_stand = LastStand::begin(&mut sim.world_mut().get_mut::<crate::weapons::weapon::Loadout>(players[out]).unwrap());
+            sim.world_mut().entity_mut(players[out]).remove::<Disconnected>().insert(last_stand);
+            assert_eq!(entries(&mut sim), up, "one is Down");
+        }
+    }
+
+    #[test]
+    fn the_sapper_comes_in_by_a_player_who_is_up() {
+        for out in 0..2 {
+            let (mut sim, players) = apart();
+            let world = sim.world_mut();
+            world.entity_mut(players[out]).insert(AwaitingRespawn);
+            // A query comes to the one who is up last.
+            world.entity_mut(players[1 - out]).insert(Later);
+            world.run_system_once(load_assets).unwrap();
+            world.insert_resource(SapperCadence::new(9));
+            world.insert_resource(SapperPlan { round: 9, at: Some(0), warning: Some(0.0), summoned: true });
+            world.run_system_once(spawn_sapper).unwrap();
+            let barrier = world.query_filtered::<&Entering, With<Sapper>>().single(world).expect("it came").barrier;
+            assert_eq!(zone_of(&mut sim, barrier), ZONES[1 - out]);
+        }
+    }
+
+    /// Two Players drinking different Perks, with a machine for each beside a Sapper.
+    fn both_drinking() -> (Sim, [Entity; 2], Entity) {
+        let (mut sim, local, teammate) = two_players_with(|app| {
+            app.init_resource::<Teleporter>()
+                .init_resource::<Power>()
+                .insert_resource(ActiveZones(ZoneSet::everything()))
+                .add_systems(Startup, load_assets)
+                .add_systems(Update, sabotage);
+        });
+        // Every machine works, so only the drinking keeps one from being a target, and with the
+        // Teleporter out already there is nothing else to go for.
+        sim.world_mut().resource_mut::<Power>().switch_on();
+        sim.world_mut().resource_mut::<Teleporter>().sabotage();
+        for (player, perk) in [(local, Perk::Juggernog), (teammate, Perk::SpeedCola)] {
+            sim.world_mut().entity_mut(player).insert(Drinking::new(perk));
+            sim.world_mut().spawn(PerkMachine::bare(perk));
+        }
+        // Well clear of both Players, whom it would turn on.
+        let at = Vec3::new(0.0, 0.0, 0.0);
+        let sapper = sim.spawn(at, None);
+        sim.world_mut().entity_mut(sapper).insert((Zombie::special(SpecialKind::Sapper, 1000.0, at), Sapper::new(at)));
+        (sim, [local, teammate], sapper)
+    }
+
+    #[test]
+    fn a_sapper_leaves_every_drinking_players_machine_alone() {
+        let (mut sim, players, sapper) = both_drinking();
+        sim.run(3);
+        assert_eq!(sim.world_mut().get::<Sapper>(sapper).unwrap().goal.map(|goal| goal.job), None, "both machines are in use");
+        sim.world_mut().entity_mut(players[1]).remove::<Drinking>();
+        sim.run(3);
+        let goal = sim.world_mut().get::<Sapper>(sapper).unwrap().goal.expect("Speed Cola is free");
+        assert_eq!(goal.job, Job::Sabotage(SabotageKind::Perk(Perk::SpeedCola)));
+    }
+
+    #[test]
+    fn a_blackout_leaves_every_drinking_players_machine_alone() {
+        let (mut sim, players, _) = both_drinking();
+        let open = |sim: &mut Sim| -> Vec<SabotageKind> {
+            let graph = NavGraph::new(MapId::Greybox);
+            sim.world_mut().run_system_once(move |outages: Outages| outages.open(&graph).into_iter().map(|(kind, _)| kind).collect::<Vec<_>>()).unwrap()
+        };
+        assert_eq!(open(&mut sim), []);
+        sim.world_mut().entity_mut(players[0]).remove::<Drinking>();
+        assert_eq!(open(&mut sim), [SabotageKind::Perk(Perk::Juggernog)]);
     }
 }

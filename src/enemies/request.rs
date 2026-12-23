@@ -57,7 +57,7 @@ impl RequestedKind {
 pub enum SpawnAt {
     /// Rising out of the ground here, as its kind does.
     Point(Vec3),
-    /// Through a window in an Active Zone, the Player's own Zone's first, every Plank ripped off
+    /// Through a window in an Active Zone, the Players' own Zones' first, every Plank ripped off
     /// at once: the Sapper's entry. A Hellhound, which never uses Barriers, comes in at a
     /// Hellhound Spawn Point in an Active Zone instead, as the Round's own hounds do.
     BarrierInActiveZone,
@@ -179,13 +179,12 @@ impl Entry<'_, '_> {
         match at {
             SpawnAt::Point(point) => Some((point, None)),
             SpawnAt::BarrierInActiveZone => {
-                let start = self.map.as_ref().map(|map| **map).unwrap_or_default().layout().start_zone();
                 let windows = window_candidates(
                     self.spawn_points.iter().filter_map(|(t, point)| match point.kind {
                         SpawnKind::Window(barrier) => Some((point.zone, (t.translation, barrier))),
                         _ => None,
                     }),
-                    self.players.first().map_or(start, |player| player.zone),
+                    self.players.spawn_zones(self.map()),
                     self.active.0,
                 );
                 if windows.is_empty() {
