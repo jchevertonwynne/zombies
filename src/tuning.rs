@@ -2533,6 +2533,23 @@ pub const GAUNTLET_HOLD_SURGE_MAX: u32 = 8;
 pub const GAUNTLET_HOLD_SURGE_PER_EXTRA_PLAYER: u32 = 3;
 pub const GAUNTLET_HOLD_MARK_ALPHA: f32 = 0.35;
 pub const GAUNTLET_HOLD_BEAM_M: f32 = 8.0;
+/// A Blackout: seconds to get to the machine before it stays out until it's paid for, seconds of
+/// standing by it that bring it back, and how near.
+pub const GAUNTLET_BLACKOUT_TIME_LIMIT_SECS: f32 = 45.0;
+pub const GAUNTLET_BLACKOUT_SECS: f32 = 8.0;
+pub const GAUNTLET_BLACKOUT_RADIUS_M: f32 = 2.5;
+/// A Hunt: seconds before the quarry escapes, and its health as a factor on the Round's, for one
+/// Player and added for each more.
+pub const GAUNTLET_HUNT_TIME_LIMIT_SECS: f32 = 45.0;
+pub const GAUNTLET_HUNT_HEALTH_FACTOR: f32 = 5.0;
+pub const GAUNTLET_HUNT_HEALTH_PER_EXTRA_PLAYER: f32 = 2.5;
+/// The quarry picks somewhere new to run once it's this near where it was going, and runs to
+/// somewhere at least this far from every Player if it can.
+pub const GAUNTLET_HUNT_ARRIVED_M: f32 = 2.0;
+pub const GAUNTLET_HUNT_FLEE_M: f32 = 15.0;
+/// How often, in seconds, clients are told where the quarry is, and how fast its marker follows.
+pub const GAUNTLET_HUNT_TELL_SECS: f32 = 0.2;
+pub const GAUNTLET_HUNT_MARKER_SPEED: f32 = 12.0;
 
 // The Gauntlet Run arc (spec #182: The Run arc; Threats: Bosses; Appendix B1)
 /// A Run is this many Acts of `GAUNTLET_ACT_ROUNDS` Rounds; the last Round of each is a Boss Round,

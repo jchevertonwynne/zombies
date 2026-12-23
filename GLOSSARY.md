@@ -433,10 +433,17 @@ _Avoid_: round vote, modifier pick
 
 **Twist**: What the Round Choice's second option does to its Round: Fog, Stampede, Swarm, Low Gravity or Drought. Surviving it (clearing the Round) raises the Rarity of the next Offer. No Twist repeats within an Act.
 
-**Hotspot**: A timed event in a Zone the Players aren't in, that pulls them off one circle. From Round 8, in every Gauntlet Round but a Boss Round and a Hellhound Round. The Hold is the first kind.
+**Hotspot**: A timed event in a Zone the Players aren't in, that pulls them off one circle. From Round 8, in every Gauntlet Round but a Boss Round and a Hellhound Round: a Hold, a Hunt or a Blackout, never the same kind twice running. Won, it raises the Rarity of every Player's next Offer (or adds a pick if that is raised already). One still open when the Round ends is let go.
 _Avoid_: objective, mission
 
-**Hold**: A Hotspot: a ring on the floor to reach in time and stand in until its meter fills, while extra Zombies come through the windows round it. Its clock stops while any Player who is up stands in it, and leaving loses none of the meter. Won, it raises the Rarity of every Player's next Offer (or adds a pick if that is raised already). Missed, an Elite for each Player comes as the next Round starts. One still open when the Round ends is let go. Not the Challenge Hold the Line.
+**Hold**: A Hotspot: a ring on the floor to reach in time and stand in until its meter fills, while extra Zombies come through the windows round it. Its clock stops while any Player who is up stands in it, and leaving loses none of the meter. Missed, an Elite for each Player comes as the next Round starts. Not the Challenge Hold the Line.
+
+**Hunt**: A Hotspot: a Quarry to kill before its time runs out. If it gets away, it costs the same as a missed Hold.
+
+**Quarry**: The tough Armoured Elite of a Hunt, tougher for more Players. It runs from place to place away from the Players instead of going after them, with its place marked on every Player's screen, and leaves the Map if it isn't killed in time. It is not part of the Horde, so the Round doesn't wait for it.
+
+**Blackout**: A Hotspot: the Mystery Box, a working Perk Machine (never Quick Revive) or Pack-a-Punch goes dead, as a Sabotage leaves it. Standing by it for a few seconds in time brings it back, while extra Zombies come; so does paying to restore it. Missed, it stays dead until someone pays, or a Sapper's death restores it.
+_Avoid_: power cut, outage
 
 **Challenge**: An optional goal on a Round, tied to a Family (Cold Steel, Clean Shots, Full Mag, Hold the Line, Tight Fist, Blitz). From Act 2 the Round Choice may also draw a hard Challenge (Bare Hands, Ghost Mag, Standstill, Lightning): each combines two rules or tightens a clock, and a met one pays an extra pick on its own. Only Player kills count toward one or break it. It fails the moment it's broken, never on a Down, and failing costs only the reward; meeting it raises the Rarity of the next Offer and guarantees a card of its Family. Meeting a Challenge and surviving a Twist in the same Round also gives an extra pick.
 

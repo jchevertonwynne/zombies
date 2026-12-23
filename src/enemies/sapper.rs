@@ -1127,6 +1127,86 @@ pub(crate) fn spawn_restore(commands: &mut Commands, assets: &SapperAssets, targ
         .id()
 }
 
+/// Something other than a Sapper puts a machine out of action, as a Sapper would: the machines it could
+/// take (the Mystery Box, a working Perk Machine but Quick Revive, and Pack-a-Punch), anywhere on
+/// the Map, and doing and undoing it.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Outages<'w, 's> {
+    boxes: Query<'w, 's, (Entity, &'static MysteryBox, &'static Transform), Without<Sabotaged>>,
+    perks: Query<'w, 's, (Entity, &'static PerkMachine), Without<Sabotaged>>,
+    traps: Query<'w, 's, (Entity, &'static Trap, &'static Transform), Without<Sabotaged>>,
+    machines: Query<'w, 's, (Entity, &'static PackAPunch, &'static Transform), Without<Sabotaged>>,
+    pieces: Query<'w, 's, (Entity, &'static PieceState), Without<Sabotaged>>,
+    levers: Query<'w, 's, &'static Lever>,
+    wheels: Query<'w, 's, &'static WheelPost>,
+    lines: Query<'w, 's, (Entity, &'static LineNode), Without<Sabotaged>>,
+    valves: Query<'w, 's, &'static Valve>,
+    doors: Query<'w, 's, &'static Door>,
+    drinking: Query<'w, 's, &'static Drinking, With<Player>>,
+    restores: Query<'w, 's, (), With<Restore>>,
+    power: Option<Res<'w, Power>>,
+    generators: Option<Res<'w, Generators>>,
+    assets: Option<Res<'w, SapperAssets>>,
+}
+
+impl Outages<'_, '_> {
+    /// Every machine that could go out now, with which it is.
+    pub fn open(&self, graph: &NavGraph) -> Vec<(SabotageKind, Candidate<Target>)> {
+        let Some(power) = &self.power else { return Vec::new() };
+        candidates(
+            &self.boxes,
+            &self.perks,
+            &self.traps,
+            &self.machines,
+            (&self.pieces, &self.levers, &self.wheels),
+            (&self.lines, &self.valves),
+            &self.doors,
+            None,
+            Powering::new(power.is_on(), self.generators.as_deref()),
+            None,
+            self.drinking.iter().next().map(|drinking| drinking.perk),
+            graph.map.layout().zone_ids().collect(),
+            graph,
+        )
+        .into_iter()
+        .filter_map(|candidate| match candidate.job {
+            Job::Sabotage(kind @ (SabotageKind::MysteryBox | SabotageKind::Perk(_) | SabotageKind::PackAPunch)) => {
+                candidate.job.wanted(candidate.powered, candidate.in_use).then_some((kind, candidate))
+            }
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// Puts `machine` out, with the paid hold that restores it: what restores it, to undo it by.
+    pub fn put_out(&self, commands: &mut Commands, machine: &Candidate<Target>) -> Option<Outage> {
+        let Target::Entity(system) = machine.target else { return None };
+        let restore = spawn_restore(commands, self.assets.as_deref()?, machine.target, machine.use_point);
+        commands.entity(system).try_insert(Sabotaged);
+        Some(Outage { system, restore })
+    }
+
+    /// Whether `outage` is still on: nobody has paid it off, and no Sapper's death has restored it.
+    pub fn is_on(&self, outage: Outage) -> bool {
+        self.restores.contains(outage.restore)
+    }
+}
+
+/// A machine `Outages::put_out` put out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outage {
+    system: Entity,
+    restore: Entity,
+}
+
+impl Outage {
+    /// Brings the machine back.
+    pub fn end(self, commands: &mut Commands) {
+        commands.entity(self.system).try_remove::<Sabotaged>();
+        commands.entity(self.restore).try_despawn();
+    }
+}
+
 /// Undoes a Sabotage.
 fn restore(commands: &mut Commands, teleporter: &mut Teleporter, target: Target) {
     match target {

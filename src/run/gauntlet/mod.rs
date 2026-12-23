@@ -418,7 +418,7 @@ impl Plugin for GauntletPlugin {
                             hold_intermission,
                         )
                             .chain(),
-                        (hotspot::begin_round, hotspot::open_hold, hotspot::run_hold, hotspot::surge_hold)
+                        (hotspot::begin_round, hotspot::open_spot, hotspot::mark_quarry, hotspot::run_hunt, hotspot::run_ring, hotspot::surge_ring)
                             .chain()
                             .run_if(world_runs),
                         track_purchases,
@@ -473,7 +473,7 @@ impl Plugin for GauntletPlugin {
                     (sets::fade_patches, duos::fly_shell_views, procs::thaw_puppets).run_if(in_state(Authority::Client)),
                     (duos::announce_duos, duos::show_duo_banner).chain(),
                     (
-                        hotspot::run_shown_hold.run_if(in_state(Authority::Client)).run_if(world_runs),
+                        hotspot::run_shown.run_if(in_state(Authority::Client)).run_if(world_runs),
                         hotspot::announce,
                         hotspot::show_mark,
                         hotspot::update_hud,
