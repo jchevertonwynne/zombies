@@ -1,24 +1,33 @@
 //! Hotspots: a timed event somewhere the Players aren't, so a Round can't be spent running one
-//! circle. The first kind is the Hold: get to a marked ring in time and stand in it until its meter
-//! fills, while extra Zombies come at whoever does. Winning one betters the next Offer. Missing one
-//! sends an Elite after the team as the next Round starts.
+//! circle. Winning one betters the next Offer. There are three kinds:
 //!
-//! The Host picks the ring, runs its clocks and judges it. A client is told the state (see
+//! - **Hold**: get to a marked ring in time and stand in it until its meter fills, while extra Zombies
+//!   come at whoever does. Missed, an Elite a Player comes as the next Round starts.
+//! - **Hunt**: kill a tough marked Elite, the quarry, that runs from the Players. If it gets away, that
+//!   costs the same.
+//! - **Blackout**: the Box, a Perk Machine or Pack-a-Punch goes dead. Get to it in time and stand by it to
+//!   bring it back, or pay what a Sapper's Sabotage costs, in time or after. Until then it stays dead.
+//!
+//! The Host picks and places it, runs its clocks and judges it. A client is told the state (see
 //! `net::world::hotspot`) and runs the clocks on between tellings, so the ring, the HUD and the
-//! cues here run the same on every machine.
+//! cues here run the same on every machine. A quarry is a Zombie like any other there, and a Blackout's
+//! machine goes out by the Sapper's own word (`WorldEvent::Sabotage`).
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::arc::is_boss_round;
-use super::elite::ELITE_TAG;
+use super::elite::{ELITE_TAG, EliteTrait, make_elite};
 use super::variety::{Boost, OwedBoost};
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
-use crate::enemies::nav::{Gate, NavGraph, NavState, Node as PathNode};
-use crate::enemies::request::{RequestedKind, SpawnAt, SpawnProfile, SpawnZombie};
+use crate::economy::perk::Perk;
+use crate::enemies::nav::{Gate, NavGraph, NavState, Node as PathNode, zone_at};
+use crate::enemies::request::{Requested, RequestedKind, SpawnAt, SpawnProfile, SpawnZombie};
 use crate::enemies::target::{Players, half_height_above_feet, is_up, path_distance};
-use crate::enemies::zombie::{Dying, Zombie, ZombieAssetsParam};
+use crate::enemies::sapper::{Outage, Outages, SabotageKind};
+use crate::enemies::zombie::{Dying, Seeking, Zombie, ZombieAssetsParam};
 use crate::maps::door::Door;
 use crate::maps::fire::{FuelLines, LitMask, blaze_at};
 use crate::maps::map::{Layout, MapId, SpawnKind, SpawnPoint};
@@ -34,7 +43,85 @@ use crate::state::{Choosing, InRun, Paused};
 use crate::tuning::*;
 use crate::ui::hud::text;
 
-/// How a Hold stands.
+/// The machine a Blackout has put out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Machine {
+    MysteryBox,
+    Perk(Perk),
+    PackAPunch,
+}
+
+impl Machine {
+    fn of(kind: SabotageKind) -> Option<Self> {
+        match kind {
+            SabotageKind::MysteryBox => Some(Machine::MysteryBox),
+            SabotageKind::Perk(perk) => Some(Machine::Perk(perk)),
+            SabotageKind::PackAPunch => Some(Machine::PackAPunch),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Machine::MysteryBox => "Mystery Box",
+            Machine::Perk(perk) => perk.name(),
+            Machine::PackAPunch => "Pack-a-Punch",
+        }
+    }
+}
+
+/// What a Hotspot asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    Hold,
+    Hunt,
+    Blackout(Machine),
+}
+
+impl Kind {
+    /// The seconds of standing in its ring that win it. A Hunt has no ring: its meter is the share of
+    /// the quarry's health gone.
+    fn needed(self) -> f32 {
+        match self {
+            Kind::Hold => GAUNTLET_HOLD_SECS,
+            Kind::Hunt => 1.0,
+            Kind::Blackout(_) => GAUNTLET_BLACKOUT_SECS,
+        }
+    }
+
+    fn time_limit(self) -> f32 {
+        match self {
+            Kind::Hold => GAUNTLET_HOLD_TIME_LIMIT_SECS,
+            Kind::Hunt => GAUNTLET_HUNT_TIME_LIMIT_SECS,
+            Kind::Blackout(_) => GAUNTLET_BLACKOUT_TIME_LIMIT_SECS,
+        }
+    }
+
+    /// How wide its ring is, if it has one.
+    fn ring(self) -> Option<f32> {
+        match self {
+            Kind::Hold => Some(GAUNTLET_HOLD_RADIUS_M),
+            Kind::Hunt => None,
+            Kind::Blackout(_) => Some(GAUNTLET_BLACKOUT_RADIUS_M),
+        }
+    }
+
+    /// The word on its marker.
+    fn word(self) -> &'static str {
+        match self {
+            Kind::Hold => "HOLD",
+            Kind::Hunt => "HUNT",
+            Kind::Blackout(_) => "FIX",
+        }
+    }
+
+    /// Whether losing it sends Elites next Round. A Blackout's cost is the machine.
+    fn owes_elites(self) -> bool {
+        !matches!(self, Kind::Blackout(_))
+    }
+}
+
+/// How a Hotspot stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Open,
@@ -43,14 +130,15 @@ pub enum Outcome {
     Lost,
 }
 
-/// A Hold: its ring, and how it's going. It is what goes over the wire.
+/// A Hotspot: where it is, and how it's going. It is what goes over the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Hold {
-    /// The middle of the ring, on the floor.
+pub struct Spot {
+    pub kind: Kind,
+    /// The middle of its ring, on the floor, or where the quarry's feet are.
     pub at: [f32; 3],
     /// Its Zone, for its name (`ZoneId`).
     pub zone: u8,
-    /// Seconds stood in it, of `GAUNTLET_HOLD_SECS`.
+    /// How far its meter has come, of `Kind::needed`.
     pub held: f32,
     /// Seconds left to win it.
     pub left: f32,
@@ -59,9 +147,9 @@ pub struct Hold {
     pub outcome: Outcome,
 }
 
-impl Hold {
-    pub fn new(at: Vec3, zone: ZoneId) -> Self {
-        Self { at: at.to_array(), zone: zone.0, held: 0.0, left: GAUNTLET_HOLD_TIME_LIMIT_SECS, live: false, outcome: Outcome::Open }
+impl Spot {
+    pub fn new(kind: Kind, at: Vec3, zone: ZoneId) -> Self {
+        Self { kind, at: at.to_array(), zone: zone.0, held: 0.0, left: kind.time_limit(), live: false, outcome: Outcome::Open }
     }
 
     pub fn centre(&self) -> Vec3 {
@@ -71,16 +159,16 @@ impl Hold {
     /// Whether a Player with their `feet` here stands in the ring, on its floor.
     pub fn covers(&self, feet: Vec3) -> bool {
         let off = feet - self.centre();
-        off.xz().length() <= GAUNTLET_HOLD_RADIUS_M && off.y.abs() <= GAUNTLET_HOLD_REACH_UP_M
+        self.kind.ring().is_some_and(|radius| off.xz().length() <= radius) && off.y.abs() <= GAUNTLET_HOLD_REACH_UP_M
     }
 
     /// How full its meter is, 0 to 1.
     pub fn filled(&self) -> f32 {
-        (self.held / GAUNTLET_HOLD_SECS).clamp(0.0, 1.0)
+        (self.held / self.kind.needed()).clamp(0.0, 1.0)
     }
 
     /// `dt` seconds pass with a Player in the ring (`live`) or not. The meter never runs back, and
-    /// the clock stops while someone is holding, so a Hold reached in time can always be finished.
+    /// the clock stops while someone is holding, so one reached in time can always be finished.
     pub fn tick(&mut self, dt: f32, live: bool) {
         if self.outcome != Outcome::Open {
             return;
@@ -88,7 +176,7 @@ impl Hold {
         self.live = live;
         if live {
             self.held += dt;
-            if self.held >= GAUNTLET_HOLD_SECS {
+            if self.held >= self.kind.needed() {
                 self.outcome = Outcome::Won;
                 self.live = false;
             }
@@ -100,13 +188,27 @@ impl Hold {
         }
     }
 
+    /// `dt` seconds of a Hunt pass with its quarry at `at` in `zone` and `share` of its health left, or
+    /// dead at none.
+    fn track(&mut self, dt: f32, at: Vec3, zone: ZoneId, share: f32) {
+        self.at = at.to_array();
+        self.zone = zone.0;
+        self.held = (1.0 - share).clamp(0.0, 1.0);
+        self.left = (self.left - dt).max(0.0);
+        if share <= 0.0 {
+            self.outcome = Outcome::Won;
+        } else if self.left <= 0.0 {
+            self.outcome = Outcome::Lost;
+        }
+    }
+
     /// A client runs the clocks on by `dt`, never past where only the Host may take them.
     fn tick_shown(&mut self, dt: f32) {
         if self.outcome != Outcome::Open {
             return;
         }
         if self.live {
-            self.held = (self.held + dt).min(GAUNTLET_HOLD_SECS * 0.999);
+            self.held = (self.held + dt).min(self.kind.needed() * 0.999);
         } else {
             self.left = (self.left - dt).max(0.01);
         }
@@ -116,18 +218,24 @@ impl Hold {
 /// The Round's Hotspot, if it has one. It stays, decided, until the Round ends.
 #[derive(Resource, Debug, Default)]
 pub struct Hotspot {
-    pub hold: Option<Hold>,
+    pub spot: Option<Spot>,
+    /// A client's: where it was last told the quarry is, which its marker closes on.
+    pub heading: Option<Vec3>,
     /// The Host's: seconds until one starts.
     due: Option<f32>,
     /// The Host's: seconds until the next extra Zombie while it's held.
     spawn_in: f32,
-    /// The Host's: a Hold was missed, and its Elites come as the next Round starts.
+    /// The Host's: the machine a Blackout has put out.
+    outage: Option<Outage>,
+    /// The Host's: the kinds so far this Run, the last of them last, so none comes twice running.
+    last: Option<Kind>,
+    /// The Host's: a Hold or a Hunt was missed, and its Elites come as the next Round starts.
     owes_elites: bool,
 }
 
-/// Whether Round `round` has a Hold: from `GAUNTLET_HOLD_FIRST_ROUND`, but not a Boss's or the
+/// Whether Round `round` has a Hotspot: from `GAUNTLET_HOLD_FIRST_ROUND`, but not a Boss's or the
 /// Hellhounds' Round, which are events of their own.
-pub fn has_hold(round: u32, hellhound: bool) -> bool {
+pub fn has_hotspot(round: u32, hellhound: bool) -> bool {
     round >= GAUNTLET_HOLD_FIRST_ROUND && !is_boss_round(round) && !hellhound
 }
 
@@ -181,7 +289,36 @@ fn shuffled(items: &mut [usize]) {
     }
 }
 
-/// What a won Hold adds to the next Offer: a Rarity, or a second pick if a Challenge or a Twist
+/// Which kind comes next: one of the three at random, never the same as `last`, and no Blackout
+/// without a `machine` to put out.
+fn draw_kind(last: Option<Kind>, machine: Option<Machine>, roll: f32) -> Kind {
+    let kinds: Vec<Kind> = [Some(Kind::Hold), Some(Kind::Hunt), machine.map(Kind::Blackout)]
+        .into_iter()
+        .flatten()
+        .filter(|kind| last.is_none_or(|last| std::mem::discriminant(kind) != std::mem::discriminant(&last)))
+        .collect();
+    kinds[((roll * kinds.len() as f32) as usize).min(kinds.len() - 1)]
+}
+
+/// Where a quarry at `from` runs to: of the nodes a ring would fit at that it can walk to, one at
+/// least `GAUNTLET_HUNT_FLEE_M` from every Player, tried in the order `shuffle` puts them, or with
+/// none that far, the farthest from them.
+fn flee_to(graph: &NavGraph, from: Vec3, players: &[Vec3], nav: NavState, shuffle: impl FnOnce(&mut [usize])) -> Option<Vec3> {
+    let layout = graph.map.layout();
+    let clear = |at: Vec3| players.iter().map(|feet| feet.distance(at)).fold(f32::MAX, f32::min);
+    let mut order: Vec<usize> = (0..graph.nodes.len())
+        .filter(|&i| fits(layout, graph, i, &graph.nodes[i]) && graph.nodes[i].at.distance(from) > GAUNTLET_HUNT_ARRIVED_M * 2.0)
+        .collect();
+    shuffle(&mut order);
+    // Those far enough stay in the order they were put in, before the rest, farthest first.
+    order.sort_by(|&a, &b| {
+        let far = |i: usize| clear(graph.nodes[i].at).min(GAUNTLET_HUNT_FLEE_M);
+        far(b).total_cmp(&far(a))
+    });
+    order.into_iter().map(|i| graph.nodes[i].at).find(|&at| path_distance(graph, from, at, nav).is_some())
+}
+
+/// What a won Hotspot adds to the next Offer: a Rarity, or a second pick if a Challenge or a Twist
 /// has already raised it.
 pub fn hold_reward(owed: &Boost) -> Boost {
     if owed.rarity_bump {
@@ -195,7 +332,7 @@ pub fn reset(mut commands: Commands) {
     commands.insert_resource(Hotspot::default());
 }
 
-/// A Round starts: its Hold is due, and Elites come for the one missed last Round.
+/// A Round starts: its Hotspot is due, and Elites come for the one missed last Round.
 pub fn begin_round(
     mut started: MessageReader<RoundStarted>,
     round: Res<Round>,
@@ -206,8 +343,9 @@ pub fn begin_round(
     if started.read().count() == 0 {
         return;
     }
-    hotspot.hold = None;
-    hotspot.due = has_hold(round.number, round.hellhound.is_some()).then_some(GAUNTLET_HOLD_DELAY_SECS);
+    hotspot.spot = None;
+    hotspot.outage = None;
+    hotspot.due = has_hotspot(round.number, round.hellhound.is_some()).then_some(GAUNTLET_HOLD_DELAY_SECS);
     if std::mem::take(&mut hotspot.owes_elites) {
         for _ in 0..players.iter().count().max(1) {
             spawns.write(SpawnZombie {
@@ -225,15 +363,57 @@ pub fn begin_round(
     }
 }
 
-/// Puts the Round's Hold down once it's due. With nowhere to put it (every Door shut), it waits.
-pub fn open_hold(
+/// What decides which way is open now, for finding somewhere to put a Hotspot or to run to.
+#[derive(SystemParam)]
+pub struct Ways<'w, 's> {
+    graph: Option<Res<'w, NavGraph>>,
+    doors: Query<'w, 's, &'static Door>,
+    pieces: Query<'w, 's, &'static PieceState>,
+    lines: Option<Res<'w, FuelLines>>,
+}
+
+impl Ways<'_, '_> {
+    /// Does `f` with the graph and what's passable on it now. `None` without a graph.
+    fn with<T>(&self, f: impl FnOnce(&NavGraph, NavState) -> Option<T>) -> Option<T> {
+        let graph = self.graph.as_deref()?;
+        let open: Vec<_> = self.doors.iter().filter(|door| door.open).filter_map(Door::route).collect();
+        let rests = standing_rests(self.pieces.iter().map(|state| (state.id(), state.phase())), graph.map.layout().shifting.len());
+        let lit = self.lines.as_ref().map_or(LitMask::NONE, |lines| lines.closed());
+        f(graph, NavState::new(&open, &|_| false).with_rests(&rests).with_lit(lit))
+    }
+}
+
+/// The quarry of a Hunt.
+#[derive(Component)]
+pub struct Quarry;
+
+/// What the request for a quarry is tagged with (`SpawnZombie::tag`).
+const QUARRY_TAG: u32 = 0x5155_4152;
+
+/// The request for a quarry at `at`, tougher for more `players`. The Round doesn't wait for it.
+fn quarry_request(at: Vec3, players: u32) -> SpawnZombie {
+    SpawnZombie {
+        kind: RequestedKind::Sprinter,
+        health_factor: GAUNTLET_HUNT_HEALTH_FACTOR + GAUNTLET_HUNT_HEALTH_PER_EXTRA_PLAYER * players.saturating_sub(1) as f32,
+        scale: 1.0,
+        at: SpawnAt::Point(at),
+        holds_round: false,
+        profile: SpawnProfile::default(),
+        heavyweight: None,
+        tag: Some(QUARRY_TAG),
+        outside_cap: false,
+    }
+}
+
+/// Starts the Round's Hotspot once it's due. With nowhere to put it (every Door shut), it waits.
+pub fn open_spot(
+    mut commands: Commands,
     mut hotspot: ResMut<Hotspot>,
     round: Res<Round>,
-    graph: Option<Res<NavGraph>>,
     players: Players,
-    doors: Query<&Door>,
-    pieces: Query<&PieceState>,
-    lines: Option<Res<FuelLines>>,
+    ways: Ways,
+    outages: Outages,
+    mut spawns: MessageWriter<SpawnZombie>,
     time: Res<Time>,
 ) {
     let Some(due) = hotspot.due else { return };
@@ -245,23 +425,116 @@ pub fn open_hold(
     if due > 0.0 {
         return;
     }
-    let Some(graph) = graph else { return };
     let up: Vec<(ZoneId, Vec3)> = players.iter().filter(|spot| spot.up).map(|spot| (spot.zone, spot.feet)).collect();
-    let open: Vec<_> = doors.iter().filter(|door| door.open).filter_map(Door::route).collect();
-    let rests = standing_rests(pieces.iter().map(|state| (state.id(), state.phase())), graph.map.layout().shifting.len());
-    let nav = NavState::new(&open, &|_| false).with_rests(&rests).with_lit(lines.map_or(LitMask::NONE, |lines| lines.closed()));
-    match pick_spot(&graph, &up, nav, shuffled) {
-        Some((at, zone)) => {
-            hotspot.due = None;
-            hotspot.spawn_in = 0.0;
-            hotspot.hold = Some(Hold::new(at, zone));
+    let picked = ways.with(|graph, nav| {
+        let spot = pick_spot(graph, &up, nav, shuffled)?;
+        // A machine none of them is by, that they can walk to and no Quarantine can shut away.
+        let layout = graph.map.layout();
+        let mut machines: Vec<_> = outages
+            .open(graph)
+            .into_iter()
+            .filter_map(|(kind, machine)| {
+                let zone = zone_at(graph.map, machine.spot + Vec3::Y * 0.1)?;
+                let away = up.iter().all(|&(_, feet)| feet.distance(machine.spot) >= GAUNTLET_HOLD_MIN_GAP_M);
+                let shut = layout.wings().iter().any(|wing| wing.zones.contains(&zone));
+                let way = up.first().is_some_and(|&(_, feet)| path_distance(graph, feet, machine.spot, nav).is_some());
+                (away && !shut && way).then_some((Machine::of(kind)?, machine, zone))
+            })
+            .collect();
+        let machine = (!machines.is_empty()).then(|| machines.swap_remove(rand::random_range(0..machines.len())));
+        Some((spot, machine))
+    });
+    let Some(((at, zone), machine)) = picked else {
+        hotspot.due = Some(GAUNTLET_HOLD_RETRY_SECS);
+        return;
+    };
+    let kind = draw_kind(hotspot.last, machine.map(|(machine, ..)| machine), rand::random());
+    let (at, zone) = match (kind, machine) {
+        (Kind::Blackout(_), Some((_, machine, zone))) => {
+            let Some(outage) = outages.put_out(&mut commands, &machine) else {
+                hotspot.due = Some(GAUNTLET_HOLD_RETRY_SECS);
+                return;
+            };
+            hotspot.outage = Some(outage);
+            (machine.spot, zone)
         }
-        None => hotspot.due = Some(GAUNTLET_HOLD_RETRY_SECS),
+        (Kind::Hunt, _) => {
+            spawns.write(quarry_request(at, players.iter().count() as u32));
+            (at, zone)
+        }
+        _ => (at, zone),
+    };
+    hotspot.due = None;
+    hotspot.spawn_in = 0.0;
+    hotspot.last = Some(kind);
+    hotspot.spot = Some(Spot::new(kind, at, zone));
+}
+
+/// Marks the quarry as it spawns: an Elite, so everyone sees its tint, that runs.
+pub fn mark_quarry(
+    mut commands: Commands,
+    new: Query<(Entity, &Zombie, &Transform, &Requested), Added<Requested>>,
+    mut cues: MessageWriter<PlayCue>,
+) {
+    for (entity, zombie, transform, requested) in &new {
+        if requested.tag == Some(QUARRY_TAG) {
+            make_elite(&mut commands, entity, zombie, transform.translation, EliteTrait::Armoured, &mut cues);
+            commands.entity(entity).insert(Quarry);
+        }
     }
 }
 
-/// Runs the Hold: a Player who is up, and can shoot, fills its meter by standing in it.
-pub fn run_hold(
+/// Runs the Hunt: the quarry keeps running to somewhere away from the Players, its death wins it, and
+/// its time running out lets it get away.
+pub fn run_hunt(
+    mut commands: Commands,
+    mut hotspot: ResMut<Hotspot>,
+    quarry: Query<(Entity, &Zombie, &Transform, Option<&Seeking>, Has<Dying>), With<Quarry>>,
+    players: Players,
+    ways: Ways,
+    mut missing: Local<f32>,
+    time: Res<Time>,
+) {
+    let Some(mut spot) = hotspot.spot.filter(|spot| spot.outcome == Outcome::Open && spot.kind == Kind::Hunt) else {
+        // None outlives its Hunt.
+        for (entity, .., dying) in &quarry {
+            if !dying {
+                commands.entity(entity).despawn();
+            }
+        }
+        *missing = 0.0;
+        return;
+    };
+    let Ok((entity, zombie, transform, seeking, dying)) = quarry.single() else {
+        // It's a frame or two behind its request. One that never comes, or is gone without a kill, is
+        // no Hunt.
+        *missing += time.delta_secs();
+        if *missing > 1.0 {
+            hotspot.spot = None;
+        }
+        return;
+    };
+    *missing = 0.0;
+    let feet = transform.translation - Vec3::Y * zombie.half_height();
+    let share = if dying { 0.0 } else { zombie.health() / zombie.max_health() };
+    let zone = ways.graph.as_ref().and_then(|graph| zone_at(graph.map, feet + Vec3::Y * 0.1)).unwrap_or(ZoneId(spot.zone));
+    spot.track(time.delta_secs(), feet, zone, share);
+    hotspot.owes_elites |= spot.outcome == Outcome::Lost;
+    hotspot.spot = Some(spot);
+    let arrived = seeking.is_none_or(|goal| goal.0.distance(feet) < GAUNTLET_HUNT_ARRIVED_M);
+    if spot.outcome == Outcome::Open && arrived {
+        let up: Vec<Vec3> = players.iter().filter(|spot| spot.up).map(|spot| spot.feet).collect();
+        if let Some(to) = ways.with(|graph, nav| flee_to(graph, feet, &up, nav, shuffled)) {
+            commands.entity(entity).insert(Seeking(to));
+        }
+    }
+}
+
+/// Runs a Hold or a Blackout: a Player who is up, and can shoot, fills its meter by standing in its
+/// ring. A machine paid for, or restored by a Sapper's death, is as good.
+pub fn run_ring(
+    mut commands: Commands,
+    outages: Outages,
     mut hotspot: ResMut<Hotspot>,
     players: Query<
         (&Transform, Option<&Locomotion>, Has<LastStand>, Has<AwaitingRespawn>, Has<Disconnected>, Has<Choosing>, Has<Paused>),
@@ -269,7 +542,7 @@ pub fn run_hold(
     >,
     time: Res<Time>,
 ) {
-    let Some(mut hold) = hotspot.hold.filter(|hold| hold.outcome == Outcome::Open) else { return };
+    let Some(mut hold) = hotspot.spot.filter(|hold| hold.outcome == Outcome::Open && hold.kind != Kind::Hunt) else { return };
     let live = players
         .iter()
         .filter(|&(_, _, last_stand, awaiting, disconnected, choosing, paused)| {
@@ -277,13 +550,25 @@ pub fn run_hold(
         })
         .any(|(transform, locomotion, ..)| hold.covers(transform.translation - Vec3::Y * half_height_above_feet(locomotion)));
     hold.tick(time.delta_secs(), live);
-    hotspot.owes_elites |= hold.outcome == Outcome::Lost;
-    hotspot.hold = Some(hold);
+    if let Some(outage) = hotspot.outage {
+        // Put out a frame ago or more: the restore is there by now unless it's been used.
+        if hold.outcome == Outcome::Open && hold.left < hold.kind.time_limit() - 0.5 && !outages.is_on(outage) {
+            hold.outcome = Outcome::Won;
+        }
+        if hold.outcome == Outcome::Won {
+            outage.end(&mut commands);
+        }
+        if hold.outcome != Outcome::Open {
+            hotspot.outage = None;
+        }
+    }
+    hotspot.owes_elites |= hold.outcome == Outcome::Lost && hold.kind.owes_elites();
+    hotspot.spot = Some(hold);
 }
 
-/// While a Hold is held, extra Zombies come through the windows round it. They're a Surge's: no
+/// While a ring is held, extra Zombies come through the windows round it. They're a Surge's: no
 /// part of the Horde, so the Round doesn't wait for them, and they drop no Power-ups.
-pub fn surge_hold(
+pub fn surge_ring(
     mut commands: Commands,
     mut hotspot: ResMut<Hotspot>,
     round: Res<Round>,
@@ -296,7 +581,7 @@ pub fn surge_hold(
     assets: ZombieAssetsParam,
     time: Res<Time>,
 ) {
-    let Some(hold) = hotspot.hold.filter(|hold| hold.live) else { return };
+    let Some(hold) = hotspot.spot.filter(|hold| hold.live) else { return };
     hotspot.spawn_in -= time.delta_secs();
     let most = GAUNTLET_HOLD_SURGE_MAX + GAUNTLET_HOLD_SURGE_PER_EXTRA_PLAYER * players.up_count().saturating_sub(1);
     let surging = alive.iter().filter(|&surge| surge).count() as u32;
@@ -319,14 +604,15 @@ pub fn surge_hold(
     hotspot.spawn_in = GAUNTLET_HOLD_SURGE_GAP_SECS;
 }
 
-/// The Round is over: a won Hold pays every Player's next Offer. One still open is let go, with
-/// nothing won or owed.
+/// The Round is over: a won Hotspot pays every Player's next Offer. One still open is let go, with
+/// nothing won or owed, though a Blackout's machine stays dead until it's paid for.
 pub fn end_round(mut ended: MessageReader<RoundEnded>, mut hotspot: ResMut<Hotspot>, mut owed: Query<&mut OwedBoost>) {
     if ended.read().count() == 0 {
         return;
     }
     hotspot.due = None;
-    if hotspot.hold.take().is_some_and(|hold| hold.outcome == Outcome::Won) {
+    hotspot.outage = None;
+    if hotspot.spot.take().is_some_and(|hold| hold.outcome == Outcome::Won) {
         for mut boost in &mut owed {
             let reward = hold_reward(&boost.0);
             boost.0.merge(reward);
@@ -335,15 +621,24 @@ pub fn end_round(mut ended: MessageReader<RoundEnded>, mut hotspot: ResMut<Hotsp
 }
 
 /// A client's clocks run on between the Host's words.
-pub fn run_shown_hold(mut hotspot: ResMut<Hotspot>, time: Res<Time>) {
-    if let Some(hold) = &mut hotspot.hold {
-        hold.tick_shown(time.delta_secs());
+pub fn run_shown(mut hotspot: ResMut<Hotspot>, time: Res<Time>) {
+    let heading = hotspot.heading;
+    if let Some(hold) = &mut hotspot.spot {
+        if hold.kind == Kind::Hunt {
+            // The marker runs on after the quarry between the Host's words.
+            hold.left = (hold.left - time.delta_secs()).max(0.01);
+            if let Some(to) = heading {
+                hold.at = hold.centre().move_towards(to, GAUNTLET_HUNT_MARKER_SPEED * time.delta_secs()).to_array();
+            }
+        } else {
+            hold.tick_shown(time.delta_secs());
+        }
     }
 }
 
-/// Everyone hears a Hold go up, and how it went.
+/// Everyone hears a Hotspot go up, and how it went.
 pub fn announce(hotspot: Res<Hotspot>, mut was: Local<Option<Outcome>>, mut cues: MessageWriter<PlayCue>) {
-    let now = hotspot.hold.map(|hold| hold.outcome);
+    let now = hotspot.spot.map(|hold| hold.outcome);
     if *was == now {
         return;
     }
@@ -359,15 +654,15 @@ pub fn announce(hotspot: Res<Hotspot>, mut was: Local<Option<Outcome>>, mut cues
     *was = now;
 }
 
-/// The ring's disc on the floor and the beam over it.
+/// A ring's disc on the floor and the beam over it.
 #[derive(Component)]
-pub struct HoldMark(Vec3);
+pub struct SpotMark(Vec3);
 
 const WAITING: Color = Color::srgb(1.0, 0.6, 0.12);
 const HOLDING: Color = Color::srgb(0.35, 0.95, 0.45);
 
 /// The Hold's colour: amber until someone is in it, then green.
-fn colour_of(hold: &Hold) -> Color {
+fn colour_of(hold: &Spot) -> Color {
     if hold.live { HOLDING } else { WAITING }
 }
 
@@ -375,11 +670,12 @@ fn colour_of(hold: &Hold) -> Color {
 pub fn show_mark(
     mut commands: Commands,
     hotspot: Res<Hotspot>,
-    marks: Query<(Entity, &HoldMark, &MeshMaterial3d<StandardMaterial>)>,
+    marks: Query<(Entity, &SpotMark, &MeshMaterial3d<StandardMaterial>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let open = hotspot.hold.filter(|hold| hold.outcome == Outcome::Open);
+    // A quarry is its own mark.
+    let open = hotspot.spot.filter(|hold| hold.outcome == Outcome::Open && hold.kind.ring().is_some());
     let mut shown = false;
     for (entity, mark, material) in &marks {
         match open {
@@ -395,7 +691,7 @@ pub fn show_mark(
             _ => commands.entity(entity).despawn(),
         }
     }
-    let Some(hold) = open.filter(|_| !shown) else { return };
+    let Some((hold, radius)) = open.filter(|_| !shown).and_then(|hold| Some((hold, hold.kind.ring()?))) else { return };
     let material = materials.add(StandardMaterial {
         base_color: colour_of(&hold).with_alpha(GAUNTLET_HOLD_MARK_ALPHA),
         unlit: true,
@@ -404,14 +700,14 @@ pub fn show_mark(
         ..default()
     });
     for (mesh, up) in [
-        (Mesh::from(Cylinder::new(GAUNTLET_HOLD_RADIUS_M, 0.03)), 0.03),
+        (Mesh::from(Cylinder::new(radius, 0.03)), 0.03),
         (Mesh::from(Cylinder::new(0.12, GAUNTLET_HOLD_BEAM_M)), GAUNTLET_HOLD_BEAM_M / 2.0),
     ] {
         commands.spawn((
             InRun,
-            Name::new("Hold ring"),
+            Name::new("Hotspot ring"),
             bevy::light::NotShadowCaster,
-            HoldMark(hold.centre()),
+            SpotMark(hold.centre()),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(hold.centre() + Vec3::Y * up),
@@ -420,14 +716,14 @@ pub fn show_mark(
 }
 
 #[derive(Component)]
-pub struct HoldPanel;
+pub struct SpotPanel;
 #[derive(Component)]
-pub struct HoldLine;
+pub struct SpotLine;
 #[derive(Component)]
-pub struct HoldFill;
+pub struct SpotFill;
 /// The marker that points at the ring from anywhere, through walls.
 #[derive(Component)]
-pub struct HoldPointer;
+pub struct SpotPointer;
 
 const BAR_PX: f32 = 260.0;
 const POINTER_PX: f32 = 120.0;
@@ -436,7 +732,7 @@ pub fn spawn_hud(mut commands: Commands) {
     commands
         .spawn((
             InRun,
-            HoldPanel,
+            SpotPanel,
             Visibility::Hidden,
             Node {
                 position_type: PositionType::Absolute,
@@ -449,18 +745,18 @@ pub fn spawn_hud(mut commands: Commands) {
             },
         ))
         .with_children(|panel| {
-            panel.spawn((HoldLine, text("", 22.0, WAITING)));
+            panel.spawn((SpotLine, text("", 22.0, WAITING)));
             panel
                 .spawn((
                     Node { width: px(BAR_PX), height: px(10.0), border: UiRect::all(px(2.0)), ..default() },
                     BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.6)),
                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
                 ))
-                .with_child((HoldFill, Node { width: percent(0.0), height: percent(100.0), ..default() }, BackgroundColor(HOLDING)));
+                .with_child((SpotFill, Node { width: percent(0.0), height: percent(100.0), ..default() }, BackgroundColor(HOLDING)));
         });
     commands.spawn((
         InRun,
-        HoldPointer,
+        SpotPointer,
         text("", 16.0, WAITING),
         TextLayout::justify(Justify::Center),
         Node { position_type: PositionType::Absolute, width: px(POINTER_PX), ..default() },
@@ -468,13 +764,23 @@ pub fn spawn_hud(mut commands: Commands) {
     ));
 }
 
-/// What the HUD says of a Hold in the Zone called `zone`.
-pub fn hold_line(hold: &Hold, zone: &str) -> String {
-    match hold.outcome {
-        Outcome::Won => "HELD: a better Offer next".into(),
-        Outcome::Lost => "MISSED: Elites are coming next Round".into(),
-        Outcome::Open if hold.live => format!("HOLD: {:.0}s", (GAUNTLET_HOLD_SECS - hold.held).max(0.0).ceil()),
-        Outcome::Open => format!("HOLD THE {}: {:.0}s to get there", zone.to_uppercase(), hold.left.ceil()),
+/// What the HUD says of a Hotspot in the Zone called `zone`.
+pub fn spot_line(spot: &Spot, zone: &str) -> String {
+    let zone = zone.to_uppercase();
+    let left = spot.left.ceil();
+    let standing = (spot.kind.needed() - spot.held).max(0.0).ceil();
+    match (spot.kind, spot.outcome) {
+        (Kind::Hold, Outcome::Won) => "HELD: a better Offer next".into(),
+        (Kind::Hunt, Outcome::Won) => "QUARRY DOWN: a better Offer next".into(),
+        (Kind::Blackout(machine), Outcome::Won) => format!("{} IS BACK: a better Offer next", machine.name().to_uppercase()),
+        (Kind::Hold, Outcome::Lost) => "MISSED: Elites are coming next Round".into(),
+        (Kind::Hunt, Outcome::Lost) => "IT GOT AWAY: Elites are coming next Round".into(),
+        (Kind::Blackout(machine), Outcome::Lost) => format!("{} IS DEAD until someone pays to restore it", machine.name().to_uppercase()),
+        (Kind::Hold, Outcome::Open) if spot.live => format!("HOLD: {standing:.0}s"),
+        (Kind::Hold, Outcome::Open) => format!("HOLD THE {zone}: {left:.0}s to get there"),
+        (Kind::Hunt, Outcome::Open) => format!("HUNT IT DOWN: {left:.0}s, in the {zone}"),
+        (Kind::Blackout(_), Outcome::Open) if spot.live => format!("STAY BY IT: {standing:.0}s"),
+        (Kind::Blackout(machine), Outcome::Open) => format!("BLACKOUT: fix {} in {left:.0}s", machine.name()),
     }
 }
 
@@ -482,13 +788,13 @@ pub fn hold_line(hold: &Hold, zone: &str) -> String {
 pub fn update_hud(
     hotspot: Res<Hotspot>,
     map: Res<MapId>,
-    mut panel: Single<&mut Visibility, (With<HoldPanel>, Without<HoldPointer>)>,
-    mut line: Single<(&mut Text, &mut TextColor), (With<HoldLine>, Without<HoldPointer>)>,
-    mut fill: Single<&mut Node, (With<HoldFill>, Without<HoldPointer>)>,
-    mut pointer: Single<(&mut Text, &mut TextColor, &mut Node, &mut Visibility), With<HoldPointer>>,
+    mut panel: Single<&mut Visibility, (With<SpotPanel>, Without<SpotPointer>)>,
+    mut line: Single<(&mut Text, &mut TextColor), (With<SpotLine>, Without<SpotPointer>)>,
+    mut fill: Single<&mut Node, (With<SpotFill>, Without<SpotPointer>)>,
+    mut pointer: Single<(&mut Text, &mut TextColor, &mut Node, &mut Visibility), With<SpotPointer>>,
     camera: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
 ) {
-    let Some(hold) = hotspot.hold else {
+    let Some(hold) = hotspot.spot else {
         panel.set_if_neq(Visibility::Hidden);
         pointer.3.set_if_neq(Visibility::Hidden);
         return;
@@ -500,20 +806,20 @@ pub fn update_hud(
         Outcome::Lost => Color::srgb(0.95, 0.25, 0.2),
     };
     let zone = map.layout().zone_ids().find(|zone| zone.0 == hold.zone).map_or("ring", |zone| map.layout().zone_name(zone));
-    line.0.0 = hold_line(&hold, zone);
+    line.0.0 = spot_line(&hold, zone);
     line.1.0 = colour;
     fill.width = percent(hold.filled() * 100.0);
-    // Over the ring, unless it's behind the camera, decided, or the Player is holding it.
+    // Over the ring or the quarry, unless it's behind the camera, decided, or the Player is holding it.
     let over = hold.centre() + Vec3::Y * 1.6;
     let seen = camera.single().ok().filter(|_| hold.outcome == Outcome::Open).and_then(|(camera, eye)| {
         let ahead = (over - eye.translation()).dot(*eye.forward()) > 0.0;
         let metres = eye.translation().distance(over);
         let at = ahead.then(|| camera.world_to_viewport(eye, over).ok()).flatten()?;
-        (metres > GAUNTLET_HOLD_RADIUS_M).then_some((at, metres))
+        (metres > hold.kind.ring().unwrap_or(0.0)).then_some((at, metres))
     });
     match seen {
         Some((at, metres)) => {
-            pointer.0.0 = format!("HOLD\n{metres:.0} m");
+            pointer.0.0 = format!("{}\n{metres:.0} m", hold.kind.word());
             pointer.1.0 = colour;
             pointer.2.left = px(at.x - POINTER_PX / 2.0);
             pointer.2.top = px(at.y);
@@ -529,16 +835,16 @@ pub fn update_hud(
 mod tests {
     use super::*;
 
-    fn hold() -> Hold {
-        Hold::new(Vec3::new(4.0, 0.0, 2.0), ZoneId(1))
+    fn hold() -> Spot {
+        Spot::new(Kind::Hold, Vec3::new(4.0, 0.0, 2.0), ZoneId(1))
     }
 
     #[test]
     fn holds_come_from_round_eight_but_not_in_boss_or_hellhound_rounds() {
-        assert!(!has_hold(GAUNTLET_HOLD_FIRST_ROUND - 1, false));
-        assert!(has_hold(GAUNTLET_HOLD_FIRST_ROUND, false) && has_hold(15, false));
-        assert!(!has_hold(10, false) && !has_hold(20, false), "a Boss's Round is its own event");
-        assert!(!has_hold(15, true), "and so is the Hellhounds'");
+        assert!(!has_hotspot(GAUNTLET_HOLD_FIRST_ROUND - 1, false));
+        assert!(has_hotspot(GAUNTLET_HOLD_FIRST_ROUND, false) && has_hotspot(15, false));
+        assert!(!has_hotspot(10, false) && !has_hotspot(20, false), "a Boss's Round is its own event");
+        assert!(!has_hotspot(15, true), "and so is the Hellhounds'");
     }
 
     #[test]
@@ -567,7 +873,7 @@ mod tests {
     #[test]
     fn a_client_never_decides_a_hold_itself() {
         for live in [true, false] {
-            let mut shown = Hold { live, ..hold() };
+            let mut shown = Spot { live, ..hold() };
             shown.tick_shown(1000.0);
             assert_eq!(shown.outcome, Outcome::Open);
         }
@@ -588,7 +894,66 @@ mod tests {
         assert_eq!(hold_reward(&raised), Boost { extra_picks: 1, ..default() });
     }
 
-    /// On every shipped Map with its Doors bought there's somewhere to put a Hold, away from the
+    #[test]
+    fn the_next_kind_is_never_the_last_and_a_blackout_needs_a_machine() {
+        let machine = Some(Machine::PackAPunch);
+        let rolls = || (0..10).map(|i| i as f32 / 10.0);
+        for last in [None, Some(Kind::Hold), Some(Kind::Hunt), Some(Kind::Blackout(Machine::MysteryBox))] {
+            for roll in rolls() {
+                let kind = draw_kind(last, machine, roll);
+                assert!(last.is_none_or(|last| std::mem::discriminant(&last) != std::mem::discriminant(&kind)), "{last:?} then {kind:?}");
+                assert!(!matches!(draw_kind(last, None, roll), Kind::Blackout(_)), "nothing to put out");
+            }
+        }
+        for kind in [Kind::Hold, Kind::Hunt, Kind::Blackout(Machine::PackAPunch)] {
+            assert!(rolls().any(|roll| draw_kind(None, machine, roll) == kind), "{kind:?} never comes");
+        }
+    }
+
+    #[test]
+    fn a_hunt_is_won_by_the_kill_and_lost_to_the_clock() {
+        let start = Spot::new(Kind::Hunt, Vec3::ZERO, ZoneId(1));
+        let mut hunt = start;
+        hunt.track(1.0, Vec3::X * 5.0, ZoneId(2), 0.4);
+        assert_eq!((hunt.centre(), hunt.zone, hunt.outcome), (Vec3::X * 5.0, 2, Outcome::Open));
+        assert!((hunt.filled() - 0.6).abs() < 1e-5, "the meter is the health gone");
+        hunt.track(1.0, Vec3::X, ZoneId(2), 0.0);
+        assert_eq!(hunt.outcome, Outcome::Won);
+        let mut away = start;
+        away.track(GAUNTLET_HUNT_TIME_LIMIT_SECS, Vec3::X, ZoneId(2), 0.01);
+        assert_eq!(away.outcome, Outcome::Lost);
+        assert!(!start.covers(Vec3::ZERO), "there's no ring to stand in");
+    }
+
+    #[test]
+    fn a_missed_blackout_costs_the_machine_and_the_others_elites() {
+        assert!(Kind::Hold.owes_elites() && Kind::Hunt.owes_elites());
+        assert!(!Kind::Blackout(Machine::PackAPunch).owes_elites());
+    }
+
+    /// A quarry has somewhere to run on every shipped Map, away from the Players where it can be.
+    #[test]
+    fn a_quarry_runs_away_from_the_players_on_every_map() {
+        for map in MapId::ALL {
+            let layout = map.layout();
+            let graph = NavGraph::new(map);
+            let gates: Vec<_> = graph
+                .edges
+                .iter()
+                .filter_map(|edge| match edge.gate {
+                    Gate::Door(a, b) | Gate::DoorDrop(a, b) => Some((a, b)),
+                    _ => None,
+                })
+                .collect();
+            let rests = vec![Some(0); layout.shifting.len()];
+            let nav = NavState::new(&gates, &|_| false).with_rests(&rests).with_lit(LitMask::first(layout.fuel_lines.len()));
+            let start = layout.seat_start(0);
+            let to = flee_to(&graph, start, &[start], nav, |_| {}).unwrap_or_else(|| panic!("{}: nowhere to run", layout.name));
+            assert!(to.distance(start) >= GAUNTLET_HUNT_FLEE_M, "{}: {to}", layout.name);
+        }
+    }
+
+    /// On every shipped Map with its Doors bought there's somewhere to put a Spot, away from the
     /// start, whichever candidate comes first; and with every Door shut none lands past one.
     #[test]
     fn every_map_has_somewhere_to_hold_that_the_players_can_walk_to() {
@@ -622,5 +987,163 @@ mod tests {
                 assert!(path_distance(&graph, start, at, shut).is_some(), "{}: past a shut Door", layout.name);
             }
         }
+    }
+}
+
+/// Hunts and Blackouts in the running simulation, on the Greybox with every Door open.
+#[cfg(test)]
+mod sim_tests {
+    use super::*;
+    use crate::economy::buy::{HoldPurchased, Purchased};
+    use crate::enemies::request::RequestPlugin;
+    use crate::enemies::sapper::{Sabotaged, prune_restores, restore_bought};
+    use crate::enemies::zombie::headless::Sim;
+    use crate::enemies::zombie::{Attack, DamageZombie, HitZone};
+    use crate::maps::power::Power;
+    use crate::weapons::mystery_box::MysteryBox;
+
+    fn sim() -> Sim {
+        let mut sim = Sim::new(30.0, |app| {
+            app.add_plugins(RequestPlugin)
+                .insert_resource(Round::in_progress(9))
+                .insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
+                .insert_resource(Hotspot { due: Some(0.0), ..default() })
+                .init_resource::<Power>()
+                .add_systems(Startup, crate::enemies::sapper::load_assets)
+                .init_resource::<crate::maps::teleporter::Teleporter>()
+                .add_message::<PlayCue>()
+                .add_message::<HoldPurchased>()
+                .add_message::<Purchased>()
+                .add_systems(Update, (open_spot, mark_quarry, run_hunt, run_ring, restore_bought, prune_restores).chain());
+        });
+        // Every Door bought and out of the way.
+        let world = sim.world_mut();
+        let doors: Vec<Entity> = world.query_filtered::<Entity, With<Door>>().iter(world).collect();
+        for door in doors {
+            let mut entity = world.entity_mut(door);
+            entity.get_mut::<Door>().unwrap().open = true;
+            entity.remove::<avian3d::prelude::Collider>();
+        }
+        sim
+    }
+
+    fn spot(sim: &mut Sim) -> Option<Spot> {
+        sim.world_mut().resource::<Hotspot>().spot
+    }
+
+    /// Starts Hotspots over until one is of a kind `wanted`.
+    fn start(sim: &mut Sim, last: Kind, wanted: impl Fn(Kind) -> bool) -> Spot {
+        for _ in 0..60 {
+            *sim.world_mut().resource_mut::<Hotspot>() = Hotspot { due: Some(0.0), last: Some(last), ..default() };
+            sim.run(3);
+            if let Some(spot) = spot(sim).filter(|spot| wanted(spot.kind)) {
+                return spot;
+            }
+            assert!(spot(sim).is_some(), "nothing started");
+        }
+        panic!("the kind never came");
+    }
+
+    fn quarry(sim: &mut Sim) -> Option<(Entity, Vec3)> {
+        let world = sim.world_mut();
+        world.query_filtered::<(Entity, &Transform), (With<Quarry>, Without<Dying>)>().iter(world).map(|(entity, at)| (entity, at.translation)).next()
+    }
+
+    #[test]
+    fn a_quarry_runs_and_its_kill_wins_the_hunt() {
+        let mut sim = sim();
+        start(&mut sim, Kind::Hold, |kind| kind == Kind::Hunt);
+        let (entity, from) = quarry(&mut sim).expect("the quarry came");
+        assert!(sim.world_mut().get::<crate::run::gauntlet::Elite>(entity).is_some(), "it's an Elite, tinted on every machine");
+        let mut ran: f32 = 0.0;
+        for _ in 0..10 {
+            sim.run(30);
+            ran = ran.max(quarry(&mut sim).expect("still running").1.distance(from));
+        }
+        assert!(ran > 6.0, "it ran {ran} m in 10 s");
+        let marked = spot(&mut sim).unwrap().centre();
+        let at = quarry(&mut sim).unwrap().1;
+        assert!(marked.distance(at) < 1.5, "marked at {marked}, but it's at {at}");
+        sim.send(DamageZombie { player: None, zombie: entity, damage: f32::INFINITY, zone: HitZone::Torso, attack: Attack::Bullet });
+        sim.run(3);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Won);
+        assert!(!sim.world_mut().resource::<Hotspot>().owes_elites);
+    }
+
+    #[test]
+    fn a_quarry_that_gets_away_is_gone_and_owes_elites() {
+        let mut sim = sim();
+        start(&mut sim, Kind::Hold, |kind| kind == Kind::Hunt);
+        sim.world_mut().resource_mut::<Hotspot>().spot.as_mut().unwrap().left = 0.05;
+        sim.run(10);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Lost);
+        assert!(quarry(&mut sim).is_none(), "it has left the Map");
+        assert!(sim.world_mut().resource::<Hotspot>().owes_elites);
+    }
+
+    /// The Greybox with one Mystery Box, off by a far path node, gone dark. Its machine and the Spot.
+    fn blackout() -> (Sim, Entity, Spot) {
+        let mut sim = sim();
+        let players = MapId::Greybox.layout().seat_start(0);
+        let far = NavGraph::new(MapId::Greybox)
+            .nodes
+            .iter()
+            .filter(|node| node.zone.is_some() && !node.vent && node.at.y.abs() < 0.1)
+            .map(|node| node.at)
+            .max_by(|a, b| a.distance(players).total_cmp(&b.distance(players)))
+            .unwrap();
+        let machine = sim.world_mut().spawn((MysteryBox { location: 0, price: 950, teddy: true, state: crate::weapons::mystery_box::BoxState::Idle }, Transform::from_translation(far))).id();
+        let spot = start(&mut sim, Kind::Hunt, |kind| matches!(kind, Kind::Blackout(_)));
+        assert_eq!(spot.kind, Kind::Blackout(Machine::MysteryBox));
+        (sim, machine, spot)
+    }
+
+    fn dead(sim: &mut Sim, machine: Entity) -> bool {
+        sim.world_mut().get::<Sabotaged>(machine).is_some()
+    }
+
+    #[test]
+    fn standing_by_a_dead_machine_brings_it_back() {
+        let (mut sim, machine, at) = blackout();
+        assert!(dead(&mut sim, machine));
+        let world = sim.world_mut();
+        let player = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+        world.get_mut::<Transform>(player).unwrap().translation = at.centre() + Vec3::Y * half_height_above_feet(None);
+        let frames = sim.frames(GAUNTLET_BLACKOUT_SECS + 0.5);
+        sim.run(frames);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Won);
+        assert!(!dead(&mut sim, machine), "and the machine works again");
+    }
+
+    #[test]
+    fn a_blackout_nobody_fixes_leaves_the_machine_dead_until_it_is_paid_for() {
+        let (mut sim, machine, _) = blackout();
+        sim.world_mut().resource_mut::<Hotspot>().spot.as_mut().unwrap().left = 0.05;
+        sim.run(10);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Lost);
+        assert!(!sim.world_mut().resource::<Hotspot>().owes_elites, "the machine is the cost");
+        assert!(dead(&mut sim, machine));
+        pay(&mut sim);
+        assert!(!dead(&mut sim, machine));
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Lost, "too late to win it");
+    }
+
+    #[test]
+    fn paying_in_time_wins_a_blackout() {
+        let (mut sim, machine, _) = blackout();
+        sim.run(30);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Open, "still out, and nobody has paid");
+        pay(&mut sim);
+        assert!(!dead(&mut sim, machine));
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Won);
+    }
+
+    /// Holds the restore to its end, paid.
+    fn pay(sim: &mut Sim) {
+        let world = sim.world_mut();
+        let player = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+        let buyable = world.query_filtered::<Entity, With<crate::enemies::sapper::Restore>>().iter(world).last().expect("a restore to pay for");
+        world.write_message(HoldPurchased { player, buyable });
+        sim.run(3);
     }
 }

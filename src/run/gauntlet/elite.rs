@@ -291,7 +291,7 @@ pub fn mark_requested_elites(
 }
 
 /// Gives `zombie` the Elite Trait `elite`, with its seam components, and cues its spawn at `at`.
-fn make_elite(commands: &mut Commands, entity: Entity, zombie: &Zombie, at: Vec3, elite: EliteTrait, cues: &mut MessageWriter<PlayCue>) {
+pub(super) fn make_elite(commands: &mut Commands, entity: Entity, zombie: &Zombie, at: Vec3, elite: EliteTrait, cues: &mut MessageWriter<PlayCue>) {
     let mut entity = commands.entity(entity);
     entity.insert((Elite(elite), DropChanceFactor(GAUNTLET_ELITE_DROP_FACTOR)));
     match elite {

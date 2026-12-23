@@ -183,11 +183,21 @@ mod tests {
         assert_eq!(why, Refusal::Version);
     }
 
+    /// A Hold became one kind of Hotspot (`WorldEvent::Hotspot`), which a game on the version before, 32,
+    /// can't read, so it is refused.
+    #[test]
+    fn a_player_on_the_version_before_hunts_and_blackouts_is_refused() {
+        let ToPlayer::Refused(why) = join_with(32) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(why, Refusal::Version);
+    }
+
     /// The Room now names its Map by key, name and hash, so that it can be a Custom Map (#567),
     /// which broke the wire format, so a game on the version before it, 25, is refused.
     #[test]
     fn a_player_on_the_version_before_custom_maps_in_the_room_is_refused() {
-        assert_eq!(PROTOCOL, 32);
+        assert_eq!(PROTOCOL, 33);
         let ToPlayer::Refused(why) = join_with(25) else {
             panic!("expected a refusal");
         };
