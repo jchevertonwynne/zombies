@@ -51,7 +51,7 @@ use crate::modifier::{Modifiers, RunModifiers};
 use crate::weapons::mystery_box::{MysteryBox, TeddyBear};
 use crate::economy::perk::{Perk, PerkMachine};
 use crate::players::player::{LocalPlayer, Player, Seat};
-use crate::players::respawn::{BledOut, Disconnected, SeatDropped};
+use crate::players::respawn::{BledOut, Disconnected, SeatDropped, connected};
 use crate::economy::points::{BonusPoints, Points};
 use crate::economy::power_up::{DropPowerUp, GivePowerUp, PowerUp, PowerUpTaken};
 use crate::storage::records::{RecordExtra, RecordExtras, RunHeatRecord, RunKit};
@@ -1027,6 +1027,7 @@ fn apply_entries(
     pacts: Res<HeldPacts>,
     round: Option<Res<Round>>,
     (variety, heat): (Res<RoundVariety>, Res<RunHeat>),
+    dropped: Query<Option<&Disconnected>, With<Player>>,
     mut players: Query<(&Seat, &HeldBoons, &sets::SetBonuses, &Loadout, &PlayerKit, &mut Modifiers), With<Player>>,
 ) {
     let ours = |source| {
@@ -1038,10 +1039,14 @@ fn apply_entries(
             || variety::is_twist_source(source)
             || heat::is_heat_source(source)
     };
-    let count = players.iter().count();
     let arc_entries = round.map_or_else(Vec::new, |round| {
         let mut entries = arc::arc_entries_with(round.number, &round.phase, heat.boss_horde_factor());
-        entries.extend(arc::coop_entries(round.number, count));
+        // A Round keeps the Player count it began with, and an Intermission's entries size the next.
+        let count = match round.phase {
+            RoundPhase::Active => round.players(),
+            RoundPhase::Intermission(_) => connected(dropped),
+        };
+        entries.extend(arc::coop_entries(round.number, count as usize));
         entries.extend(variety.entries(round.number, &round.phase));
         entries
     });

@@ -433,12 +433,12 @@ _Avoid_: round vote, modifier pick
 
 **Twist**: What the Round Choice's second option does to its Round: Fog, Stampede, Swarm, Low Gravity or Drought. Surviving it (clearing the Round) raises the Rarity of the next Offer. No Twist repeats within an Act.
 
-**Hotspot**: A timed event in a Zone the Players aren't in, that pulls them off one circle. From Round 8, in every Gauntlet Round but a Boss Round and a Hellhound Round: a Hold, a Hunt or a Blackout, never the same kind twice running. Won, it raises the Rarity of every Player's next Offer (or adds a pick if that is raised already). One still open when the Round ends is let go.
+**Hotspot**: A timed event in a Zone the Players aren't in, that pulls them off one circle. From Round 8, in every Gauntlet Round but a Boss Round, a Hellhound Round and one whose Challenge is to stay in your Zone (Hold the Line, Standstill): a Hold, a Hunt or a Blackout, never the same kind twice running. Won, it raises the Rarity of every Player's next Offer (or adds a pick if that is raised already). One still open when the Round ends is let go.
 _Avoid_: objective, mission
 
 **Hold**: A Hotspot: a ring on the floor to reach in time and stand in until its meter fills, while extra Zombies come through the windows round it. Its clock stops while any Player who is up stands in it, and leaving loses none of the meter. Missed, an Elite for each Player comes as the next Round starts. Not the Challenge Hold the Line.
 
-**Hunt**: A Hotspot: a Quarry to kill before its time runs out. If it gets away, it costs the same as a missed Hold.
+**Hunt**: A Hotspot: a Quarry to kill before its time runs out. Turning it counts as the kill. If it gets away, it costs the same as a missed Hold.
 
 **Quarry**: The tough Armoured Elite of a Hunt, tougher for more Players. It runs from place to place away from the Players instead of going after them, with its place marked on every Player's screen, and leaves the Map if it isn't killed in time. It is not part of the Horde, so the Round doesn't wait for it.
 

@@ -12,7 +12,7 @@ use rand::{Rng, RngExt};
 
 use crate::weapons::arsenal::{Availability, WeaponId};
 use crate::authority::HostSimulation;
-use crate::economy::buy::{Buyable, Purchased, charged};
+use crate::economy::buy::{Buyable, Offer, Offers, Purchased, charged};
 use crate::weapons::equipment::Equipment;
 use crate::weapons::gun_model::GunModels;
 use crate::layers::GameLayer;
@@ -23,7 +23,7 @@ use crate::maps::map::MapId;
 use crate::modifier::{Modifier, Modifiers, Stat, resolve, resolve_count, resolve_points};
 use crate::weapons::ammo_mod::{AmmoMods, ammo_mod_slots, pick_ammo_mod};
 use crate::weapons::pack_a_punch::PackAPunch;
-use crate::players::player::Player;
+use crate::players::player::{LocalPlayer, Player};
 use crate::economy::points::Points;
 use crate::enemies::sapper::Sabotaged;
 use crate::state::{GameState, InRun, world_runs};
@@ -418,6 +418,7 @@ pub fn spawn_box(commands: &mut Commands, assets: &BoxAssets, (map, location): (
                 teddy,
                 state: BoxState::Idle,
             },
+            Offers::default(),
             BoxParts {
                 body,
                 prize,
@@ -663,24 +664,37 @@ pub fn box_use_point(transform: &Transform) -> Vec3 {
 }
 
 /// Each Box owns its Buyable: a spin while idle, the Prize while one waits, and nothing otherwise
-/// (nor while it's Sabotaged).
+/// (nor while it's Sabotaged). Each Player's price is from their own stat entries: the Buyable's is
+/// the `LocalPlayer`'s, and the Host judges anyone else by the Box's `Offers`.
 fn price_boxes(
     mut commands: Commands,
-    mut boxes: Query<(Entity, &MysteryBox, &Transform, Option<&mut Buyable>, Has<Sabotaged>)>,
-    player: Query<&Modifiers, With<Player>>,
+    mut boxes: Query<(Entity, &MysteryBox, &Transform, Option<&mut Buyable>, &mut Offers, Has<Sabotaged>)>,
+    local: Query<&Modifiers, With<LocalPlayer>>,
+    others: Query<(Entity, &Modifiers), (With<Player>, Without<LocalPlayer>)>,
 ) {
-    let entries: Vec<Modifier> = player.iter().flat_map(|modifiers| modifiers.0.iter().copied()).collect();
-    for (entity, mystery_box, transform, buyable, sabotaged) in &mut boxes {
+    let entries = local.iter().next().map_or(&[][..], |modifiers| &modifiers.0);
+    for (entity, mystery_box, transform, buyable, mut offers, sabotaged) in &mut boxes {
         let offer = match mystery_box.state {
             _ if sabotaged => None,
             BoxState::Idle => {
-                Some(("Press F for Random Weapon".to_string(), Some(box_price(mystery_box.price, &entries))))
+                Some(("Press F for Random Weapon".to_string(), Some(box_price(mystery_box.price, entries))))
             }
             BoxState::Offering { prize, upgraded, .. } => {
                 Some((format!("Press F to take {}", prize.shown_name(upgraded)), None))
             }
             _ => None,
         };
+        for (player, modifiers) in &others {
+            let offer = offer.as_ref().map(|(_, price)| Offer {
+                price: price.map(|_| box_price(mystery_box.price, &modifiers.0)),
+                tap: true,
+                hold: None,
+                refused: false,
+            });
+            if offers.get(player) != Some(offer) {
+                offers.set(player, offer);
+            }
+        }
         let use_point = box_use_point(transform);
         match (offer, buyable) {
             (None, Some(_)) => {
@@ -1117,5 +1131,50 @@ mod two_player_tests {
         assert!(matches!(state(&mut sim, mystery_box), BoxState::Leaving { .. }));
         assert_eq!(balance(&mut sim, teammate), teammate_before + BOX_PRICE);
         assert_eq!(balance(&mut sim, local), local_before, "the refund went to the wrong Player");
+    }
+
+    /// `setup`, with the Box priced as the game prices it and each Player given `entries`.
+    fn priced(entries: [&[f32]; 2]) -> (Sim, Entity, Entity, Entity) {
+        use crate::modifier::{Effect, Source};
+        let (mut sim, local, teammate, mystery_box) = setup();
+        sim.app.add_systems(Update, price_boxes.after(run_boxes));
+        sim.world_mut().entity_mut(mystery_box).insert(crate::economy::buy::Offers::default());
+        for (player, factors) in [local, teammate].into_iter().zip(entries) {
+            let wanted = factors.iter().map(|&factor| Modifier { stat: Stat::BoxPrice, source: Source("A"), effect: Effect::Mult(factor) });
+            sim.world_mut().get_mut::<Modifiers>(player).unwrap().0.extend(wanted);
+        }
+        sim.run(2);
+        (sim, local, teammate, mystery_box)
+    }
+
+    /// The Arsenal Pact's doubled price is on every Player alike, and doubles the price once.
+    #[test]
+    fn a_drawback_every_player_carries_prices_the_box_once_and_is_refunded_in_full() {
+        let (mut sim, local, teammate, mystery_box) = priced([&[2.0], &[2.0]]);
+        assert_eq!(sim.world_mut().get::<Buyable>(mystery_box).unwrap().price, Some(2 * BOX_PRICE), "the Prompt's");
+        for player in [local, teammate] {
+            sim.world_mut().get_mut::<MysteryBox>(mystery_box).unwrap().state = BoxState::Idle;
+            sim.run(2);
+            let before = balance(&mut sim, player);
+            sim.send(UseRequest { player, buyable: mystery_box, hold: false });
+            sim.run(2);
+            assert_eq!(before - balance(&mut sim, player), 2 * BOX_PRICE);
+            let BoxState::Spinning { paid, .. } = state(&mut sim, mystery_box) else { panic!("it isn't spinning") };
+            assert_eq!(paid, 2 * BOX_PRICE, "a refund gives back what was charged");
+        }
+    }
+
+    #[test]
+    fn a_players_own_box_discount_is_theirs_alone() {
+        let (mut sim, local, teammate, mystery_box) = priced([&[], &[0.5]]);
+        assert_eq!(sim.world_mut().get::<Buyable>(mystery_box).unwrap().price, Some(BOX_PRICE), "the local Player's Prompt");
+        for (player, price) in [(local, BOX_PRICE), (teammate, BOX_PRICE / 2)] {
+            sim.world_mut().get_mut::<MysteryBox>(mystery_box).unwrap().state = BoxState::Idle;
+            sim.run(2);
+            let before = balance(&mut sim, player);
+            sim.send(UseRequest { player, buyable: mystery_box, hold: false });
+            sim.run(2);
+            assert_eq!(before - balance(&mut sim, player), price);
+        }
     }
 }

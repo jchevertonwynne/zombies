@@ -28,14 +28,15 @@ use crate::enemies::nav::{NavGraph, Route, zone_at};
 use crate::enemies::target::Players;
 use crate::weapons::pack_a_punch::{self, PackAPunch};
 use crate::economy::perk::{Drinking, Perk, PerkMachine};
-use crate::players::player::Player;
+use crate::modifier::Modifiers;
+use crate::players::player::{LocalPlayer, Player};
 use crate::economy::points::BonusPoints;
 use crate::maps::generator::{GeneratorState, Generators};
 use crate::maps::power::{Power, Powering};
 use crate::maps::fire::{LineNode, Valve};
 use crate::maps::shifting::{Lever, PiecePhase, PieceState, WheelPost};
 use crate::maps::trap::trap_zone;
-use crate::economy::power_up::DropPowerUp;
+use crate::economy::power_up::{DropPowerUp, FireSaleBox};
 use crate::run::round::{CarriesOver, ReservedRounds, Round, RoundPhase, zombie_health};
 use crate::enemies::request::{Entry, Requested, RequestedKind, SpawnProfile, SpawnZombie, requested_health};
 use crate::storage::settings::Settings;
@@ -576,6 +577,7 @@ fn spawn_sapper(
     mut barriers: ResMut<Barriers>,
     alive: Query<(), (With<Zombie>, Without<Dying>)>,
     spawn_points: Query<(&Transform, &SpawnPoint)>,
+    modifiers: Single<&Modifiers, With<LocalPlayer>>,
     players: Players,
     active: Res<ActiveZones>,
     zombie_assets: ZombieAssetsParam,
@@ -609,7 +611,7 @@ fn spawn_sapper(
         }
         Some(_) => {}
     }
-    if alive.iter().count() as u32 >= round.alive_cap() {
+    if alive.iter().count() as u32 >= round.alive_cap_with(&modifiers.0) {
         return;
     }
     let windows = window_candidates(
@@ -1133,6 +1135,7 @@ pub(crate) fn spawn_restore(commands: &mut Commands, assets: &SapperAssets, targ
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Outages<'w, 's> {
     boxes: Query<'w, 's, (Entity, &'static MysteryBox, &'static Transform), Without<Sabotaged>>,
+    extra_boxes: Query<'w, 's, (), With<FireSaleBox>>,
     perks: Query<'w, 's, (Entity, &'static PerkMachine), Without<Sabotaged>>,
     traps: Query<'w, 's, (Entity, &'static Trap, &'static Transform), Without<Sabotaged>>,
     machines: Query<'w, 's, (Entity, &'static PackAPunch, &'static Transform), Without<Sabotaged>>,
@@ -1150,7 +1153,8 @@ pub struct Outages<'w, 's> {
 }
 
 impl Outages<'_, '_> {
-    /// Every machine that could go out now, with which it is.
+    /// Every machine that could go out now, with which it is. A Fire Sale's extra Box can't: it goes
+    /// when the sale does, and its outage with it.
     pub fn open(&self, graph: &NavGraph) -> Vec<(SabotageKind, Candidate<Target>)> {
         let Some(power) = &self.power else { return Vec::new() };
         candidates(
@@ -1169,6 +1173,7 @@ impl Outages<'_, '_> {
             graph,
         )
         .into_iter()
+        .filter(|candidate| !matches!(candidate.target, Target::Entity(system) if self.extra_boxes.contains(system)))
         .filter_map(|candidate| match candidate.job {
             Job::Sabotage(kind @ (SabotageKind::MysteryBox | SabotageKind::Perk(_) | SabotageKind::PackAPunch)) => {
                 candidate.job.wanted(candidate.powered, candidate.in_use).then_some((kind, candidate))
@@ -1624,6 +1629,33 @@ mod tests {
                 let last = samples.last().unwrap().pos;
                 assert!(near(last, node), "{fps} fps, offset {offset}: ended at {last}");
             }
+        }
+    }
+
+    /// As the special slot's: under the Alive Cap the Horde itself fills to.
+    #[test]
+    fn a_sapper_comes_under_the_same_alive_cap_as_the_horde() {
+        use crate::enemies::zombie::headless::Sim;
+        use crate::modifier::{Effect, Modifier, Modifiers, Source, Stat};
+        use bevy::ecs::system::RunSystemOnce;
+        for (alive, comes) in [(35, true), (40, false)] {
+            let mut sim = Sim::new(60.0, |app| {
+                app.insert_resource(ActiveZones(crate::maps::zone::ZoneSet::everything()))
+                    .init_resource::<Settings>()
+                    // Its own Alive Cap is 32.
+                    .insert_resource(Round::in_progress(9));
+            });
+            let world = sim.world_mut();
+            let mut modifiers = world.query::<&mut Modifiers>().single_mut(world).unwrap();
+            modifiers.0.push(Modifier { stat: Stat::AliveCap, source: Source("A"), effect: Effect::Flat(8.0) });
+            for _ in 0..alive {
+                world.spawn(Zombie::new_for_test(100.0));
+            }
+            world.run_system_once(load_assets).unwrap();
+            world.insert_resource(SapperCadence::new(9));
+            world.insert_resource(SapperPlan { round: 9, at: Some(0), warning: Some(0.0), summoned: false });
+            world.run_system_once(spawn_sapper).unwrap();
+            assert_eq!(world.resource::<SapperPlan>().at.is_none(), comes, "with {alive} alive");
         }
     }
 }

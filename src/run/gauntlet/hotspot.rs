@@ -1,5 +1,6 @@
 //! Hotspots: a timed event somewhere the Players aren't, so a Round can't be spent running one
-//! circle. Winning one betters the next Offer. There are three kinds:
+//! circle. Winning one betters the next Offer. A Round whose Challenge is to stay in your Zone has none.
+//! There are three kinds:
 //!
 //! - **Hold**: get to a marked ring in time and stand in it until its meter fills, while extra Zombies
 //!   come at whoever does. Missed, an Elite a Player comes as the next Round starts.
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arc::is_boss_round;
 use super::elite::{ELITE_TAG, EliteTrait, make_elite};
-use super::variety::{Boost, OwedBoost};
+use super::variety::{Boost, OwedBoost, RoundVariety};
 use crate::audio::PlayCue;
 use crate::audio::cues::Cue;
 use crate::economy::perk::Perk;
@@ -34,7 +35,7 @@ use crate::maps::map::{Layout, MapId, SpawnKind, SpawnPoint};
 use crate::maps::shifting::{PieceState, standing_rests};
 use crate::maps::surge::{Surge, surge_entries};
 use crate::maps::zone::{ActiveZones, ZoneId};
-use crate::modifier::{Modifiers, Stat, resolve_count};
+use crate::modifier::{Modifiers, Stat, resolve};
 use crate::players::last_stand::LastStand;
 use crate::players::player::{LocalPlayer, Locomotion, Player, PlayerCamera};
 use crate::players::respawn::{AwaitingRespawn, Disconnected};
@@ -42,6 +43,7 @@ use crate::run::round::{CarriesOver, Round, RoundEnded, RoundPhase, RoundStarted
 use crate::state::{Choosing, InRun, Paused};
 use crate::tuning::*;
 use crate::ui::hud::text;
+use crate::weapons::ammo_mod::TurnedAlly;
 
 /// The machine a Blackout has put out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,11 +334,13 @@ pub fn reset(mut commands: Commands) {
     commands.insert_resource(Hotspot::default());
 }
 
-/// A Round starts: its Hotspot is due, and Elites come for the one missed last Round.
+/// A Round starts: its Hotspot is due, unless its Challenge would break on going to one, and Elites
+/// come for the one missed last Round.
 pub fn begin_round(
     mut started: MessageReader<RoundStarted>,
     round: Res<Round>,
-    players: Query<(), With<Player>>,
+    variety: Res<RoundVariety>,
+    modifiers: Single<&Modifiers, With<LocalPlayer>>,
     mut hotspot: ResMut<Hotspot>,
     mut spawns: MessageWriter<SpawnZombie>,
 ) {
@@ -345,12 +349,13 @@ pub fn begin_round(
     }
     hotspot.spot = None;
     hotspot.outage = None;
-    hotspot.due = has_hotspot(round.number, round.hellhound.is_some()).then_some(GAUNTLET_HOLD_DELAY_SECS);
+    let here = has_hotspot(round.number, round.hellhound.is_some()) && !variety.holds_zone(round.number);
+    hotspot.due = here.then_some(GAUNTLET_HOLD_DELAY_SECS);
     if std::mem::take(&mut hotspot.owes_elites) {
-        for _ in 0..players.iter().count().max(1) {
+        for _ in 0..round.players().max(1) {
             spawns.write(SpawnZombie {
                 kind: RequestedKind::Sprinter,
-                health_factor: 1.0,
+                health_factor: horde_toughness(&modifiers),
                 scale: 1.0,
                 at: SpawnAt::BarrierInActiveZone,
                 holds_round: true,
@@ -361,6 +366,12 @@ pub fn begin_round(
             });
         }
     }
+}
+
+/// How much tougher than usual the Horde's Zombies are now. A requested Zombie comes with its health
+/// final, so a Hotspot's are asked for this much tougher.
+fn horde_toughness(modifiers: &Modifiers) -> f32 {
+    resolve(Stat::ZombieHealth, 1.0, &modifiers.0)
 }
 
 /// What decides which way is open now, for finding somewhere to put a Hotspot or to run to.
@@ -390,11 +401,12 @@ pub struct Quarry;
 /// What the request for a quarry is tagged with (`SpawnZombie::tag`).
 const QUARRY_TAG: u32 = 0x5155_4152;
 
-/// The request for a quarry at `at`, tougher for more `players`. The Round doesn't wait for it.
-fn quarry_request(at: Vec3, players: u32) -> SpawnZombie {
+/// The request for a quarry at `at`, tougher for more `players` and by the Horde's own `toughness`.
+/// The Round doesn't wait for it.
+fn quarry_request(at: Vec3, players: u32, toughness: f32) -> SpawnZombie {
     SpawnZombie {
         kind: RequestedKind::Sprinter,
-        health_factor: GAUNTLET_HUNT_HEALTH_FACTOR + GAUNTLET_HUNT_HEALTH_PER_EXTRA_PLAYER * players.saturating_sub(1) as f32,
+        health_factor: toughness * (GAUNTLET_HUNT_HEALTH_FACTOR + GAUNTLET_HUNT_HEALTH_PER_EXTRA_PLAYER * players.saturating_sub(1) as f32),
         scale: 1.0,
         at: SpawnAt::Point(at),
         holds_round: false,
@@ -411,6 +423,7 @@ pub fn open_spot(
     mut hotspot: ResMut<Hotspot>,
     round: Res<Round>,
     players: Players,
+    modifiers: Single<&Modifiers, With<LocalPlayer>>,
     ways: Ways,
     outages: Outages,
     mut spawns: MessageWriter<SpawnZombie>,
@@ -459,7 +472,7 @@ pub fn open_spot(
             (machine.spot, zone)
         }
         (Kind::Hunt, _) => {
-            spawns.write(quarry_request(at, players.iter().count() as u32));
+            spawns.write(quarry_request(at, round.players(), horde_toughness(&modifiers)));
             (at, zone)
         }
         _ => (at, zone),
@@ -484,17 +497,22 @@ pub fn mark_quarry(
     }
 }
 
-/// Runs the Hunt: the quarry keeps running to somewhere away from the Players, its death wins it, and
-/// its time running out lets it get away.
+/// Runs the Hunt: the quarry keeps running to somewhere away from the Players, its death or its being
+/// Turned wins it, and its time running out lets it get away.
 pub fn run_hunt(
     mut commands: Commands,
     mut hotspot: ResMut<Hotspot>,
     quarry: Query<(Entity, &Zombie, &Transform, Option<&Seeking>, Has<Dying>), With<Quarry>>,
+    turned: Query<Entity, (With<Quarry>, With<TurnedAlly>)>,
     players: Players,
     ways: Ways,
     mut missing: Local<f32>,
     time: Res<Time>,
 ) {
+    // A Turned one is an ally now, and no quarry of this Hunt or the next.
+    for entity in &turned {
+        commands.entity(entity).remove::<(Quarry, Seeking)>();
+    }
     let Some(mut spot) = hotspot.spot.filter(|spot| spot.outcome == Outcome::Open && spot.kind == Kind::Hunt) else {
         // None outlives its Hunt.
         for (entity, .., dying) in &quarry {
@@ -505,6 +523,11 @@ pub fn run_hunt(
         *missing = 0.0;
         return;
     };
+    if !turned.is_empty() {
+        spot.track(0.0, spot.centre(), ZoneId(spot.zone), 0.0);
+        hotspot.spot = Some(spot);
+        return;
+    }
     let Ok((entity, zombie, transform, seeking, dying)) = quarry.single() else {
         // It's a frame or two behind its request. One that never comes, or is gone without a kill, is
         // no Hunt.
@@ -585,7 +608,7 @@ pub fn surge_ring(
     hotspot.spawn_in -= time.delta_secs();
     let most = GAUNTLET_HOLD_SURGE_MAX + GAUNTLET_HOLD_SURGE_PER_EXTRA_PLAYER * players.up_count().saturating_sub(1);
     let surging = alive.iter().filter(|&surge| surge).count() as u32;
-    let cap = resolve_count(Stat::AliveCap, round.alive_cap(), &modifiers.0);
+    let cap = round.alive_cap_with(&modifiers.0);
     if hotspot.spawn_in > 0.0 || surging >= most || alive.iter().count() as u32 >= cap {
         return;
     }
@@ -1000,7 +1023,9 @@ mod sim_tests {
     use crate::enemies::zombie::headless::Sim;
     use crate::enemies::zombie::{Attack, DamageZombie, HitZone};
     use crate::maps::power::Power;
+    use crate::modifier::{Effect, Modifier, Source};
     use crate::weapons::mystery_box::MysteryBox;
+    use bevy::ecs::system::RunSystemOnce;
 
     fn sim() -> Sim {
         let mut sim = Sim::new(30.0, |app| {
@@ -1145,5 +1170,100 @@ mod sim_tests {
         let buyable = world.query_filtered::<Entity, With<crate::enemies::sapper::Restore>>().iter(world).last().expect("a restore to pay for");
         world.write_message(HoldPurchased { player, buyable });
         sim.run(3);
+    }
+
+    /// A Turned quarry is off the Horde's side for good, and as good as killed.
+    #[test]
+    fn turning_the_quarry_wins_the_hunt_and_only_that_one() {
+        let mut sim = sim();
+        start(&mut sim, Kind::Hold, |kind| kind == Kind::Hunt);
+        let (entity, _) = quarry(&mut sim).expect("the quarry came");
+        // What the Turned Ammo Mod does to a Zombie.
+        sim.world_mut().entity_mut(entity).remove::<Zombie>().insert(crate::weapons::ammo_mod::TurnedAlly::default());
+        sim.run(60);
+        assert_eq!(spot(&mut sim).map(|spot| spot.outcome), Some(Outcome::Won));
+        assert!(!sim.world_mut().resource::<Hotspot>().owes_elites);
+        assert!(sim.world_mut().get_entity(entity).is_ok(), "it fights on as an ally");
+        start(&mut sim, Kind::Hold, |kind| kind == Kind::Hunt);
+        sim.run(5);
+        assert_eq!(spot(&mut sim).unwrap().outcome, Outcome::Open, "the old quarry doesn't win the next Hunt");
+    }
+
+    /// A Fire Sale's extra Box goes when the sale does, which would end its Blackout for nothing.
+    #[test]
+    fn a_blackout_never_takes_a_fire_sales_extra_box() {
+        let (mut sim, machine, _) = blackout();
+        let extra = |sim: &mut Sim| {
+            let graph = NavGraph::new(MapId::Greybox);
+            sim.world_mut().entity_mut(machine).remove::<Sabotaged>();
+            sim.world_mut().run_system_once(move |outages: Outages| outages.open(&graph).len()).unwrap()
+        };
+        assert_eq!(extra(&mut sim), 1, "the Box that stays can go out");
+        sim.world_mut().entity_mut(machine).insert(crate::economy::power_up::FireSaleBox);
+        assert_eq!(extra(&mut sim), 0);
+    }
+
+    fn tougher(sim: &mut Sim) {
+        let world = sim.world_mut();
+        let mut modifiers = world.query_filtered::<&mut Modifiers, With<LocalPlayer>>().single_mut(world).unwrap();
+        modifiers.0.push(Modifier { stat: Stat::ZombieHealth, source: Source("Thick Hide"), effect: Effect::Mult(1.35) });
+    }
+
+    /// The health a quarry comes with, once `change` has been made to the world.
+    fn quarry_health(change: impl FnOnce(&mut Sim)) -> f32 {
+        let mut sim = sim();
+        sim.world_mut().insert_resource(Round::for_bench(9, 1));
+        change(&mut sim);
+        start(&mut sim, Kind::Hold, |kind| kind == Kind::Hunt);
+        let entity = quarry(&mut sim).expect("the quarry came").0;
+        sim.world_mut().get::<Zombie>(entity).unwrap().max_health()
+    }
+
+    #[test]
+    fn a_quarry_is_as_tough_as_the_horde_is_made_and_sized_for_the_rounds_players() {
+        let usual = quarry_health(|_| {});
+        assert!((quarry_health(tougher) / usual - 1.35).abs() < 1e-3);
+        let dropped = quarry_health(|sim| {
+            sim.world_mut().spawn((Player, Modifiers::default(), Disconnected::default()));
+        });
+        assert_eq!(dropped, usual, "a Player who has dropped makes it no tougher");
+        let two = quarry_health(|sim| sim.world_mut().insert_resource(Round::for_bench(9, 2)));
+        assert!(two > usual);
+    }
+
+    #[test]
+    fn owed_elites_are_one_a_player_in_the_round_and_as_tough_as_the_horde() {
+        let mut sim = sim();
+        tougher(&mut sim);
+        sim.world_mut().insert_resource(Round::for_bench(9, 1));
+        sim.world_mut().spawn((Player, Modifiers::default(), Disconnected::default()));
+        *sim.world_mut().resource_mut::<Hotspot>() = Hotspot { owes_elites: true, ..default() };
+        sim.world_mut().init_resource::<RoundVariety>();
+        sim.world_mut().init_resource::<Messages<RoundStarted>>();
+        sim.world_mut().write_message(RoundStarted);
+        sim.world_mut().run_system_once(begin_round).unwrap();
+        let sent: Vec<_> = sim.world_mut().resource_mut::<Messages<SpawnZombie>>().drain().collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!((sent[0].tag, sent[0].health_factor), (Some(ELITE_TAG), 1.35));
+    }
+
+    #[test]
+    fn a_round_to_hold_your_zone_through_has_no_hotspot() {
+        use crate::run::gauntlet::variety::ChallengeKind;
+        let mut sim = sim();
+        sim.world_mut().init_resource::<Messages<RoundStarted>>();
+        for (round, kind, due) in [
+            (9, ChallengeKind::HoldTheLine, false),
+            (9, ChallengeKind::Standstill, false),
+            (9, ChallengeKind::CleanShots, true),
+            // One chosen for another Round says nothing of this one.
+            (8, ChallengeKind::HoldTheLine, true),
+        ] {
+            sim.world_mut().insert_resource(RoundVariety::with_challenge(round, kind));
+            *sim.world_mut().resource_mut::<Hotspot>() = Hotspot::default();
+            sim.world_mut().write_message(RoundStarted);
+            sim.world_mut().run_system_once(begin_round).unwrap();
+            assert_eq!(sim.world_mut().resource::<Hotspot>().due.is_some(), due, "{kind:?} chosen for Round {round}");
+        }
     }
 }

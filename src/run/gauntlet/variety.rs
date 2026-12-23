@@ -807,6 +807,32 @@ pub fn vote_winner(votes: &[Option<u8>; VOTE_SEATS], host: usize) -> usize {
 }
 
 impl RoundVariety {
+    /// Whether Round `round` was chosen with a Challenge that breaks as a Player leaves their Zone.
+    pub fn holds_zone(&self, round: u32) -> bool {
+        self.chosen
+            .as_ref()
+            .filter(|chosen| chosen.round == round)
+            .and_then(|chosen| chosen.challenge.as_ref())
+            .is_some_and(|run| run.kind.holds_zone())
+    }
+
+    /// Round `round` chosen with a Challenge of `kind`, for tests of what follows from one.
+    #[cfg(test)]
+    pub fn with_challenge(round: u32, kind: ChallengeKind) -> Self {
+        let option = RoundOption { challenge: Some(kind), twist: None };
+        Self {
+            chosen: Some(Chosen {
+                round,
+                option,
+                index: 0,
+                options: [option; 2],
+                challenge: Some(ChallengeRun::new(kind)),
+                live: true,
+            }),
+            ..Self::default()
+        }
+    }
+
     /// Records a vote for `option` by `seat`, if the Round Choice can be voted on.
     pub fn cast(&mut self, seat: u8, option: usize) -> bool {
         let voting = self.lit && self.pending.is_some() && option < 2;

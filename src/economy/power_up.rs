@@ -17,6 +17,7 @@ use crate::maps::barrier::Barriers;
 use crate::maps::door::Door;
 use crate::weapons::equipment::Equipment;
 use crate::players::last_stand::LastStand;
+use crate::players::respawn::{AwaitingRespawn, Disconnected};
 use crate::maps::map::MapId;
 use crate::modifier::{Modifiers, Stat, resolve, resolve_count};
 use crate::weapons::mystery_box::{BoxAssets, BoxRun, BoxState, MysteryBox, spawn_box};
@@ -553,10 +554,11 @@ fn age_drops(
 /// Walking into a Power-up takes it, and so does being given one. Whoever takes it, it works for
 /// every Player: Max Ammo refills each Player not in a Last Stand, and the Nuke's and Carpenter's
 /// flat bonuses pay each Player that isn't in one. A Power-up on the ground goes to the first
-/// Player to reach it.
+/// Player to reach it, and never to one who is out of the world, waiting to Respawn or disconnected.
 pub(crate) fn pick_up(
     mut commands: Commands,
     drops: Query<(Entity, &Dropped)>,
+    away: Query<(), Or<(With<AwaitingRespawn>, With<Disconnected>)>>,
     mut given: MessageReader<GivePowerUp>,
     mut players: Query<(Entity, &Transform, &mut Loadout, &mut Equipment, &mut Points, &Modifiers, Has<LastStand>), With<Player>>,
     // A Heavyweight (the Sapper) survives the Nuke.
@@ -569,7 +571,7 @@ pub(crate) fn pick_up(
     // A Power-up given to no one in particular has no taker, so a Nuke it sets off credits no one.
     let mut takes: Vec<(Option<Entity>, PowerUp)> = given.read().map(|&GivePowerUp(power_up, taker)| (taker, power_up)).collect();
     for (entity, dropped) in &drops {
-        let reached_by = players.iter().find(|(_, transform, ..)| {
+        let reached_by = players.iter().filter(|(player, ..)| !away.contains(*player)).find(|(_, transform, ..)| {
             let offset = dropped.at - transform.translation;
             Vec2::new(offset.x, offset.z).length() <= POWER_UP_PICKUP_RADIUS && offset.y.abs() <= 2.0
         });

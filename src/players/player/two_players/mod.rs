@@ -212,6 +212,35 @@ fn the_teammate_can_take_a_power_up_too() {
     assert_eq!(balance(&mut sim, teammate), teammate_before + CARPENTER_POINTS);
 }
 
+/// A Player who has Bled Out or dropped has no body to take a Power-up with: it waits for one who has.
+#[test]
+fn a_player_out_of_the_world_takes_no_power_up() {
+    use crate::players::respawn::{AwaitingRespawn, Disconnected};
+    for dropped in [false, true] {
+        let (mut sim, local, teammate) = power_up_players();
+        // Out of the teammate's reach, so only the teammate could take it.
+        let away = feet(&mut sim, teammate) + Vec3::X * (POWER_UP_PICKUP_RADIUS + 1.0);
+        place(&mut sim, local, away);
+        let mut gone = sim.world_mut().entity_mut(teammate);
+        if dropped {
+            gone.insert(Disconnected::default());
+        } else {
+            gone.insert(AwaitingRespawn);
+        }
+        drop_at(&mut sim, PowerUp::MaxAmmo, teammate);
+        sim.run(2);
+        let left = |sim: &mut Sim| {
+            let world = sim.world_mut();
+            world.query::<&Dropped>().iter(world).count()
+        };
+        assert_eq!(left(&mut sim), 1, "a Player who isn't there took it (dropped: {dropped})");
+        let at = feet(&mut sim, teammate);
+        place(&mut sim, local, at);
+        sim.run(2);
+        assert_eq!(left(&mut sim), 0, "the Player who is there can take it");
+    }
+}
+
 #[test]
 fn max_ammo_skips_a_player_in_a_last_stand() {
     let (mut sim, local, teammate) = power_up_players();

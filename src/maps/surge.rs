@@ -13,7 +13,7 @@ use crate::enemies::zombie::{Dying, Zombie, ZombieAssetsParam};
 use crate::maps::generator::{Generators, charge};
 use crate::maps::map::{MapId, SpawnKind, SpawnPoint};
 use crate::maps::zone::{ActiveZones, ZoneId, ZoneSet};
-use crate::modifier::{Modifiers, Stat, resolve_count};
+use crate::modifier::Modifiers;
 use crate::players::player::LocalPlayer;
 use crate::run::round::{CarriesOver, Round, spawn_normal_zombie};
 use crate::state::{GameState, world_runs};
@@ -90,7 +90,7 @@ fn surge(
     let mut surging = alive.iter().filter(|&surge| surge).count() as u32;
     let mut all = alive.iter().count() as u32;
     let surge_most = rules.cap(players.up_count());
-    let alive_most = resolve_count(Stat::AliveCap, round.alive_cap(), &modifiers.0);
+    let alive_most = round.alive_cap_with(&modifiers.0);
     for (index, state) in states.iter().enumerate() {
         if !state.live() {
             continue;
